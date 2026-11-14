@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Button, Card, ConfirmDialog, EmptyState, Input, Label, MonthPicker, SmartPagination } from '@capella/ui';
+import { Button, buttonVariants, Card, ConfirmDialog, EmptyState, Input, Label, MonthPicker, Select, SmartPagination } from '@capella/ui';
 
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { ApiError } from '@/lib/api/client';
@@ -71,7 +71,7 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
     ['الحضور حتى تاريخ', attendance.asOfDate],
   );
   const attendanceNotes = (
-    <div className="mt-3 space-y-1 text-[12px] text-muted">
+    <div className="mt-3 space-y-1 text-xs text-muted">
       {attendance ? <p>الساعات بصيغة ساعة:دقيقة. ساعات الشهر حسب مدة العمل وأيام الإجازة المسجلة.</p>
         : <p>ملخص ساعات الحضور والإجازات غير متاح لهذا السجل.</p>}
       {attendance?.provisional ? <p>الحضور مؤقت ويشمل الجلسة المفتوحة حتى وقت إعداد التقرير؛ يتأكد بعد تسجيل الانصراف.</p> : null}
@@ -82,7 +82,7 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
   if (asTable) {
     return (
       <>
-        <table className="w-full border-collapse text-[13px]">
+        <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-b-2 border-line">
               <th scope="col" className="px-2 py-2 text-start font-medium text-muted">البيان</th>
@@ -105,7 +105,7 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
 
   return (
     <>
-      <dl className="grid gap-x-8 gap-y-2 text-[13px] sm:grid-cols-2 lg:grid-cols-3">
+      <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
         {entries.map(([label, value]) => (
           <div key={label} className="flex items-center justify-between gap-4">
             <dt className="text-muted">{label}</dt>
@@ -146,7 +146,7 @@ function BlockedAttendanceRows({
   return (
     <tr className="border-b border-warning/20 bg-warning/[0.04] last:border-b-0">
       <td colSpan={6} className="px-4 py-4">
-        <div className="mb-3 flex items-start gap-2 text-[13px] text-ink">
+        <div className="mb-3 flex items-start gap-2 text-sm text-ink">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <p>{record.missingAttendanceDates.length
             ? 'اختر ما حدث في كل يوم ناقص. لا يمكن حساب الراتب قبل استكمال هذه الأيام.'
@@ -154,10 +154,10 @@ function BlockedAttendanceRows({
         </div>
         {record.missingAttendanceDates.length === 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-paper px-3 py-3">
-            <p className="text-[13px] text-muted">
+            <p className="text-sm text-muted">
               {record.blockers.map((blocker) => blockerLabels[blocker] ?? blocker).join('، ')}
             </p>
-            {record.blockers.some((code) => ['OPEN_SESSION', 'DENIED_ATTEMPT', 'ATTENDANCE_RECONCILIATION_PENDING'].includes(code)) ? <Link href="/attendance" className="inline-flex h-8 items-center justify-center gap-2 rounded-control px-3 text-[13px] font-medium text-ink hover:bg-ink/5">
+            {record.blockers.some((code) => ['OPEN_SESSION', 'DENIED_ATTEMPT', 'ATTENDANCE_RECONCILIATION_PENDING'].includes(code)) ? <Link href="/attendance" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
               <UserCheck className="size-4" aria-hidden />
               فتح الحضور والغياب
             </Link> : null}
@@ -175,7 +175,7 @@ function BlockedAttendanceRows({
                   <CalendarCheck className="size-4" aria-hidden />
                   إجازة أسبوعية
                 </Button>
-                <Link href="/attendance" className="inline-flex h-8 items-center justify-center gap-2 rounded-control px-3 text-[13px] font-medium text-ink hover:bg-ink/5">
+                <Link href="/attendance" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                   <UserCheck className="size-4" aria-hidden />
                   تسجيل حضور فعلي
                 </Link>
@@ -334,9 +334,9 @@ export function MonthlyPayrollSection() {
             بحث
           </Button>
         </form>
-        <select
+        <Select
           aria-label="تصفية حسب الفرع"
-          className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+          className="w-auto"
           value={branchFilter ?? ''}
           onChange={(event) => {
             setPage(1);
@@ -353,7 +353,7 @@ export function MonthlyPayrollSection() {
               {branch.name}
             </option>
           ))}
-        </select>
+        </Select>
         {branchFilter !== null ? (
           confirmBranchFinalize ? (
             <ConfirmDialog
@@ -400,7 +400,7 @@ export function MonthlyPayrollSection() {
         </div>
       </div>
 
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         اعتماد الراتب نهائي ولا يمكن التراجع عنه، ولا يتم إلا بعد نهاية الشهر وبترتيب الشهور من
         الأقدم إلى الأحدث.
       </p>
@@ -484,7 +484,7 @@ export function MonthlyPayrollSection() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الكود</th>
                   <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
@@ -519,8 +519,8 @@ export function MonthlyPayrollSection() {
                         <span
                           className={
                             record.state !== 'blocked' && record.status === 'finalized'
-                              ? 'rounded-full bg-success/10 px-2 py-0.5 text-[12px] text-success'
-                              : 'rounded-full bg-warning/10 px-2 py-0.5 text-[12px] text-warning'
+                              ? 'rounded-full bg-success/10 px-2 py-0.5 text-xs text-success'
+                              : 'rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning'
                           }
                         >
                           {record.state === 'blocked'
@@ -607,12 +607,12 @@ export function MonthlyPayrollSection() {
           <h3 className="text-sm font-medium">
             كشف راتب {printableRecord.employeeName} — {printableRecord.branchName}
           </h3>
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             شهر الاستحقاق <span className="tabular">{printableRecord.payrollMonth}</span>
           </p>
           <PayrollBreakdownSheet record={printableRecord} asTable />
           {/* Blank ruled lines signed by hand on the paper copy; the sheet only exists while printing. */}
-          <div className="grid grid-cols-3 gap-8 pt-16 text-[13px]">
+          <div className="grid grid-cols-3 gap-8 pt-16 text-sm">
             {['توقيع الموظف', 'توقيع المحاسب', 'توقيع المدير'].map((label) => (
               <div key={label} data-signature className="space-y-2 text-center">
                 <div data-signature-line className="h-10 border-b border-ink" />

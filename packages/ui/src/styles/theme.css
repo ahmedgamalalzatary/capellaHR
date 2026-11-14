@@ -1,0 +1,131 @@
+/*
+ * Capella design tokens — the one visual system shared by apps/pos and apps/web.
+ * Source of truth: DESIGN.md and docs/ux-ui-unification.md (Phase 2, approved 2026-11-14).
+ *
+ * Colour comes from the logo (assets/brand/capella-logo.jpg): espresso line work and a
+ * rose-gold disc. Espresso carries primary actions and focus; rose gold marks what is
+ * active or highlighted; status colours keep their meaning. Light theme only for now —
+ * every colour is a token so a dark theme can be added later without touching components.
+ *
+ * Each app imports this file right after `@import 'tailwindcss'`.
+ */
+@theme {
+  --font-sans: var(--font-plex-arabic), 'IBM Plex Sans Arabic', system-ui, sans-serif;
+
+  /* Neutrals, warm-biased toward the logo */
+  --color-ink: #211b19; /* text, 17:1 on paper */
+  --color-paper: #ffffff;
+  --color-surface: #faf7f4; /* page background */
+  --color-line: #e7ded6; /* dividers, card borders */
+  --color-line-strong: #cdbfb4; /* control borders */
+  --color-muted: #76665d; /* secondary text, 5.5:1 on paper */
+
+  /* Brand */
+  --color-brand: #3b2d27; /* espresso: primary buttons, focus, selected controls */
+  --color-brand-deep: #292524; /* espresso hover / pressed */
+  --color-gold: #d8b090; /* logo rose gold: decoration, or text on espresso only */
+  --color-gold-text: #8a6347; /* rose gold readable on paper (5.3:1): links, highlights */
+  --color-gold-soft: #f6ebe2; /* active nav, selected rows, filter tags */
+  --color-gold-on-soft: #7a5840; /* text on gold-soft (5.4:1) */
+
+  /* Status — meaning only, never decoration */
+  --color-success: #15803d;
+  --color-success-soft: #f0fdf4;
+  --color-warning: #b45309;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #b91c1c;
+  --color-danger-soft: #fef2f2;
+
+  /*
+   * Type scale: six sizes, nothing under 12px on screen.
+   * xs 12 · sm 14 · base 16 · lg 18 · xl 22 · 2xl 28. Larger steps are switched off so
+   * the scale cannot drift. Thermal receipts and print sheets keep their own sizes.
+   */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1.5;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.5;
+  --text-base: 1rem;
+  --text-base--line-height: 1.6;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.5;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.45;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.3;
+  --text-3xl: initial;
+  --text-4xl: initial;
+  --text-5xl: initial;
+  --text-6xl: initial;
+  --text-7xl: initial;
+  --text-8xl: initial;
+  --text-9xl: initial;
+
+  /* Shape */
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+
+  /* Depth: paper lifted off the desk, never a coloured glow. */
+  --shadow-card: 0 1px 2px 0 rgb(33 27 25 / 0.05);
+  --shadow-raised: 0 1px 2px 0 rgb(33 27 25 / 0.06), 0 8px 20px -14px rgb(33 27 25 / 0.25);
+  --shadow-panel: 0 2px 4px rgb(33 27 25 / 0.06), 0 16px 32px -12px rgb(33 27 25 / 0.22);
+}
+
+@layer base {
+  html {
+    direction: rtl;
+  }
+
+  body {
+    background-color: var(--color-surface);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  ::selection {
+    background-color: var(--color-gold-soft);
+    color: var(--color-brand);
+  }
+
+  *:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Ledger data: codes, money, durations, phones always align. */
+@utility tabular {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/*
+ * Wide tables scroll sideways all day; a heavy platform scrollbar eats a row of
+ * height and hides the last column behind itself.
+ */
+@utility scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line-strong) transparent;
+
+  &::-webkit-scrollbar {
+    height: 0.5rem;
+    width: 0.5rem;
+  }
+
+  &::-webkit-scrollbar-thumb {
+    background-color: var(--color-line-strong);
+    border-radius: 999px;
+  }
+
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+}

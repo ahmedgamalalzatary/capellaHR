@@ -76,7 +76,7 @@ const errorMessage = (error: unknown) => error instanceof ApiError
 
 function ModuleLink({ href, label }: { href: string; label: string }) {
   return (
-    <Link href={href} aria-label={label} className="inline-flex items-center gap-1 text-[12px] font-medium text-muted transition-colors hover:text-ink">
+    <Link href={href} aria-label={label} className="inline-flex items-center gap-1 text-xs font-medium text-muted transition-colors hover:text-ink">
       {label}
       <ArrowLeft className="size-3.5" aria-hidden />
     </Link>
@@ -106,7 +106,7 @@ function SummaryBlock({
         <div className="flex items-center gap-2">
           <span className="text-muted" aria-hidden>{icon}</span>
           <h3 className="text-sm font-semibold">{title}</h3>
-          {count === undefined ? null : <span className="tabular text-[12px] text-muted">{count}</span>}
+          {count === undefined ? null : <span className="tabular text-xs text-muted">{count}</span>}
         </div>
         <ModuleLink {...link} />
       </div>
@@ -116,7 +116,7 @@ function SummaryBlock({
 }
 
 const EmptyMini = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-control bg-surface px-3 py-3 text-[13px] text-muted">{children}</p>
+  <p className="rounded-control bg-surface px-3 py-3 text-sm text-muted">{children}</p>
 );
 
 function EmployeeLine({ employee, detail, danger = false }: {
@@ -129,11 +129,11 @@ function EmployeeLine({ employee, detail, danger = false }: {
       <div className="min-w-0">
         <p className="truncate text-sm font-medium">
           {employee.employeeName}
-          <span className="tabular ms-1.5 text-[12px] text-muted">#{employee.employeeCode}</span>
+          <span className="tabular ms-1.5 text-xs text-muted">#{employee.employeeCode}</span>
         </p>
-        <p className="mt-0.5 truncate text-[12px] text-muted">{employee.branchName}</p>
+        <p className="mt-0.5 truncate text-xs text-muted">{employee.branchName}</p>
       </div>
-      {detail ? <div className={danger ? 'max-w-[55%] text-start text-[12px] text-danger' : 'max-w-[55%] text-start text-[12px] text-muted'}>{detail}</div> : null}
+      {detail ? <div className={danger ? 'max-w-[55%] text-start text-xs text-danger' : 'max-w-[55%] text-start text-xs text-muted'}>{detail}</div> : null}
     </li>
   );
 }
@@ -171,11 +171,11 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
 
   return (
     <div className="space-y-5">
-      <section className="overflow-hidden rounded-card bg-ink text-paper">
+      <section className="overflow-hidden rounded-card bg-brand text-paper">
         <div className="grid gap-6 px-5 py-5 lg:grid-cols-[1fr_auto] lg:items-end lg:px-7 lg:py-6">
           <div>
-            <p className="text-[11px] font-semibold tracking-wide text-paper/55">تشغيل حي · بتوقيت القاهرة</p>
-            <h1 className="mt-2 text-2xl font-bold sm:text-3xl">لوحة عمليات اليوم</h1>
+            <p className="text-xs font-semibold tracking-wide text-paper/55">تشغيل حي · بتوقيت القاهرة</p>
+            <h1 className="mt-2 text-2xl font-bold sm:text-2xl">لوحة عمليات اليوم</h1>
             <p className="tabular mt-2 text-sm text-paper/65">{snapshot.cairoDate}</p>
           </div>
           <div className="grid grid-cols-3 divide-x divide-x-reverse divide-paper/15 rounded-control border border-paper/15">
@@ -186,12 +186,12 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
             ].map(([label, value]) => (
               <div key={label} className="min-w-0 px-1.5 py-3 text-center sm:px-3">
                 <p className="tabular text-2xl font-bold">{value}</p>
-                <p className="mt-1 text-[11px] text-paper/60">{label}</p>
+                <p className="mt-1 text-xs text-paper/60">{label}</p>
               </div>
             ))}
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper/10 px-5 py-2.5 text-[11px] text-paper/55 lg:px-7">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper/10 px-5 py-2.5 text-xs text-paper/55 lg:px-7">
           <span>آخر تحديث <span className="tabular inline-block">{formatDateTime(snapshot.generatedAt)}</span></span>
           <Button variant="ghost" size="sm" className="text-paper hover:bg-paper/10 hover:text-paper" disabled={refreshing} onClick={refresh}>
             <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
@@ -224,8 +224,8 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
                 <li key={item.id} className="flex items-start justify-between gap-3 py-2.5">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{item.employeeName ?? `كود ${item.claimedEmployeeCode}`}</p>
-                    <p className="mt-0.5 text-[12px] text-muted">{FAILURE_LABELS[item.failureReason] ?? item.failureReason}</p>
-                    <p className="tabular mt-1 text-[11px] text-muted">{formatDateTime(item.occurredAt)}</p>
+                    <p className="mt-0.5 text-xs text-muted">{FAILURE_LABELS[item.failureReason] ?? item.failureReason}</p>
+                    <p className="tabular mt-1 text-xs text-muted">{formatDateTime(item.occurredAt)}</p>
                   </div>
                   {item.suspicious ? <Badge variant="danger">معلّمة</Badge> : <Badge variant="warning">مرفوضة</Badge>}
                 </li>
@@ -263,20 +263,20 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
             <SummaryBlock title="ربط واستبدال الأجهزة" count={snapshot.devicePairings.pendingTotal} tone={snapshot.devicePairings.pendingTotal ? 'warning' : 'neutral'} icon={<Smartphone className="size-4" />} link={{ href: '/devices', label: 'فتح الأجهزة' }}>
               {snapshot.devicePairings.items.length ? <ul className="divide-y divide-line/70">{snapshot.devicePairings.items.map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div><p className="text-sm font-medium">{item.assignmentName}</p><p className="mt-0.5 text-[12px] text-muted">{item.assignmentType === 'employee' ? 'هاتف موظف' : 'هاتف فرع'} · بانتظار فتح الرابط</p></div>
+                  <div><p className="text-sm font-medium">{item.assignmentName}</p><p className="mt-0.5 text-xs text-muted">{item.assignmentType === 'employee' ? 'هاتف موظف' : 'هاتف فرع'} · بانتظار فتح الرابط</p></div>
                   <Badge variant={item.kind === 'replacement' ? 'warning' : 'neutral'}>{item.kind === 'replacement' ? 'استبدال' : 'ربط جديد'}</Badge>
                 </li>
               ))}</ul> : <EmptyMini>لا توجد طلبات ربط أو استبدال معلقة.</EmptyMini>}
             </SummaryBlock>
             <SummaryBlock title="حالة تصدير PDF" count={snapshot.pdfExports.failed} tone={snapshot.pdfExports.failed ? 'danger' : snapshot.pdfExports.processing ? 'warning' : 'neutral'} icon={<FileWarning className="size-4" />} link={{ href: '/reports', label: 'فتح التقارير' }}>
-              <div className="mb-2 grid grid-cols-4 gap-1 text-center text-[11px]">
+              <div className="mb-2 grid grid-cols-4 gap-1 text-center text-xs">
                 {[['انتظار', snapshot.pdfExports.queued], ['تنفيذ', snapshot.pdfExports.processing], ['مكتمل', snapshot.pdfExports.completed], ['فشل', snapshot.pdfExports.failed]].map(([label, value]) => (
                   <div key={label} className="rounded-control bg-surface px-1 py-2"><span className="tabular block text-sm font-semibold">{value}</span><span className="text-muted">{label}</span></div>
                 ))}
               </div>
               {snapshot.pdfExports.items.length ? <ul className="divide-y divide-line/70">{snapshot.pdfExports.items.map((item) => (
                 <li key={item.id} className="flex items-center justify-between gap-3 py-2.5">
-                  <div><p className="text-sm font-medium">{REPORT_LABELS[item.reportType] ?? item.reportType}</p><p className="tabular mt-0.5 text-[12px] text-muted">#{item.id} · {formatDateTime(item.updatedAt)}</p></div>
+                  <div><p className="text-sm font-medium">{REPORT_LABELS[item.reportType] ?? item.reportType}</p><p className="tabular mt-0.5 text-xs text-muted">#{item.id} · {formatDateTime(item.updatedAt)}</p></div>
                   <Badge variant={PDF_STATUS[item.status].variant}>{PDF_STATUS[item.status].label}</Badge>
                 </li>
               ))}</ul> : <EmptyMini>لا توجد مهام تصدير مسجلة.</EmptyMini>}

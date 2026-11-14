@@ -6,21 +6,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import {
-  Badge,
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  ConfirmDialog,
-  EmptyState,
-  Label,
-} from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError, Notice } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
@@ -63,7 +52,7 @@ function SessionFact({
 }) {
   return (
     <div className="rounded-control border border-line bg-surface/60 px-3 py-2.5">
-      <dt className="flex items-center gap-1.5 text-[12px] text-muted">
+      <dt className="flex items-center gap-1.5 text-xs text-muted">
         <Icon className="size-3.5 shrink-0" aria-hidden />
         {label}
       </dt>
@@ -250,9 +239,9 @@ export function CashierSessionView() {
               <>
                 <section
                   aria-label="المتبقي في الدرج"
-                  className="rounded-control border border-ink bg-ink px-4 py-4 text-paper"
+                  className="rounded-control border border-brand bg-brand px-4 py-4 text-paper"
                 >
-                  <p className="text-[12px] text-paper/70">المتبقي في الدرج</p>
+                  <p className="text-xs text-paper/70">المتبقي في الدرج</p>
                   <p className="mt-1 tabular text-2xl font-semibold tracking-tight">
                     {formatShiftMoney(cashLeftInDrawer(summaryQuery.data))}
                   </p>
@@ -271,7 +260,7 @@ export function CashierSessionView() {
               <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">
                 <Link
                   href="/sales"
-                  className="inline-flex h-9 items-center justify-center rounded-control bg-ink px-4 text-sm font-medium text-paper transition-colors hover:bg-ink/85"
+                  className={buttonVariants()}
                 >
                   بدء بيع جديد
                 </Link>

@@ -4,9 +4,8 @@ import { useEffect, useRef } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
 
-import { Input, Label } from '@capella/ui';
+import { Input, Label, Select } from '@capella/ui';
 
-import { Select } from '@/components/form/select';
 import { listActiveEmployeeOptions } from '@/features/cashier-accounts';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 

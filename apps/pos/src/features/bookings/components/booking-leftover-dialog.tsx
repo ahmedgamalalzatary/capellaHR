@@ -84,11 +84,11 @@ export function BookingLeftoverDialog({ bookingId, branchId, cashierSessionId }:
       <Modal title="خدمات الحجز المتبقية" dismissOnBackdrop={false} onClose={() => undefined}>
         {booking.isError ? (
           <>
-            <p role="alert" className="text-[13px] text-danger">تعذر تحميل بيانات الحجز. أعد المحاولة قبل متابعة البيع.</p>
+            <p role="alert" className="text-sm text-danger">تعذر تحميل بيانات الحجز. أعد المحاولة قبل متابعة البيع.</p>
             <Button variant="secondary" onClick={() => void booking.refetch()}>إعادة المحاولة</Button>
           </>
         ) : (
-          <p className="text-[13px] text-muted">جارٍ تحميل بيانات الحجز...</p>
+          <p className="text-sm text-muted">جارٍ تحميل بيانات الحجز...</p>
         )}
       </Modal>
     );
@@ -125,7 +125,7 @@ export function BookingLeftoverDialog({ bookingId, branchId, cashierSessionId }:
   }
   return (
     <Modal title="خدمات الحجز المتبقية" dismissOnBackdrop={false} onClose={() => undefined}>
-      <p className="text-[13px] text-muted">لم تُبع هذه الخدمات بعد. اختر ما يحدث لها قبل المتابعة:</p>
+      <p className="text-sm text-muted">لم تُبع هذه الخدمات بعد. اختر ما يحدث لها قبل المتابعة:</p>
       <ul className="space-y-1 text-sm">
         {waiting.map((service) => (
           <li key={service.serviceId} className="rounded-control border border-line px-3 py-2">
@@ -134,7 +134,7 @@ export function BookingLeftoverDialog({ bookingId, branchId, cashierSessionId }:
           </li>
         ))}
       </ul>
-      {error ? <p role="alert" className="text-[13px] text-danger">{error}</p> : null}
+      {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
       <div className="flex flex-col gap-2">
         <Button disabled={pending} onClick={() => keep.mutate()}>إبقاء في الموعد الأصلي</Button>
         <Button variant="secondary" disabled={pending} onClick={() => setStep('move')}>تغيير الموعد</Button>

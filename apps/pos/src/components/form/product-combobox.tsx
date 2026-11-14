@@ -57,7 +57,7 @@ export function ProductCombobox({ id, label, products, value, disabled, emptyOpt
         aria-expanded={open}
         aria-controls={`${id}-options`}
         disabled={disabled}
-        className="flex h-9 w-full items-center justify-between gap-2 rounded-control border border-line bg-paper px-3 text-sm text-ink disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
+        className="flex h-11 w-full items-center justify-between gap-2 rounded-control border border-line-strong bg-paper hover:border-muted px-3 text-sm text-ink disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
         onClick={() => { setSearch(''); setOpen((current) => !current); }}
       >
         <span className={selectedName ? 'truncate' : 'truncate text-muted'}>

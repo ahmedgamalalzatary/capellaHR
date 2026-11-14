@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileDown, Search } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, Card, EmptyState, Input, SmartPagination } from '@capella/ui';
+import { Button, Card, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
 
 import type {
   CreateReportExportInput,
@@ -188,9 +188,9 @@ export function ReportsView() {
             بحث
           </Button>
         </form>
-        <select
+        <Select
           aria-label="تصفية حسب الفرع"
-          className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+          className="w-auto"
           value={branchFilter ?? ''}
           onChange={(event) => {
             resetForNewResults();
@@ -203,7 +203,7 @@ export function ReportsView() {
               {branch.name}
             </option>
           ))}
-        </select>
+        </Select>
         {DATE_RANGE_TABS.has(reportType) ? (
           <>
             <label className="flex items-center gap-1 text-sm text-muted">
@@ -266,9 +266,9 @@ export function ReportsView() {
         ) : null}
         {reportType === 'devices' ? (
           <>
-            <select
+            <Select
               aria-label="نوع التعيين"
-              className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+              className="w-auto"
               value={assignmentType}
               onChange={(event) => {
                 resetForNewResults();
@@ -278,10 +278,10 @@ export function ReportsView() {
               <option value="">كل التعيينات</option>
               <option value="employee">موظف</option>
               <option value="branch">فرع</option>
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="حالة الجهاز"
-              className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+              className="w-auto"
               value={deviceStatus}
               onChange={(event) => {
                 resetForNewResults();
@@ -291,7 +291,7 @@ export function ReportsView() {
               <option value="">كل الحالات</option>
               <option value="active">نشط</option>
               <option value="revoked">ملغى</option>
-            </select>
+            </Select>
           </>
         ) : null}
         <Button
@@ -315,12 +315,12 @@ export function ReportsView() {
         </Button>
       </div>
 
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         يُنشأ ملف PDF واحد مجمّع في الخلفية لكل تصدير ويظل متاحًا في سجل التصديرات حتى حذفه.
       </p>
 
       {exportReport.error || exportExcel.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(exportReport.error ?? exportExcel.error)}
         </p>
       ) : null}
@@ -347,7 +347,7 @@ export function ReportsView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-3 py-2.5 text-start font-medium">تحديد</th>
                   {snapshot.columns.map((column) => (
                     <th key={column.key} className="px-4 py-2.5 text-start font-medium">
@@ -416,7 +416,7 @@ export function ReportsView() {
 
       {totalsSnapshot && snapshot && snapshot.rows.length > 0 ? (
         <Card>
-          <dl className="grid gap-x-8 gap-y-2 p-4 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
+          <dl className="grid gap-x-8 gap-y-2 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
             {Object.entries(totalsSnapshot.summary).map(([key, value]) => (
               <div key={key} className="flex items-center justify-between gap-4">
                 <dt className="text-muted">{SUMMARY_LABELS[key] ?? key}</dt>

@@ -4,7 +4,7 @@ import type { PublicInvoiceDto } from '@capella/contracts';
 import { CircleCheck, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 
-import { Button, Card, CardContent, CardHeader, CardTitle } from '@capella/ui';
+import { Button, buttonVariants, Card, CardContent, CardHeader, CardTitle } from '@capella/ui';
 
 import { ReceiptPrintControls } from './receipt-print-controls';
 
@@ -31,11 +31,11 @@ export function SaleCompletedCard({
           </span>
           <div className="space-y-1">
             <p className="font-mono text-sm font-semibold text-muted">{completed.invoiceNumber}</p>
-            <p className="tabular text-3xl font-semibold text-ink">{completed.totals.total} ج.م</p>
+            <p className="tabular text-2xl font-semibold text-ink">{completed.totals.total} ج.م</p>
           </div>
-          {printError ? <p role="alert" className="text-[13px] text-danger">{printError}</p> : null}
+          {printError ? <p role="alert" className="text-sm text-danger">{printError}</p> : null}
           <div className="flex flex-col gap-2 sm:flex-row sm:justify-center">
-            <Link className="inline-flex h-9 items-center justify-center gap-2 rounded-control border border-line px-4 text-sm font-medium text-ink transition-colors hover:bg-surface" href={`/invoices/${completed.id}${branchId ? `?branchId=${branchId}` : ''}`}>
+            <Link className={buttonVariants({ variant: 'secondary' })} href={`/invoices/${completed.id}${branchId ? `?branchId=${branchId}` : ''}`}>
               عرض الإيصال
             </Link>
             <Button variant="secondary" onClick={onReset}><RotateCcw className="size-4" aria-hidden />بيع جديد</Button>

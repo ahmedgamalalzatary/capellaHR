@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarOff, RotateCcw, ShieldAlert, UserRound } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, Card, EmptyState, Input, SmartPagination } from '@capella/ui';
+import { Button, Card, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -111,7 +111,7 @@ export function WeeklyDayOffView() {
       <div className="flex flex-wrap items-end gap-2">
         <Input
           aria-label="بحث"
-          className="h-9 w-48"
+          className="w-48"
           placeholder="بحث…"
           value={search}
           onChange={(event) => {
@@ -120,14 +120,14 @@ export function WeeklyDayOffView() {
           }}
         />
         <div className="flex flex-col gap-1">
-          <label htmlFor="weekly-day-off-employee" className="text-[12px] text-muted">
+          <label htmlFor="weekly-day-off-employee" className="text-xs text-muted">
             الموظف
           </label>
-          <select
+          <Select
             id="weekly-day-off-employee"
             aria-label="تصفية حسب الموظف"
             disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="h-9 w-64 rounded-control border border-line bg-paper px-3 text-sm disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
+            className="w-64"
             value={employeeFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -142,9 +142,9 @@ export function WeeklyDayOffView() {
                 {employee.employeeCode} — {employee.fullName}
               </option>
             ))}
-          </select>
+          </Select>
           {employeesQuery.isError ? (
-            <div className="flex items-center gap-2 text-[12px] text-danger">
+            <div className="flex items-center gap-2 text-xs text-danger">
               <span>تعذر تحميل الموظفين</span>
               <Button
                 type="button"
@@ -157,9 +157,9 @@ export function WeeklyDayOffView() {
             </div>
           ) : null}
         </div>
-        <select
+        <Select
           aria-label="تصفية حسب الفرع"
-          className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+          className="w-auto"
           value={branchFilter ?? ''}
           onChange={(event) => {
             setPage(1);
@@ -172,10 +172,10 @@ export function WeeklyDayOffView() {
               {branch.name}
             </option>
           ))}
-        </select>
-        <select
+        </Select>
+        <Select
           aria-label="تصفية حسب الحالة"
-          className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+          className="w-auto"
           value={statusFilter ?? ''}
           onChange={(event) => {
             setPage(1);
@@ -187,7 +187,7 @@ export function WeeklyDayOffView() {
           <option value="">كل الحالات</option>
           <option value="absence">غياب</option>
           <option value="weekly_day_off">يوم راحة</option>
-        </select>
+        </Select>
         <label className="flex items-center gap-1 text-sm text-muted">
           <input
             type="checkbox"
@@ -230,7 +230,7 @@ export function WeeklyDayOffView() {
       </div>
 
       {transition.error || permission.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(transition.error ?? permission.error)}
         </p>
       ) : null}
@@ -259,7 +259,7 @@ export function WeeklyDayOffView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الكود</th>
                   <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
@@ -293,14 +293,14 @@ export function WeeklyDayOffView() {
                       <span
                         className={
                           record.status === 'weekly_day_off'
-                            ? 'rounded-full bg-success/10 px-2 py-0.5 text-[12px] text-success'
-                            : 'rounded-full bg-danger/10 px-2 py-0.5 text-[12px] text-danger'
+                            ? 'rounded-full bg-success/10 px-2 py-0.5 text-xs text-success'
+                            : 'rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger'
                         }
                       >
                         {STATUS_LABELS[record.status]}
                       </span>
                       {record.withoutPermissionAt ? (
-                        <span className="ms-1 rounded-full bg-danger/10 px-2 py-0.5 text-[12px] text-danger">
+                        <span className="ms-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger">
                           بدون إذن
                         </span>
                       ) : null}

@@ -6,12 +6,11 @@ import { useEffect, useState } from 'react';
 
 import { useBarcodeScanner } from '@/lib/barcode/use-barcode-scanner';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
@@ -88,12 +87,12 @@ function ReversalDialog({
             <p className="tabular text-lg font-semibold text-ink">
               {invoice.data.totals.total} ج.م
             </p>
-            <time className="block text-[13px] text-muted" dateTime={invoice.data.soldAt}>
+            <time className="block text-sm text-muted" dateTime={invoice.data.soldAt}>
               {formatCairoDateTime(invoice.data.soldAt)}
             </time>
           </div>
           {invoice.data.eligibility.canRefund || invoice.data.eligibility.canVoid ? null : (
-            <p className="text-[13px] text-muted">لا يمكن استرداد أو إلغاء هذه الفاتورة.</p>
+            <p className="text-sm text-muted">لا يمكن استرداد أو إلغاء هذه الفاتورة.</p>
           )}
           <InvoiceReversalControls
             invoice={invoice.data}
@@ -290,9 +289,9 @@ export function RefundsView({ initialBranchId }: { initialBranchId?: number }) {
                       {invoice.employees.map(({ name }) => name).join(' - ') || 'بدون موظف'}
                     </p>
                     {invoice.client.name && invoice.client.phone ? (
-                      <p className="text-[13px] text-muted tabular" dir="ltr">{invoice.client.phone}</p>
+                      <p className="text-sm text-muted tabular" dir="ltr">{invoice.client.phone}</p>
                     ) : null}
-                    <time className="block text-[13px] text-muted" dateTime={invoice.soldAt}>
+                    <time className="block text-sm text-muted" dateTime={invoice.soldAt}>
                       {formatCairoDateTime(invoice.soldAt)}
                     </time>
                   </div>

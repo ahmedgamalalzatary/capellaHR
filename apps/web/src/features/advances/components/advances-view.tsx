@@ -6,7 +6,7 @@ import { ListOrdered, Pencil, Plus, Search, Trash2, UserRound } from 'lucide-rea
 import { Fragment, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, SmartPagination } from '@capella/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, Select, SmartPagination } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -76,15 +76,14 @@ function ScheduleFields({
         required
         error={errors.installmentCount?.message}
       >
-        <select
+        <Select
           id="advance-installments"
-          className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm"
           {...register('installmentCount')}
         >
           {Array.from({ length: 12 }, (_, index) => index + 1).map((count) => (
             <option key={count} value={count}>{count}</option>
           ))}
-        </select>
+        </Select>
       </Field>
       <Field
         label="شهر البداية"
@@ -137,10 +136,9 @@ function AdvanceCreateForm({ onDone }: { onDone: () => void }) {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Field label="الموظف" htmlFor="advance-employee" required error={errors.employeeId?.message}>
           <div className="space-y-1">
-            <select
+            <Select
               id="advance-employee"
               disabled={employeesQuery.isPending || employeesQuery.isError}
-              className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
               {...register('employeeId')}
             >
               <option value="">
@@ -151,9 +149,9 @@ function AdvanceCreateForm({ onDone }: { onDone: () => void }) {
                   {employee.employeeCode} — {employee.fullName}
                 </option>
               ))}
-            </select>
+            </Select>
             {employeesQuery.isError ? (
-              <div className="flex items-center gap-2 text-[12px] text-danger">
+              <div className="flex items-center gap-2 text-xs text-danger">
                 <span>تعذر تحميل الموظفين</span>
                 <Button
                   type="button"
@@ -169,12 +167,12 @@ function AdvanceCreateForm({ onDone }: { onDone: () => void }) {
         </Field>
         <ScheduleFields register={register} errors={errors} />
       </div>
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         تُقسم السلفة بالتساوي على أقساط شهرية متتالية، ويوضع باقي التقريب في القسط الأخير.
         تعتبر السلفة مصروفة فور إنشائها وتُقفل بالكامل بمجرد اعتماد أي قسط منها.
       </p>
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}
@@ -225,11 +223,11 @@ function AdvanceEditForm({ advance, onDone }: { advance: Advance; onDone: () => 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <ScheduleFields register={register} errors={errors} />
       </div>
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         يعيد التعديل إنشاء جدول الأقساط بالكامل، ولا يمكن التعديل أو الحذف بعد اعتماد أي قسط.
       </p>
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}
@@ -253,7 +251,7 @@ function InstallmentsRow({ advance }: { advance: Advance }) {
   return (
     <tr className="border-b border-line/60 bg-ink/[0.02] last:border-b-0">
       <td colSpan={ADVANCE_COLUMN_COUNT} className="px-4 py-4">
-        <dl className="grid gap-x-8 gap-y-2 text-[13px] sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
           {advance.installments.map((installment) => (
             <div key={installment.id} className="flex items-center justify-between gap-4">
               <dt className="text-muted">
@@ -353,10 +351,10 @@ export function AdvancesView() {
         </form>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="advance-branch-filter">الفرع</Label>
-          <select
+          <Select
             id="advance-branch-filter"
             aria-label="تصفية حسب الفرع"
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+            className="w-auto"
             value={branchFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -369,15 +367,15 @@ export function AdvancesView() {
                 {branch.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="advance-employee-filter">الموظف</Label>
-          <select
+          <Select
             id="advance-employee-filter"
             aria-label="تصفية حسب الموظف"
             disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
+            className="w-auto"
             value={employeeFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -392,7 +390,7 @@ export function AdvancesView() {
                 {employee.employeeCode} — {employee.fullName}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="advance-month-filter">شهر الاستحقاق</Label>
@@ -430,7 +428,7 @@ export function AdvancesView() {
       ) : null}
 
       {removal.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(removal.error)}
         </p>
       ) : null}
@@ -457,7 +455,7 @@ export function AdvancesView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الكود</th>
                   <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>

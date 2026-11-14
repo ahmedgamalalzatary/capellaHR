@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 
-import { cn } from '@capella/ui';
+import { BrandLogo, cn } from '@capella/ui';
 
 import { isActiveNavItem, type NavGroup } from './nav';
 
@@ -49,7 +49,7 @@ export function Sidebar({
           href="/"
           aria-disabled={locked || undefined}
           className={cn(
-            'flex min-w-0 items-baseline gap-2',
+            'flex min-w-0 items-center gap-2',
             locked && 'pointer-events-none opacity-50',
           )}
           onClick={(event) => {
@@ -60,21 +60,21 @@ export function Sidebar({
             onNavigate?.();
           }}
         >
-          <span className="text-lg font-bold tracking-tight text-ink">كابيلا</span>
-          <span className="truncate text-[12px] text-muted">نقطة البيع</span>
+          <BrandLogo />
+          <span className="truncate rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium text-gold-on-soft">نقطة البيع</span>
         </Link>
       </div>
 
       <nav
         aria-label="التنقل الرئيسي"
-        className="scroll-thin flex-1 overflow-y-auto px-3 py-4"
+        className="scroll-thin flex-1 overflow-y-auto px-3 py-3"
       >
         {navigation.map((group) => (
-          <div key={group.label} role="group" aria-label={group.label} className="mb-5 last:mb-0">
-            <p className="mb-1.5 px-2 text-[11px] font-semibold tracking-wide text-muted">
+          <div key={group.label} role="group" aria-label={group.label} className="mb-3 last:mb-0">
+            <p className="mb-1 px-2 text-xs font-semibold tracking-wide text-muted">
               {group.label}
             </p>
-            <ul className="space-y-0.5">
+            <ul>
               {group.items.map((item) => {
                 const active = isActiveNavItem(item.href, pathname);
                 return (
@@ -91,10 +91,10 @@ export function Sidebar({
                         onNavigate?.();
                       }}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-control px-2.5 py-2 text-sm transition-colors duration-150',
+                        'flex min-h-11 items-center gap-2.5 rounded-control px-2.5 text-sm transition-colors duration-150 lg:min-h-9',
                         active
-                          ? 'bg-ink font-medium text-paper'
-                          : 'text-ink hover:bg-ink/5',
+                          ? 'bg-gold-soft font-semibold text-brand'
+                          : 'text-ink hover:bg-surface',
                         locked && 'pointer-events-none opacity-50',
                       )}
                     >

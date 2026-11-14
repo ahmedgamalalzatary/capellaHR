@@ -3,7 +3,7 @@
 import Image from 'next/image';
 import { type FieldError } from 'react-hook-form';
 
-import { Field, Input } from '@capella/ui';
+import { buttonVariants, Field, Input } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 
@@ -102,7 +102,7 @@ export function SavedEmployeeImage({
   const source = `/api/v1/employees/${employee.id}/images/${kind}`;
   return (
     <div className="space-y-2 rounded-control border border-line p-3">
-      <p className="text-[13px] font-medium">{label}</p>
+      <p className="text-sm font-medium">{label}</p>
       <a href={source} target="_blank" rel="noreferrer">
         <Image
           src={source}
@@ -119,7 +119,7 @@ export function SavedEmployeeImage({
           target="_blank"
           rel="noreferrer"
           aria-label={`\u0639\u0631\u0636 ${label}`}
-          className="inline-flex h-8 items-center justify-center rounded-control border border-line bg-paper px-3 text-[13px] font-medium text-ink hover:bg-surface"
+          className={buttonVariants({ variant: 'secondary', size: 'sm' })}
         >
           {'\u0639\u0631\u0636'}
         </a>
@@ -127,7 +127,7 @@ export function SavedEmployeeImage({
           href={source}
           download={image.originalName}
           aria-label={`\u062a\u0646\u0632\u064a\u0644 ${label}`}
-          className="inline-flex h-8 items-center justify-center rounded-control border border-line bg-paper px-3 text-[13px] font-medium text-ink hover:bg-surface"
+          className={buttonVariants({ variant: 'secondary', size: 'sm' })}
         >
           {'\u062a\u0646\u0632\u064a\u0644'}
         </a>

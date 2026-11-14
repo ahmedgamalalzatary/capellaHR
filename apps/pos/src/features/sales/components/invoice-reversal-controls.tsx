@@ -9,10 +9,9 @@ import { useMutation } from '@tanstack/react-query';
 import { Printer } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Button, Input, Modal, cn } from '@capella/ui';
+import { Button, cn, Input, Modal, Textarea } from '@capella/ui';
 
 import { DraftNotice } from '@/components/feedback/draft-notice';
-import { Textarea } from '@/components/form/textarea';
 import { useSession } from '@/features/auth';
 import { useFormDraft } from '@/lib/form-draft';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -360,12 +359,12 @@ export function InvoiceReversalControls({
       ) : null}
 
       {errorMessage && mode === null ? (
-        <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-[13px] text-danger">
+        <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-sm text-danger">
           {errorMessage}
         </p>
       ) : null}
       {printError ? (
-        <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-[13px] text-danger">
+        <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-sm text-danger">
           {printError}
         </p>
       ) : null}
@@ -374,7 +373,7 @@ export function InvoiceReversalControls({
         <details open className="rounded-control border border-line bg-surface/40">
           <summary className="cursor-pointer select-none px-3 py-2">
             <h2 className="inline text-sm font-semibold text-ink">سجل الإلغاء والاسترداد</h2>
-            <span className="ms-1 text-[13px] text-muted">({invoice.reversals.length})</span>
+            <span className="ms-1 text-sm text-muted">({invoice.reversals.length})</span>
           </summary>
           <div className="space-y-3 px-3 pb-3">
             {invoice.reversals.map((reversal) => (
@@ -383,19 +382,19 @@ export function InvoiceReversalControls({
                   {reversal.type === 'void' ? 'إلغاء كامل' : 'استرداد'} ·{' '}
                   <span className="tabular">{reversal.totals.total} ج.م</span>
                 </p>
-                <p className="text-[13px] text-muted">{reversal.reason}</p>
-                <ul className="space-y-0.5 text-[13px]">
+                <p className="text-sm text-muted">{reversal.reason}</p>
+                <ul className="space-y-0.5 text-sm">
                   {reversal.lines.map((line) => (
                     <li key={line.invoiceLineId}>{line.name} × {line.quantity} · {line.total} ج.م</li>
                   ))}
                 </ul>
                 {reversal.payments.length ? (
-                  <ul className="space-y-0.5 text-[13px]">
+                  <ul className="space-y-0.5 text-sm">
                     {reversal.payments.map((payment) => (
                       <li key={payment.method}>{paymentLabels[payment.method]} · {payment.amount} ج.م</li>
                     ))}
                   </ul>
-                ) : <p className="text-[13px]">لا توجد حركة دفع لهذا الاسترداد</p>}
+                ) : <p className="text-sm">لا توجد حركة دفع لهذا الاسترداد</p>}
                 <p className="text-xs text-muted">
                   {reversal.actingAccount.username} · {formatCairoDateTime(reversal.createdAt)}
                 </p>
@@ -421,7 +420,7 @@ export function InvoiceReversalControls({
               >
                 <span className="text-sm">
                   {line.name}
-                  <span className="block text-[13px] text-muted">متبقي {line.refundableQuantity}</span>
+                  <span className="block text-sm text-muted">متبقي {line.refundableQuantity}</span>
                 </span>
                 <Input
                   aria-label={`كمية استرداد ${line.name}`}
@@ -465,7 +464,7 @@ export function InvoiceReversalControls({
                 <span className="tabular font-semibold">{quoted.cashPayout ?? quoted.totals.total} ج.م</span>
               </p>
               {(quoted.cashPayout ?? quoted.totals.total) !== quoted.totals.total ? (
-                <p className="rounded-control border border-success/20 bg-success-soft p-2 text-[13px] text-success">
+                <p className="rounded-control border border-success/20 bg-success-soft p-2 text-sm text-success">
                   يُخصم الباقي من رصيد العميل المستحق قبل دفع أي نقد.
                 </p>
               ) : null}
@@ -479,7 +478,7 @@ export function InvoiceReversalControls({
                     key={method}
                     className="grid items-center gap-2 sm:grid-cols-[1fr_8rem]"
                   >
-                    <span className="text-[13px]">يُرد عبر {paymentLabels[method]}</span>
+                    <span className="text-sm">يُرد عبر {paymentLabels[method]}</span>
                     <Input
                       aria-label={`مبلغ الاسترداد ${paymentLabels[method]}`}
                       inputMode="decimal"
@@ -492,7 +491,7 @@ export function InvoiceReversalControls({
                   </label>
                 ))}
               </div>
-              {tenderMessage ? <p role="alert" className="text-[13px] text-danger">{tenderMessage}</p> : null}
+              {tenderMessage ? <p role="alert" className="text-sm text-danger">{tenderMessage}</p> : null}
               <label className="grid gap-1.5">
                 <span className="text-sm font-medium text-ink">سبب الاسترداد</span>
                 <Textarea
@@ -506,7 +505,7 @@ export function InvoiceReversalControls({
           ) : null}
 
           {errorMessage ? (
-            <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-[13px] text-danger">
+            <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-sm text-danger">
               {errorMessage}
             </p>
           ) : null}
@@ -531,7 +530,7 @@ export function InvoiceReversalControls({
           className="max-w-lg"
           onClose={() => close()}
         >
-          <p className="text-[13px] text-muted">سيتم عكس كل البنود والمدفوعات والمخزون والعمولة.</p>
+          <p className="text-sm text-muted">سيتم عكس كل البنود والمدفوعات والمخزون والعمولة.</p>
           <label className="grid gap-1.5">
             <span className="text-sm font-medium text-ink">سبب الإلغاء</span>
             <Textarea
@@ -542,7 +541,7 @@ export function InvoiceReversalControls({
             />
           </label>
           {errorMessage ? (
-            <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-[13px] text-danger">
+            <p role="alert" className="rounded-control border border-danger/20 bg-danger-soft p-3 text-sm text-danger">
               {errorMessage}
             </p>
           ) : null}

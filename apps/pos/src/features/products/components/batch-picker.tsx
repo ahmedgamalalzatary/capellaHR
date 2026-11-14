@@ -50,7 +50,7 @@ export function BatchPicker({ productId, branchId, quantity, pool = 'stock', pac
     {selected !== undefined ? rows.map((batch) => <label key={batch.batchId} className="flex flex-wrap items-center gap-2">
       <span>دفعة #{batch.batchId} · <BatchExpiry expiryDate={batch.expiryDate} /> · متاح {Number(batch.quantity)}</span>
       <Input aria-label={`كمية دفعة ${batch.batchId}`} disabled={disabled} type="number" min="0" max={Math.max(0, Number(batch.quantity))} step={pool === 'consumable' ? '0.001' : '1'}
-        className="h-8 w-24" value={selected.find((row) => row.batchId === batch.batchId)?.quantity ?? ''}
+        className="w-24" value={selected.find((row) => row.batchId === batch.batchId)?.quantity ?? ''}
         onChange={(event) => { const value = event.target.value;
           const next = selected.filter((row) => row.batchId !== batch.batchId);
           if (/^\d+(?:\.\d{1,3})?$/.test(value) && Number(value) > 0) next.push({ batchId: batch.batchId, quantity: formatBatchQuantity(batchMilli(value)) });

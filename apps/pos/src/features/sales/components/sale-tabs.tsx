@@ -76,13 +76,13 @@ export function SaleTabs({
                 type="button"
                 aria-current={active ? 'true' : undefined}
                 onClick={() => onOpen(tab)}
-                className="flex items-center gap-2 rounded-control px-2 py-1.5 text-[13px] text-ink"
+                className="flex items-center gap-2 rounded-control px-2 py-1.5 text-sm text-ink"
               >
                 <span className={cn('max-w-[12rem] truncate', active && 'font-semibold')}>
                   {label}
                 </span>
                 {tab.record ? (
-                  <span className="tabular text-[12px] text-muted">
+                  <span className="tabular text-xs text-muted">
                     {draftTotal(tab.record.draft)} ج.م
                   </span>
                 ) : null}
@@ -113,7 +113,7 @@ export function SaleTabs({
         </li>
       </ul>
       {atCapacity ? (
-        <p className="mt-2 text-[12px] text-muted">
+        <p className="mt-2 text-xs text-muted">
           {`لا يمكن فتح أكثر من ${MAX_OPEN_SALES} مبيعات في الوقت نفسه. أتمم أو احذف بيعًا لفتح غيره.`}
         </p>
       ) : null}

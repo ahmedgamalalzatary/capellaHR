@@ -5,7 +5,7 @@ import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Trash2, Wallet,
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, ConfirmDialog, EmptyState, Input, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
@@ -18,7 +18,6 @@ import {
   getCurrentCashierSession,
   listCashierSessionBranches,
 } from '@/features/cashier-sessions';
-import { Select } from '@/components/form/select';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
@@ -304,11 +303,11 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
                     <h3 className="text-base font-bold">{clientName(booking)}</h3>
                     <Badge variant={statusTone[booking.status]}>{statusLabel[booking.status]}</Badge>
                   </div>
-                  {booking.client.phone ? <p dir="ltr" className="tabular mt-0.5 text-right text-[13px] text-muted">{booking.client.phone}</p> : null}
+                  {booking.client.phone ? <p dir="ltr" className="tabular mt-0.5 text-right text-sm text-muted">{booking.client.phone}</p> : null}
                 </div>
-                <div className="flex h-16 w-[76px] shrink-0 flex-col items-center justify-center rounded-control bg-ink text-paper">
+                <div className="flex h-16 w-[76px] shrink-0 flex-col items-center justify-center rounded-control bg-brand text-paper">
                   <span className="tabular text-lg font-bold leading-none">{time(booking.scheduledAt)}</span>
-                  <span className="tabular mt-1.5 text-[11px] opacity-70">#{booking.id}</span>
+                  <span className="tabular mt-1.5 text-xs opacity-70">#{booking.id}</span>
                 </div>
               </div>
               <ul className="divide-y divide-line rounded-control border border-line bg-surface/50">
@@ -321,11 +320,11 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current opacity-40" />
                       <span className="truncate text-sm font-medium">{service.serviceName}</span>
-                      {service.servicePrice !== null ? <span className="tabular shrink-0 text-[13px] text-muted">{service.servicePrice} ج</span> : null}
+                      {service.servicePrice !== null ? <span className="tabular shrink-0 text-sm text-muted">{service.servicePrice} ج</span> : null}
                       <Badge variant={service.status === 'cancelled' ? 'danger' : service.status === 'sold' ? 'success' : 'warning'}>
                         {serviceStateLabel(service)}
                       </Badge>
-                      {service.invoiceNumber ? <span className="font-mono text-[12px] text-muted">{service.invoiceNumber}</span> : null}
+                      {service.invoiceNumber ? <span className="font-mono text-xs text-muted">{service.invoiceNumber}</span> : null}
                     </div>
                     {canEdit && isOpenBooking(booking) && new Date(booking.scheduledAt).getTime() > now && service.status === 'pending' ? (
                       <div className="flex items-center gap-2">
@@ -339,14 +338,14 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
                         </Button>
                       </div>
                     ) : <div className="flex items-center gap-2">
-                      {service.preferredEmployee ? <span className="text-[13px] text-muted">مع {service.preferredEmployee.name}</span> : null}
+                      {service.preferredEmployee ? <span className="text-sm text-muted">مع {service.preferredEmployee.name}</span> : null}
                       {canEdit && canCancelBookingService(service) ? <Button variant="ghost" size="sm" aria-label={`إلغاء خدمة ${service.serviceName}`} disabled={cancelService.isPending} onClick={() => setConfirming({ bookingId: booking.id, kind: 'service', serviceId: service.serviceId })}><X className="size-4" /></Button> : null}
                     </div>}
                   </li>
                   );
                 })}
               </ul>
-              <p className="text-[13px] text-muted">
+              <p className="text-sm text-muted">
                 {booking.services.length === 1 ? 'خدمة واحدة' : `${booking.services.length} خدمات`}
                 {booking.services.some(({ servicePrice }) => servicePrice !== null)
                   ? ` • الإجمالي ${booking.services.reduce((sum, { servicePrice }) => sum + Number(servicePrice ?? 0), 0).toFixed(2)} ج`
@@ -378,7 +377,7 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
                 {booking.status === 'arrived' && booking.services.some((service) => service.status === 'pending') ? <>
                   <Link
                     href={`/sales?bookingId=${booking.id}`}
-                    className="inline-flex h-9 items-center justify-center rounded-control bg-ink px-4 text-sm font-medium text-paper"
+                    className={buttonVariants()}
                   >
                     بدء البيع
                   </Link>

@@ -1,8 +1,7 @@
 'use client';
 
-import { Input, Label } from '@capella/ui';
+import { Input, Label, Select } from '@capella/ui';
 
-import { Select } from '@/components/form/select';
 
 import { type AdjustmentKind } from './sale-primitives';
 

@@ -3,7 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
@@ -11,7 +11,6 @@ import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { Select } from '@/components/form/select';
 import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCatalogBranches } from '@/features/catalog';
@@ -133,7 +132,7 @@ export function ExpensesView() {
         <>
           {createOpen ? (
             <Modal title="تسجيل مصروف جديد" className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={() => { if (!create.isPending) setCreateOpen(false); }}>
-              <p className="text-[13px] text-muted">الاسم والمبلغ والتاريخ مطلوبة لكل مصروف؛ الوصف اختياري.</p>
+              <p className="text-sm text-muted">الاسم والمبلغ والتاريخ مطلوبة لكل مصروف؛ الوصف اختياري.</p>
               {draft.pending ? (
                 <DraftNotice
                   onRestore={() => {
@@ -179,7 +178,7 @@ export function ExpensesView() {
 
           {correcting ? (
             <Modal title={`تصحيح مصروف #${correcting.id}`} className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={() => { if (!correction.isPending) clearDraft(); }}>
-              <p className="text-[13px] text-muted">يُسجَّل التصحيح كقيد جديد؛ القيد الأصلي يبقى في السجل.</p>
+              <p className="text-sm text-muted">يُسجَّل التصحيح كقيد جديد؛ القيد الأصلي يبقى في السجل.</p>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="expense-name">اسم المصروف</Label>

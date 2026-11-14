@@ -3,14 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 import { listCatalogBranches } from '@/features/catalog';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
@@ -197,7 +196,7 @@ export function FixedAssetsView() {
         <>
           {createOpen ? (
             <Modal title="إضافة أصل" className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={() => { if (!create.isPending) clearForm(); }}>
-              <p className="text-[13px] text-muted">الاسم وحده مطلوب؛ اكتب ما تريد تذكره واترك الباقي فارغًا.</p>
+              <p className="text-sm text-muted">الاسم وحده مطلوب؛ اكتب ما تريد تذكره واترك الباقي فارغًا.</p>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="asset-name">اسم الأصل</Label>
@@ -247,7 +246,7 @@ export function FixedAssetsView() {
 
           {editing ? (
             <Modal title={`تعديل ${editing.name}`} className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={() => { if (!edit.isPending) clearForm(); }}>
-              <p className="text-[13px] text-muted">الاسم وحده مطلوب؛ اكتب ما تريد تذكره واترك الباقي فارغًا.</p>
+              <p className="text-sm text-muted">الاسم وحده مطلوب؛ اكتب ما تريد تذكره واترك الباقي فارغًا.</p>
               <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="asset-name">اسم الأصل</Label>

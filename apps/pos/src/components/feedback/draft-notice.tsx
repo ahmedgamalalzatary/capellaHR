@@ -20,7 +20,7 @@ export function DraftNotice({
       role="status"
       className="flex flex-wrap items-center justify-between gap-2 rounded-control border border-line bg-surface/70 px-3 py-2"
     >
-      <p className="text-[13px] text-ink">{label}</p>
+      <p className="text-sm text-ink">{label}</p>
       <div className="flex gap-2">
         <Button size="sm" onClick={onRestore}>استعادة</Button>
         <Button size="sm" variant="ghost" onClick={onDiscard}>تجاهل</Button>

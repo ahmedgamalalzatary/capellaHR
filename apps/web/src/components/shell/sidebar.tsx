@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
-import { cn } from '@capella/ui';
+import { BrandLogo, cn } from '@capella/ui';
 
 import { ADMIN_NAV } from './nav';
 
@@ -31,20 +31,20 @@ export function Sidebar({ open = false, onNavigate }: { open?: boolean; onNaviga
         open ? 'visible translate-x-0' : 'invisible translate-x-full',
       )}
     >
-      <div className="flex h-14 items-center border-b border-line px-5">
-        <span className="text-lg font-bold tracking-tight">كابيلا</span>
-        <span className="ms-2 text-[12px] text-muted">
+      <div className="flex h-14 items-center gap-2 border-b border-line px-5">
+        <BrandLogo />
+        <span className="truncate rounded-full bg-gold-soft px-2 py-0.5 text-xs font-medium text-gold-on-soft">
           {process.env.NEXT_PUBLIC_CAPELLA_EDITION === 'erp' ? 'الحضور' : 'الموارد البشرية'}
         </span>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
+      <nav className="flex-1 overflow-y-auto px-3 py-3">
         {navigation.map((group, groupIndex) => (
-          <div key={group.label ?? groupIndex} className="mb-4">
+          <div key={group.label ?? groupIndex} className="mb-3 last:mb-0">
             {group.label ? (
-              <p className="mb-1 px-2 text-[11px] font-semibold text-muted">{group.label}</p>
+              <p className="mb-1 px-2 text-xs font-semibold text-muted">{group.label}</p>
             ) : null}
-            <ul className="space-y-0.5">
+            <ul>
               {group.items.map((item) => {
                 const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
                 return (
@@ -54,8 +54,8 @@ export function Sidebar({ open = false, onNavigate }: { open?: boolean; onNaviga
                       aria-current={active ? 'page' : undefined}
                       onClick={() => onNavigate?.()}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-control px-2 py-1.5 text-sm transition-colors duration-150',
-                        active ? 'bg-ink font-medium text-paper' : 'text-ink hover:bg-ink/5',
+                        'flex min-h-11 items-center gap-2.5 rounded-control px-2.5 text-sm transition-colors duration-150 lg:min-h-9',
+                        active ? 'bg-gold-soft font-semibold text-brand' : 'text-ink hover:bg-surface',
                       )}
                     >
                       <item.icon className="size-4 shrink-0" aria-hidden />

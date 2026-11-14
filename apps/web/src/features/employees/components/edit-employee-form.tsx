@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 
-import { Button, Field, Input } from '@capella/ui';
+import { Button, Field, Input, Select } from '@capella/ui';
 
 import { notifyError, notifySuccess } from '@/lib/notify';
 
@@ -80,7 +80,7 @@ export function EditEmployeeForm({
 
   return (
     <form noValidate onSubmit={handleSubmit((values) => save.mutate(values))} className="space-y-4">
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         كود الموظف <span className="tabular">{employee.employeeCode}</span>
         {' '}— الكود غير قابل للتعديل
       </p>
@@ -88,15 +88,14 @@ export function EditEmployeeForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField form={form} name="fullName" label="الاسم الكامل" />
         <Field label="الفرع" htmlFor="employee-edit-branchId" required error={errors.branchId?.message}>
-          <select
+          <Select
             id="employee-edit-branchId"
-            className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm"
             {...register('branchId')}
           >
             {branches.map((branch) => (
               <option key={branch.id} value={branch.id}>{branch.name}</option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
 
@@ -162,7 +161,7 @@ export function EditEmployeeForm({
       </div>
 
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}

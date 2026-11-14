@@ -5,7 +5,7 @@ import { Copy, History, Link2, Plus, Smartphone, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Fragment, useEffect, useState } from 'react';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, SmartPagination } from '@capella/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, SmartPagination } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -134,7 +134,7 @@ function PairingCard({ options, onDone, onPairingCreated }: { options: Assignmen
               <Input id="pairing-link" readOnly value={pairingLink} />
             </Field>
             {cancel.error ? (
-              <p role="alert" className="text-[13px] text-danger">
+              <p role="alert" className="text-sm text-danger">
                 {serverErrorMessage(cancel.error)}
               </p>
             ) : null}
@@ -171,9 +171,8 @@ function PairingCard({ options, onDone, onPairingCreated }: { options: Assignmen
           >
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="نوع التعيين" htmlFor="pairing-type" required>
-                <select
+                <Select
                   id="pairing-type"
-                  className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm"
                   value={assignmentType}
                   onChange={(event) => {
                     setAssignmentType(event.target.value as DeviceAssignmentType);
@@ -182,12 +181,11 @@ function PairingCard({ options, onDone, onPairingCreated }: { options: Assignmen
                 >
                   <option value="employee">هاتف موظف شخصي</option>
                   <option value="branch">هاتف فرع مشترك</option>
-                </select>
+                </Select>
               </Field>
               <Field label="التعيين" htmlFor="pairing-assignment" required>
-                <select
+                <Select
                   id="pairing-assignment"
-                  className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm"
                   value={assignmentId}
                   onChange={(event) => setAssignmentId(event.target.value)}
                 >
@@ -199,11 +197,11 @@ function PairingCard({ options, onDone, onPairingCreated }: { options: Assignmen
                       {candidate.label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </Field>
             </div>
             {create.error ? (
-              <p role="alert" className="text-[13px] text-danger">
+              <p role="alert" className="text-sm text-danger">
                 {serverErrorMessage(create.error)}
               </p>
             ) : null}
@@ -232,15 +230,15 @@ function DeviceHistoryRow({ deviceId }: { deviceId: number }) {
   return (
     <tr className="border-b border-line/60 bg-ink/[0.02] last:border-b-0">
       <td colSpan={deviceColumns.length} className="px-4 py-3">
-        <p className="mb-2 text-[13px] font-medium">سجل الجهاز</p>
+        <p className="mb-2 text-sm font-medium">سجل الجهاز</p>
         {historyQuery.isPending ? (
-          <p className="text-[13px] text-muted">جارٍ تحميل السجل…</p>
+          <p className="text-sm text-muted">جارٍ تحميل السجل…</p>
         ) : historyQuery.isError ? (
-          <p className="text-[13px] text-danger">{serverErrorMessage(historyQuery.error)}</p>
+          <p className="text-sm text-danger">{serverErrorMessage(historyQuery.error)}</p>
         ) : historyQuery.data.length === 0 ? (
-          <p className="text-[13px] text-muted">لا توجد أحداث مسجلة.</p>
+          <p className="text-sm text-muted">لا توجد أحداث مسجلة.</p>
         ) : (
-          <ul className="space-y-1 text-[13px]">
+          <ul className="space-y-1 text-sm">
             {historyQuery.data.map((entry, index) => (
               <li key={index} className="flex items-center gap-2">
                 <span className="font-medium">{EVENT_LABELS[entry.event]}</span>
@@ -322,7 +320,7 @@ export function DevicesView() {
         <div className="flex flex-wrap items-center gap-2">
           <Input
             aria-label="بحث"
-            className="h-9 w-48"
+            className="w-48"
             placeholder="بحث…"
             value={search}
             onChange={(event) => {
@@ -330,9 +328,9 @@ export function DevicesView() {
               setSearch(event.target.value);
             }}
           />
-          <select
+          <Select
             aria-label="تصفية حسب الحالة"
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+            className="w-auto"
             value={statusFilter}
             onChange={(event) => {
               setPage(1);
@@ -342,10 +340,10 @@ export function DevicesView() {
             <option value="">كل الحالات</option>
             <option value="active">نشط</option>
             <option value="revoked">ملغي</option>
-          </select>
-          <select
+          </Select>
+          <Select
             aria-label="تصفية حسب النوع"
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+            className="w-auto"
             value={typeFilter}
             onChange={(event) => {
               setPage(1);
@@ -355,7 +353,7 @@ export function DevicesView() {
             <option value="">كل الأنواع</option>
             <option value="employee">هاتف موظف</option>
             <option value="branch">هاتف فرع</option>
-          </select>
+          </Select>
         </div>
 
         <Button size="sm" onClick={() => { setPairingCreated(false); setPairingOpen(true); }}>
@@ -371,7 +369,7 @@ export function DevicesView() {
       ) : null}
 
       {revocation.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(revocation.error)}
         </p>
       ) : null}
@@ -402,7 +400,7 @@ export function DevicesView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   {deviceColumns.map((column) => (
                     <th key={column.key} className={column.className}>{column.label}</th>
                   ))}

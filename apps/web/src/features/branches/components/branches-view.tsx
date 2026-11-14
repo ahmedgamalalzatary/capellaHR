@@ -115,11 +115,11 @@ function BranchForm({ branch, onDone }: { branch: Branch | null; onDone: () => v
           <LocateFixed className="size-4" aria-hidden />
           التقاط الموقع الحالي
         </Button>
-        {gpsError ? <p className="text-[13px] text-warning">{gpsError}</p> : null}
+        {gpsError ? <p className="text-sm text-warning">{gpsError}</p> : null}
       </div>
 
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}
@@ -228,7 +228,7 @@ export function BranchesView() {
       ) : null}
 
       {removal.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(removal.error)}
         </p>
       ) : null}
@@ -255,7 +255,7 @@ export function BranchesView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-start text-[12px] text-muted">
+                <tr className="border-b border-line text-start text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الاسم</th>
                   <th className="px-4 py-2.5 text-start font-medium">الموقع</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">نطاق الحضور</th>

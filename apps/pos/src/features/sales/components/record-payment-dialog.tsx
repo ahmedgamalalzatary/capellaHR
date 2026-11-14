@@ -4,7 +4,7 @@ import type { PaymentMethod, PublicInvoiceDto } from '@capella/contracts';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Button, Input, Label, Modal } from '@capella/ui';
+import { Button, Input, Label, Modal, Select } from '@capella/ui';
 
 import { createUuid } from '@/lib/uuid';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -79,14 +79,13 @@ export function RecordPaymentDialog({
     <p className="text-sm">الرصيد المستحق: {invoice.totals.balanceDue} ج.م</p>
     <label className="block space-y-1 text-sm">
       <span>طريقة الدفع</span>
-      <select
+      <Select
         aria-label="طريقة الدفع"
-        className="h-10 w-full rounded-control border border-line bg-paper px-3"
         value={method}
         onChange={(event) => setMethod(event.target.value as PaymentMethod)}
       >
         {methods.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
-      </select>
+      </Select>
     </label>
     <div className="space-y-1">
       <Label htmlFor="invoice-payment-amount">المبلغ</Label>

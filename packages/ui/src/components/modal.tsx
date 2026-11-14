@@ -95,7 +95,7 @@ export function Modal({
 
   const overlay = (
     <div
-      className="fixed inset-0 z-50 m-0 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 m-0 flex items-center justify-center bg-ink/40 p-4"
       onClick={dismissOnBackdrop ? onClose : undefined}
     >
       <div
@@ -105,12 +105,12 @@ export function Modal({
         aria-label={title}
         tabIndex={-1}
         className={cn(
-          'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-card border border-line bg-paper p-4 shadow-lg outline-none',
+          'max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-card border border-line bg-paper p-5 shadow-panel outline-none',
           className,
         )}
         onClick={(event) => event.stopPropagation()}
       >
-        <h2 className="text-sm font-medium">{title}</h2>
+        <h2 className="text-lg font-semibold">{title}</h2>
         <div className="mt-3 space-y-3">{children}</div>
       </div>
     </div>

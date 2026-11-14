@@ -4,16 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import {
-  Button,
-  Card,
-  CardContent,
-  EmptyState,
-  Label,
-} from '@capella/ui';
+import { Button, buttonVariants, Card, CardContent, EmptyState, Label, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 
 import { useSession } from '@/features/auth';
@@ -137,7 +130,7 @@ export function SalesView({ bookingId }: { bookingId?: number }) {
         action={
           <Link
             href="/"
-            className="inline-flex h-9 items-center justify-center rounded-control bg-ink px-4 text-sm font-medium text-paper"
+            className={buttonVariants()}
           >
             فتح الوردية
           </Link>

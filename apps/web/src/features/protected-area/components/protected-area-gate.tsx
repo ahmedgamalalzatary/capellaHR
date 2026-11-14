@@ -85,7 +85,7 @@ export function ProtectedAreaUnlockDialog({
             onChange={(event) => setPassword(event.target.value)}
           />
         </Field>
-        {error ? <p role="alert" className="text-[13px] text-danger">{error}</p> : null}
+        {error ? <p role="alert" className="text-sm text-danger">{error}</p> : null}
         <div className="flex justify-end gap-2">
           {onClose ? <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>{closeLabel}</Button> : null}
           <Button type="submit" disabled={!password || pending}>

@@ -2,13 +2,12 @@
 
 import type { UseQueryResult } from '@tanstack/react-query';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { SectionHeading } from '@/components/layout/page-header';
 
 import { type Purchase, type Supplier } from '../api/suppliers-api';
@@ -122,7 +121,7 @@ export function PurchaseHistorySection({
                     </TD>
                     <TD>
                       {purchase.lines.map((line) => (
-                        <span key={line.id} className="block text-[13px]">
+                        <span key={line.id} className="block text-sm">
                           {line.productNameSnapshot} · صلاحية {line.expiryDate ?? 'غير محددة'}: {line.quantity} × {line.unitCost} = {line.lineTotal}
                         </span>
                       ))}
@@ -132,7 +131,7 @@ export function PurchaseHistorySection({
                       {purchase.status === 'posted' ? (
                         <Badge variant="success">مُرحّلة</Badge>
                       ) : (
-                        <span className="text-[13px] text-danger">{`ملغاة — ${purchase.cancellationReason}`}</span>
+                        <span className="text-sm text-danger">{`ملغاة — ${purchase.cancellationReason}`}</span>
                       )}
                       {purchase.correctsPurchaseId ? <span className="mt-1 block text-xs text-muted">تصحيح للمشتريات #{purchase.correctsPurchaseId}</span> : null}
                       {purchase.correctedByPurchaseId ? <span className="mt-1 block text-xs text-muted">صُححت بالمشتريات #{purchase.correctedByPurchaseId}</span> : null}
@@ -143,7 +142,7 @@ export function PurchaseHistorySection({
                       ) : purchase.correctedByPurchaseId === null ? (
                         <Button size="sm" variant="ghost" disabled={commandPending} onClick={() => beginCorrection(purchase)}>إنشاء تصحيح</Button>
                       ) : (
-                        <span className="text-[13px] text-muted">غير قابلة للتعديل</span>
+                        <span className="text-sm text-muted">غير قابلة للتعديل</span>
                       )}
                     </TD>
                   </TR>
@@ -171,7 +170,7 @@ export function PurchaseHistorySection({
             <SectionHeading title="نتائج المخزون" />
             <ul className="space-y-1">
               {purchases.data.items.flatMap((purchase) => purchase.lines.map((line) => (
-                <li key={`${purchase.id}-${line.id}`} className="text-[13px] text-muted">
+                <li key={`${purchase.id}-${line.id}`} className="text-sm text-muted">
                   مشتريات #{purchase.id} — {line.productNameSnapshot}: الرصيد بعد الترحيل: {line.postedBalanceAfter ?? 'غير متاح'}{line.cancellationBalanceAfter === null ? '' : `، وبعد الإلغاء ${line.cancellationBalanceAfter}`}
                 </li>
               )))}
@@ -201,7 +200,7 @@ export function PurchaseHistorySection({
         dismissOnBackdrop={!commandPending}
         onClose={() => { if (!commandPending) closeCancellation(); }}
       >
-        <p className="text-[13px] text-muted">سيُعكس المخزون فقط إذا كانت الكميات الحالية كافية. السجل الأصلي سيظل محفوظاً.</p>
+        <p className="text-sm text-muted">سيُعكس المخزون فقط إذا كانت الكميات الحالية كافية. السجل الأصلي سيظل محفوظاً.</p>
         <div className="space-y-1.5">
           <Label htmlFor="cancel-reason">سبب الإلغاء</Label>
           <Input id="cancel-reason" aria-label="سبب الإلغاء" disabled={commandPending} value={reason} onChange={(event) => { if (!commandPending) setReason(event.target.value); }} />

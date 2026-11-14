@@ -78,7 +78,7 @@ export function PairDeviceView({ token }: { token: string }) {
                 <p className="text-sm text-muted">جارٍ ربط هذا المتصفح تلقائيًا…</p>
               ) : (
                 <>
-                  <p role="alert" className="text-[13px] text-danger">{error}</p>
+                  <p role="alert" className="text-sm text-danger">{error}</p>
                   <Button type="button" onClick={retry}>إعادة المحاولة</Button>
                 </>
               )}

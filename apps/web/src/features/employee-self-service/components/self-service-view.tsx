@@ -103,8 +103,8 @@ function OverviewSection() {
   return (
     <div className="space-y-4">
       <Card className="overflow-hidden">
-        <div className="border-b border-line bg-ink px-5 py-5 text-paper">
-          <p className="text-[11px] font-medium tracking-wide text-paper/65">سجل الموظف</p>
+        <div className="border-b border-line bg-brand px-5 py-5 text-paper">
+          <p className="text-xs font-medium tracking-wide text-paper/65">سجل الموظف</p>
           <div className="mt-1 flex flex-wrap items-end justify-between gap-3">
             <h2 className="text-2xl font-bold">{profile.fullName}</h2>
             <span className="tabular text-sm">#{profile.employeeCode}</span>
@@ -118,7 +118,7 @@ function OverviewSection() {
             ['العنوان', profile.address],
           ].map(([label, value]) => (
             <div key={label} className="bg-paper px-5 py-4">
-              <dt className="text-[12px] text-muted">{label}</dt>
+              <dt className="text-xs text-muted">{label}</dt>
               <dd className="mt-1 text-sm font-medium">{value}</dd>
             </div>
           ))}
@@ -128,18 +128,18 @@ function OverviewSection() {
       <div className="grid gap-3 sm:grid-cols-3">
         <Card className="p-4">
           <MapPin className="size-4 text-muted" aria-hidden />
-          <p className="mt-3 text-[12px] text-muted">الفرع</p>
+          <p className="mt-3 text-xs text-muted">الفرع</p>
           <p className="mt-1 font-semibold">{branch.name}</p>
           <p className="mt-1 text-sm text-muted">{branch.location}</p>
         </Card>
         <Card className="p-4">
           <CalendarDays className="size-4 text-muted" aria-hidden />
-          <p className="mt-3 text-[12px] text-muted">مدة الوردية الحالية</p>
+          <p className="mt-3 text-xs text-muted">مدة الوردية الحالية</p>
           <p className="mt-1 font-semibold">{formatDuration(shift.durationMinutes)}</p>
         </Card>
         <Card className="p-4">
           <WalletCards className="size-4 text-muted" aria-hidden />
-          <p className="mt-3 text-[12px] text-muted">الراتب الأساسي</p>
+          <p className="mt-3 text-xs text-muted">الراتب الأساسي</p>
           <p className="tabular mt-1 font-semibold">{formatMoney(baseSalary.amount)}</p>
         </Card>
       </div>
@@ -162,7 +162,7 @@ function AttendanceSection() {
     <div className="space-y-3">
       <Card className="overflow-x-auto">
         <table className="w-full text-sm">
-          <thead><tr className="border-b border-line text-[12px] text-muted">
+          <thead><tr className="border-b border-line text-xs text-muted">
             <th className="px-4 py-3 text-start font-medium">التاريخ</th>
             <th className="px-4 py-3 text-start font-medium">الحالة</th>
             <th className="px-4 py-3 text-start font-medium">الحضور</th>
@@ -210,7 +210,7 @@ function WeeklyDaysSection() {
     <div className="space-y-3">
       <Card className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="border-b border-line text-[12px] text-muted">
+        <thead><tr className="border-b border-line text-xs text-muted">
           <th className="px-4 py-3 text-start font-medium">التاريخ</th>
           <th className="px-4 py-3 text-start font-medium">الحالة</th>
           <th className="px-4 py-3 text-start font-medium">الدقائق المطلوبة</th>
@@ -246,7 +246,7 @@ function AdjustmentSection({ kind }: { kind: 'bonuses' | 'deductions' }) {
     <div className="space-y-3">
       <Card className="overflow-x-auto">
       <table className="w-full text-sm">
-        <thead><tr className="border-b border-line text-[12px] text-muted">
+        <thead><tr className="border-b border-line text-xs text-muted">
           <th className="px-4 py-3 text-start font-medium">شهر الراتب</th>
           <th className="px-4 py-3 text-start font-medium">المبلغ</th>
           {kind === 'deductions' ? <th className="px-4 py-3 text-start font-medium">السبب</th> : null}
@@ -279,7 +279,7 @@ function AdvancesSection() {
   return <div className="space-y-3"><div className="space-y-3">{query.data.items.map((advance) => (
     <Card key={advance.id} className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-3">
-        <div><p className="text-[12px] text-muted">إجمالي السلفة</p><p className="tabular mt-1 font-semibold">{formatMoney(advance.amount)}</p></div>
+        <div><p className="text-xs text-muted">إجمالي السلفة</p><p className="tabular mt-1 font-semibold">{formatMoney(advance.amount)}</p></div>
         <Badge variant="neutral">{advance.installmentCount} أقساط</Badge>
       </div>
       <p className="border-b border-line py-3 text-sm">{advance.reason}</p>
@@ -320,7 +320,7 @@ function PayrollSection() {
             : query.data ? (
               <Card className="p-5">
                 <div className="flex items-end justify-between gap-3 border-b border-line pb-4">
-                  <div><p className="text-[12px] text-muted">صافي الراتب</p><p className="tabular mt-1 text-2xl font-bold">{formatMoney(query.data.netSalary)}</p></div>
+                  <div><p className="text-xs text-muted">صافي الراتب</p><p className="tabular mt-1 text-2xl font-bold">{formatMoney(query.data.netSalary)}</p></div>
                   <Badge variant={query.data.status === 'finalized' ? 'success' : 'neutral'}>{query.data.status === 'finalized' ? 'معتمد نهائيًا' : 'مفتوح'}</Badge>
                 </div>
                 <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
@@ -366,7 +366,7 @@ function CommissionsSection() {
             ) : query.data ? (
               <Card className="p-5">
                 <div className="border-b border-line pb-4">
-                  <p className="text-[12px] text-muted">صافي العمولة</p>
+                  <p className="text-xs text-muted">صافي العمولة</p>
                   <p className="tabular mt-1 text-2xl font-bold">{formatMoney(query.data.netAmount)}</p>
                 </div>
                 <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
@@ -407,7 +407,7 @@ export function SelfServiceView() {
         <div className="mx-auto flex max-w-5xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div>
             <p className="text-lg font-bold">الخدمة الذاتية</p>
-            <p className="mt-0.5 text-[12px] text-muted">عرض فقط — تنتهي الجلسة عند تسجيل الخروج من الحضور</p>
+            <p className="mt-0.5 text-xs text-muted">عرض فقط — تنتهي الجلسة عند تسجيل الخروج من الحضور</p>
           </div>
           <Button variant="secondary" size="sm" disabled={logout.isPending} onClick={() => logout.mutate()}>
             <LogOut className="size-4" aria-hidden />

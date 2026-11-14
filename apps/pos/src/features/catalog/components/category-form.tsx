@@ -95,7 +95,7 @@ export function CategoryForm({
 
           </div>
 
-          {formError ? <p role="alert" className="text-[13px] text-danger">{formError}</p> : null}
+          {formError ? <p role="alert" className="text-sm text-danger">{formError}</p> : null}
 
           <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">
             <Button type="submit" disabled={save.isPending}>

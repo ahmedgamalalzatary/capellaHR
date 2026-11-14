@@ -17,7 +17,7 @@ export function DiscardPendingSaleModal({
     <Modal title="تأكيد حذف البيع المعلق" onClose={onClose}>
       <p className="text-sm">سيُحذف الطلب المحفوظ من هذا المتصفح ولن تتم مزامنته لاحقًا.</p>
       {discardError ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           تعذر حذف البيع المعلق من المتصفح. سيبقى محفوظًا ولن نخفيه حتى ينجح الحذف.
         </p>
       ) : null}

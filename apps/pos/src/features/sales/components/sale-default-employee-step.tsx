@@ -22,7 +22,7 @@ export function SaleDefaultEmployeeStep({
     <Card className="shadow-card">
       <CardHeader><CardTitle>الموظف الافتراضي</CardTitle></CardHeader>
       <CardContent className="p-5">
-        <p className="mb-3 text-[13px] text-muted">
+        <p className="mb-3 text-sm text-muted">
           يُسند تلقائيًا للبنود التي لم يُحدد لها موظف، ويمكن تغيير موظف كل بند من قائمته.
         </p>
         <PresentEmployeePicker

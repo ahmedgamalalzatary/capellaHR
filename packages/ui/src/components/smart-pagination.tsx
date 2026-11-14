@@ -116,10 +116,10 @@ export function SmartPagination({
         >
           التالي
         </Button>
-        <label className="ms-2 flex items-center gap-1 text-[13px] text-muted">
+        <label className="ms-2 flex items-center gap-1 text-sm text-muted">
           صفحة
           <input
-            className="h-8 w-14 rounded-control border border-line bg-paper px-2 text-center text-sm text-ink"
+            className="h-11 w-14 rounded-control border border-line-strong bg-paper px-2 text-center text-sm text-ink lg:h-9"
             inputMode="numeric"
             placeholder={`${page}/${totalPages}`}
             value={draft}
@@ -131,10 +131,10 @@ export function SmartPagination({
           />
         </label>
         {pageSize !== undefined && pageSizeOptions && onPageSizeChange ? (
-          <label className="flex items-center gap-1 text-[13px] text-muted">
+          <label className="flex items-center gap-1 text-sm text-muted">
             لكل صفحة
             <select
-              className="h-8 rounded-control border border-line bg-paper px-2 text-sm text-ink"
+              className="h-11 rounded-control border border-line-strong bg-paper px-2 text-sm text-ink lg:h-9"
               value={pageSize}
               onChange={(event) => onPageSizeChange(Number(event.target.value))}
               aria-label="عدد العناصر لكل صفحة"

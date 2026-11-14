@@ -214,15 +214,15 @@ export function AttendanceCameraCapture({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="text-sm font-medium">صورة مباشرة للتحقق من الوجه</p>
-          <p className="mt-1 text-[12px] text-muted">تُستخدم للمقارنة فقط ولا يتم حفظها.</p>
+          <p className="mt-1 text-xs text-muted">تُستخدم للمقارنة فقط ولا يتم حفظها.</p>
         </div>
-        {value ? <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-1 text-[12px] font-medium text-success"><Check className="size-3.5" aria-hidden />تم الالتقاط</span> : null}
+        {value ? <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-1 text-xs font-medium text-success"><Check className="size-3.5" aria-hidden />تم الالتقاط</span> : null}
       </div>
       <div className={mediaFrame}>
         {active ? <video ref={videoRef} aria-label="معاينة الكاميرا" muted playsInline onLoadedData={startAnalysis} className="aspect-video size-full object-cover" /> : null}
         {!active && value && preview ? <Image src={preview} alt="الصورة الملتقطة" width={640} height={480} unoptimized className="size-full object-cover" /> : null}
         {!active && value && !preview ? <p role="status" className="px-3 text-center text-sm text-success">تم التقاط الصورة.</p> : null}
-        {!active && !value ? <span className="grid gap-2 text-center text-muted"><Camera className="mx-auto size-7" aria-hidden /><span className="text-[12px]">وجّه الكاميرا نحو وجهك في مكان جيد الإضاءة.</span></span> : null}
+        {!active && !value ? <span className="grid gap-2 text-center text-muted"><Camera className="mx-auto size-7" aria-hidden /><span className="text-xs">وجّه الكاميرا نحو وجهك في مكان جيد الإضاءة.</span></span> : null}
       </div>
       {capturing ? <p role="status" aria-live="polite" className="mt-3 text-center text-sm font-medium text-success">جارٍ التقاط صور التحقق… ثبّت الهاتف ووجهك داخل الإطار.</p> : null}
       {active ? <FaceQualityGuidance quality={quality} /> : null}

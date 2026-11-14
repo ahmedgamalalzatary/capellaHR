@@ -2,9 +2,8 @@
 
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Button, Modal } from '@capella/ui';
+import { Button, Modal, Textarea } from '@capella/ui';
 
-import { Textarea } from '@/components/form/textarea';
 import { PresentEmployeePicker, type AssignableEmployee } from '@/features/employee-assignment';
 import type { ConsumableServiceExecution } from '@/features/consumables';
 import { createUuid } from '@/lib/uuid';

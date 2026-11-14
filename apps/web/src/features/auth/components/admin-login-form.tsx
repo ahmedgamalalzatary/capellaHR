@@ -71,7 +71,7 @@ export function AdminLoginForm() {
           </Field>
 
           {formError ? (
-            <p role="alert" className="text-[13px] text-danger">
+            <p role="alert" className="text-sm text-danger">
               {formError}
             </p>
           ) : null}

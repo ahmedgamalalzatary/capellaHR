@@ -77,7 +77,7 @@ export function ProductPicker({ branchId, onSelect, onAvailabilityChange }: { br
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{product.name}</span>
-                    <span className="block text-[13px] text-muted">متاح: {product.quantity}</span>
+                    <span className="block text-sm text-muted">متاح: {product.quantity}</span>
                   </span>
                   <span className="tabular shrink-0 text-sm font-semibold text-ink">{product.sellingPrice} ج.م</span>
                 </button>

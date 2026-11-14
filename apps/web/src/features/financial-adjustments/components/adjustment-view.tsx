@@ -6,7 +6,7 @@ import { Pencil, Plus, Search, Trash2, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, SmartPagination } from '@capella/ui';
+import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, Select, SmartPagination } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -131,10 +131,9 @@ function AdjustmentCreateForm({
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="الموظف" htmlFor="adjustment-employee" required error={errors.employeeId?.message}>
           <div className="space-y-1">
-            <select
+            <Select
               id="adjustment-employee"
               disabled={employeesQuery.isPending || employeesQuery.isError}
-              className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
               {...register('employeeId')}
             >
               <option value="">
@@ -145,9 +144,9 @@ function AdjustmentCreateForm({
                   {employee.employeeCode} — {employee.fullName}
                 </option>
               ))}
-            </select>
+            </Select>
             {employeesQuery.isError ? (
-              <div className="flex items-center gap-2 text-[12px] text-danger">
+              <div className="flex items-center gap-2 text-xs text-danger">
                 <span>تعذر تحميل الموظفين</span>
                 <Button
                   type="button"
@@ -212,7 +211,7 @@ function AdjustmentCreateForm({
         ) : null}
       </div>
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}
@@ -345,7 +344,7 @@ function AdjustmentEditForm({
         ) : null}
       </div>
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}
@@ -456,10 +455,10 @@ export function AdjustmentView({
         </form>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="adjustment-branch-filter">الفرع</Label>
-          <select
+          <Select
             id="adjustment-branch-filter"
             aria-label="تصفية حسب الفرع"
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+            className="w-auto"
             value={branchFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -472,15 +471,15 @@ export function AdjustmentView({
                 {branch.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="adjustment-employee-filter">الموظف</Label>
-          <select
+          <Select
             id="adjustment-employee-filter"
             aria-label="تصفية حسب الموظف"
             disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70"
+            className="w-auto"
             value={employeeFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -495,7 +494,7 @@ export function AdjustmentView({
                 {employee.employeeCode} — {employee.fullName}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="adjustment-month-filter">شهر الاستحقاق</Label>
@@ -547,7 +546,7 @@ export function AdjustmentView({
       ) : null}
 
       {removal.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(removal.error)}
         </p>
       ) : null}
@@ -571,7 +570,7 @@ export function AdjustmentView({
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الكود</th>
                   <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
@@ -604,7 +603,7 @@ export function AdjustmentView({
                       {/* The days are why the figure is what it is, so a priced
                           record says so instead of leaving the number unexplained. */}
                       {record.days === null || record.days === undefined ? null : (
-                        <span className="ms-2 text-[12px] text-muted">
+                        <span className="ms-2 text-xs text-muted">
                           ({dayCountLabel(record.days)})
                         </span>
                       )}

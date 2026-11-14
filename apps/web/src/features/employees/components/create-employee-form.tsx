@@ -4,7 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 
-import { Button, Field, Input } from '@capella/ui';
+import { Button, Field, Input, Select } from '@capella/ui';
 
 import { notifyError, notifySuccess } from '@/lib/notify';
 
@@ -56,9 +56,8 @@ export function CreateEmployeeForm({ branches, onDone }: { branches: BranchOptio
       <div className="grid gap-4 sm:grid-cols-2">
         <TextField form={form} name="fullName" label="الاسم الكامل" />
         <Field label="الفرع" htmlFor="employee-branchId" required error={errors.branchId?.message}>
-          <select
+          <Select
             id="employee-branchId"
-            className="h-9 w-full rounded-control border border-line bg-paper px-3 text-sm"
             defaultValue=""
             {...register('branchId')}
           >
@@ -70,7 +69,7 @@ export function CreateEmployeeForm({ branches, onDone }: { branches: BranchOptio
                 {branch.name}
               </option>
             ))}
-          </select>
+          </Select>
         </Field>
       </div>
 
@@ -117,7 +116,7 @@ export function CreateEmployeeForm({ branches, onDone }: { branches: BranchOptio
       </div>
 
       {save.error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(save.error)}
         </p>
       ) : null}

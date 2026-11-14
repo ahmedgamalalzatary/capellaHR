@@ -5,7 +5,7 @@ import { Check, LockKeyhole, MapPin, Repeat2, ShieldCheck, Smartphone } from 'lu
 import Link from 'next/link';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 
-import { Button, Card, Field, Input } from '@capella/ui';
+import { Button, buttonVariants, Card, Field, Input } from '@capella/ui';
 
 import { installationMarker } from '@/features/devices/lib/device-identity';
 import { ApiError } from '@/lib/api/client';
@@ -58,7 +58,7 @@ const errorMessage = (error: unknown) => {
 };
 
 function TrustStep({ icon, label }: { icon: ReactNode; label: string }) {
-  return <li className="flex items-center gap-2 text-[12px] text-muted"><span className="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-paper text-muted">{icon}</span>{label}</li>;
+  return <li className="flex items-center gap-2 text-xs text-muted"><span className="grid size-7 shrink-0 place-items-center rounded-full border border-line bg-paper text-muted">{icon}</span>{label}</li>;
 }
 
 export function DeviceAttendanceView({ source, title, eyebrow, description }: DeviceAttendanceViewProps) {
@@ -147,12 +147,12 @@ export function DeviceAttendanceView({ source, title, eyebrow, description }: De
         <Card className="w-full max-w-xl overflow-hidden text-center">
           <div role="status" aria-live="polite" className="px-6 py-10 sm:px-10">
             <span className="mx-auto grid size-16 place-items-center rounded-full bg-success-soft text-success"><Check className="size-8" aria-hidden /></span>
-            <p className="mt-5 text-[12px] font-semibold tracking-[0.14em] text-success">{operationMessage(success.eventType)}</p>
-            <h1 className="mt-2 text-3xl font-bold">{success.session.employeeName}</h1>
+            <p className="mt-5 text-xs font-semibold tracking-[0.14em] text-success">{operationMessage(success.eventType)}</p>
+            <h1 className="mt-2 text-2xl font-bold">{success.session.employeeName}</h1>
             <p className="mt-2 text-sm text-muted"><span className="tabular">{success.session.employeeCode}</span> · {success.session.branchName}</p>
             <p className="mt-5 text-sm text-muted">{success.eventType === 'check_in' ? 'نتمنى لك يوم عمل موفقًا.' : 'تم إغلاق جلسة العمل بنجاح.'}</p>
           </div>
-          <div className="border-t border-line bg-surface px-6 py-4"><Button className="w-full" size="lg" onClick={reset}>{isKiosk ? 'تسجيل موظف آخر' : 'عملية حضور أخرى'}</Button>{isKiosk ? <p className="mt-2 text-[12px] text-muted">تعود الشاشة تلقائيًا بعد عشر ثوانٍ.</p> : null}</div>
+          <div className="border-t border-line bg-surface px-6 py-4"><Button className="w-full" size="lg" onClick={reset}>{isKiosk ? 'تسجيل موظف آخر' : 'عملية حضور أخرى'}</Button>{isKiosk ? <p className="mt-2 text-xs text-muted">تعود الشاشة تلقائيًا بعد عشر ثوانٍ.</p> : null}</div>
         </Card>
       </main>
     );
@@ -163,13 +163,13 @@ export function DeviceAttendanceView({ source, title, eyebrow, description }: De
       <Card className="w-full max-w-xl overflow-hidden">
         <header className="border-b border-line px-5 py-6 sm:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[12px] font-semibold tracking-[0.14em] text-muted">{eyebrow}</p>
-            <Link href={isKiosk ? '/personal-device' : '/branch-kiosk'} className="inline-flex h-8 items-center justify-center gap-2 rounded-control border border-line bg-paper px-3 text-[12px] font-medium text-ink transition-colors hover:bg-surface">
+            <p className="text-xs font-semibold tracking-[0.14em] text-muted">{eyebrow}</p>
+            <Link href={isKiosk ? '/personal-device' : '/branch-kiosk'} className={buttonVariants({ variant: 'secondary', size: 'sm' })}>
               <Repeat2 className="size-4" aria-hidden />
               {isKiosk ? 'الانتقال إلى جهازي الشخصي' : 'الانتقال إلى هاتف الفرع'}
             </Link>
           </div>
-          <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-3xl">{title}</h1><p className="mt-2 text-sm leading-7 text-muted">{description}</p>
+          <h1 className="mt-3 text-2xl font-bold tracking-tight sm:text-2xl">{title}</h1><p className="mt-2 text-sm leading-7 text-muted">{description}</p>
         </header>
 
         <div className="px-5 py-6 sm:px-8">
@@ -195,7 +195,7 @@ export function DeviceAttendanceView({ source, title, eyebrow, description }: De
             <TrustStep icon={<MapPin className="size-3.5" aria-hidden />} label="موقع الفرع" />
             <TrustStep icon={<Smartphone className="size-3.5" aria-hidden />} label={isKiosk ? 'هاتف الفرع المعتمد' : 'إثبات هذا الجهاز'} />
           </ul>
-          <p className="mt-4 flex items-center justify-center gap-2 text-center text-[12px] text-muted"><ShieldCheck className="size-4 shrink-0" aria-hidden />لا تُنشئ هذه العملية جلسة إدارية أو تكشف بيانات الموظف.</p>
+          <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted"><ShieldCheck className="size-4 shrink-0" aria-hidden />لا تُنشئ هذه العملية جلسة إدارية أو تكشف بيانات الموظف.</p>
         </footer>
       </Card>
     </main>

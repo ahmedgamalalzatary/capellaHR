@@ -2,9 +2,8 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Button, Field, Input, Modal } from '@capella/ui';
+import { Button, Field, Input, Modal, Select } from '@capella/ui';
 import type { BranchAccountRole, SaveCashierAccountInput } from '@capella/contracts';
-import { Select } from '@/components/form/select';
 import { FieldError } from '@/components/feedback/notice';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
 import { ApiError } from '@/lib/api/client';

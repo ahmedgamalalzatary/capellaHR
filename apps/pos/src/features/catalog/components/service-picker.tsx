@@ -99,7 +99,7 @@ export function ServicePicker({
                 <>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{service.name}</span>
-                    <span className="block truncate text-[13px] text-muted">{service.categoryName}</span>
+                    <span className="block truncate text-sm text-muted">{service.categoryName}</span>
                   </span>
                   <span className="tabular shrink-0 text-sm font-semibold text-ink">
                     {service.price === null ? 'يحدد السعر عند البيع' : `${service.price} ج.م`}

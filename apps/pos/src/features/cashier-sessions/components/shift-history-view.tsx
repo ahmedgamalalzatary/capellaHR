@@ -4,12 +4,11 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Label } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Label, Select } from '@capella/ui';
 
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { useSession } from '@/features/auth';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -133,7 +132,7 @@ export function ShiftHistoryView({ branchId: fixedBranchId }: { branchId?: numbe
                     {shift.openedByUsername} · <span className="tabular">{shift.saleCount}</span> مبيعات
                     · <span className="tabular">{formatShiftDuration(shift.durationMinutes)}</span>
                   </p>
-                  <time className="block text-[13px] text-muted" dateTime={shift.openedAt}>
+                  <time className="block text-sm text-muted" dateTime={shift.openedAt}>
                     {formatCairoDateTime(shift.openedAt)}
                   </time>
                 </div>

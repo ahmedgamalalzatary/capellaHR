@@ -22,7 +22,7 @@ export function Field({ label, htmlFor, error, required, children, className }: 
       </Label>
       {children}
       {error ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-xs text-danger">
           {error}
         </p>
       ) : null}

@@ -38,7 +38,7 @@ export function SkeletonRows({ rows = 4, className }: { rows?: number; className
   return (
     <div aria-hidden className={cn('space-y-2 p-4', className)}>
       {Array.from({ length: rows }, (_unused, index) => (
-        <div key={index} className="h-9 animate-pulse rounded-control bg-surface" />
+        <div key={index} className="h-11 animate-pulse rounded-control bg-surface" />
       ))}
     </div>
   );

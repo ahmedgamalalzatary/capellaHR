@@ -77,13 +77,13 @@ export function MonthPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="h-9 min-w-44 justify-between px-3 text-sm font-normal"
+        className="min-w-44 justify-between px-3 font-normal"
       >
         <span className={value ? '' : 'text-muted'}>{value ? formatMonthValue(value) : placeholder}</span>
         <span aria-hidden className="text-muted">▾</span>
       </Button>
       {open ? (
-        <div role="dialog" aria-label={filterLabel} className="absolute start-0 z-30 mt-1 w-64 rounded-card border border-line bg-paper p-3 shadow-card">
+        <div role="dialog" aria-label={filterLabel} className="absolute start-0 z-30 mt-1 w-64 rounded-card border border-line bg-paper p-3 shadow-panel">
           <div className="mb-2 flex items-center justify-between">
             <Button type="button" variant="ghost" size="sm" aria-label="السنة السابقة" onClick={() => setShownYear((year) => year - 1)}>
               ‹

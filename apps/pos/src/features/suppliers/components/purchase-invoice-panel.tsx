@@ -6,13 +6,12 @@ import { createPortal } from 'react-dom';
 
 import { batchExpiryStatus } from '@capella/contracts';
 import { batchToday } from '@/features/products';
-import { Button, EmptyState, Input, Label } from '@capella/ui';
+import { Button, EmptyState, Input, Label, Select } from '@capella/ui';
 
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { ProductCombobox } from '@/components/form/product-combobox';
-import { Select } from '@/components/form/select';
 
 import { type FormDraft } from '@/lib/form-draft';
 import { createUuid } from '@/lib/uuid';
@@ -91,7 +90,7 @@ export function PurchaseInvoicePanel({
             <h2 id="purchase-panel-title" className="text-base font-semibold text-ink">
               {correctionOf === undefined ? 'ترحيل مشتريات جديدة' : `تصحيح للمشتريات #${correctionOf}`}
             </h2>
-            <p className="mt-1 text-[13px] text-muted">
+            <p className="mt-1 text-sm text-muted">
               المشتريات مدفوعة بالكامل عند الترحيل، ولا تُعدَّل بعده إلا بتصحيح جديد.
             </p>
           </div>
@@ -123,7 +122,7 @@ export function PurchaseInvoicePanel({
               <div className="space-y-1.5">
                 <Label htmlFor="purchase-date">تاريخ المشتريات</Label>
                 <Input id="purchase-date" type="date" disabled={commandPending} value={purchaseDate} onChange={(event) => { if (commandPending) return; setIdempotencyKey(createUuid()); setPurchaseDate(event.target.value); }} />
-                <p className="text-[12px] text-muted">اختر تاريخ الفاتورة الفعلي حتى يبقى حركة المخزون مرتبة زمنياً.</p>
+                <p className="text-xs text-muted">اختر تاريخ الفاتورة الفعلي حتى يبقى حركة المخزون مرتبة زمنياً.</p>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="purchase-supplier">المورد للمشتريات</Label>
@@ -148,7 +147,7 @@ export function PurchaseInvoicePanel({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-medium text-ink">بنود الفاتورة</p>
-                    <p className="text-[12px] text-muted">كل منتج يظهر مرة واحدة داخل نفس الفاتورة.</p>
+                    <p className="text-xs text-muted">كل منتج يظهر مرة واحدة داخل نفس الفاتورة.</p>
                   </div>
                   <Button variant="secondary" size="sm" disabled={commandPending} onClick={() => { if (commandPending) return; setIdempotencyKey(createUuid()); setLines((current) => [blankLine(lineKey), ...current]); setLineKey((value) => value + 1); }}>
                     <Plus className="size-4" aria-hidden />
@@ -181,7 +180,7 @@ export function PurchaseInvoicePanel({
                         </div>
                         <div className="space-y-1">
                           <p className="text-sm font-medium">إجمالي السعر</p>
-                          <p className="flex h-9 items-center rounded-control border border-line bg-surface/50 px-3 tabular text-sm">{lineAmount(line)}</p>
+                          <p className="flex h-11 items-center rounded-control border border-line bg-surface/50 px-3 tabular text-sm">{lineAmount(line)}</p>
                         </div>
                         <div className="space-y-1">
                           <Label htmlFor={`purchase-expiry-${line.key}`}>تاريخ الصلاحية</Label>
@@ -190,7 +189,7 @@ export function PurchaseInvoicePanel({
                           {line.expiryDate && batchExpiryStatus(line.expiryDate, batchToday()) === 'expired' ? <p className="text-xs text-danger">هذه الدفعة منتهية الصلاحية. يمكن متابعة العملية.</p> : null}
                         </div>
                       </div>
-                      <div className="mt-2 flex items-center justify-between gap-2 text-[12px] text-muted">
+                      <div className="mt-2 flex items-center justify-between gap-2 text-xs text-muted">
                         <span>إجمالي البند: {lineAmount(line)}</span>
                         <Button
                           variant="ghost"

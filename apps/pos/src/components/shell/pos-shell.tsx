@@ -120,7 +120,7 @@ export function PosShell({ children }: { children: ReactNode }) {
   ) : null;
 
   const accountFooter = isAdmin || isCashier || isReception ? (
-    <p className="flex items-center gap-2 rounded-control bg-surface px-2.5 py-2 text-[12px] text-muted">
+    <p className="flex items-center gap-2 rounded-control bg-surface px-2.5 py-2 text-xs text-muted">
       {isAdmin ? (
         <ShieldCheck className="size-4 shrink-0" aria-hidden />
       ) : (
@@ -134,7 +134,7 @@ export function PosShell({ children }: { children: ReactNode }) {
     <div className="min-h-dvh">
       <a
         href="#pos-content"
-        className="sr-only z-50 rounded-control bg-ink px-3 py-2 text-paper focus:not-sr-only focus:fixed focus:start-3 focus:top-3"
+        className="sr-only z-50 rounded-control bg-brand px-3 py-2 text-paper focus:not-sr-only focus:fixed focus:start-3 focus:top-3"
       >
         الانتقال إلى المحتوى
       </a>

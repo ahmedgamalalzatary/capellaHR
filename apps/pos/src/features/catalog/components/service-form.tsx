@@ -4,12 +4,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm, useWatch } from 'react-hook-form';
 
-import { Button, Card, CardContent, ConfirmDialog, Field, Input } from '@capella/ui';
+import { Button, Card, CardContent, ConfirmDialog, Field, Input, Select, Textarea } from '@capella/ui';
 import { useState } from 'react';
-import { Textarea } from '@/components/form/textarea';
 
 import { DraftNotice } from '@/components/feedback/draft-notice';
-import { Select } from '@/components/form/select';
 import { useSession } from '@/features/auth';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { useFormDraft } from '@/lib/form-draft';
@@ -215,7 +213,7 @@ export function ServiceForm({
             <Textarea id="service-description" autoComplete="off" disabled={pending} {...register('description')} />
           </Field>
 
-          {formError ? <p role="alert" className="text-[13px] text-danger">{formError}</p> : null}
+          {formError ? <p role="alert" className="text-sm text-danger">{formError}</p> : null}
 
           <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">
             <Button type="submit" disabled={pending}>

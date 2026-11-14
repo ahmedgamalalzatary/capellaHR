@@ -76,7 +76,7 @@ export function SaleBasketStep({
                     <Input
                       aria-label={`سعر ${line.service.name}`}
                       inputMode="decimal"
-                      className="mt-1 h-9 w-36 text-start"
+                      className="mt-1 w-36 text-start"
                       placeholder="سعر الوحدة"
                       value={line.unitPrice}
                       onChange={(event) => setLines((current) => current.map((item) => (
@@ -86,7 +86,7 @@ export function SaleBasketStep({
                       )))}
                     />
                   ) : (
-                    <span className="tabular text-[13px] text-muted">{line.service.price} ج.م</span>
+                    <span className="tabular text-sm text-muted">{line.service.price} ج.م</span>
                   )}
                 </span>
                 {(

@@ -3,13 +3,12 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Select } from '@capella/ui';
 
 import { DataTable, RowActions, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { SectionHeading } from '@/components/layout/page-header';
 
 import { type Supplier } from '../api/suppliers-api';

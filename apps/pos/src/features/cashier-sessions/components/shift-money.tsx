@@ -46,7 +46,7 @@ export const cashLeftInDrawer = (summary: CashierSessionSummary) => fromCents(
 function Figure({ label, value, tone }: { label: string; value: string; tone?: 'danger' }) {
   return (
     <div className="rounded-control border border-line bg-surface/60 px-3 py-2.5">
-      <dt className="text-[12px] text-muted">{label}</dt>
+      <dt className="text-xs text-muted">{label}</dt>
       <dd className={`mt-1 tabular text-sm font-semibold ${tone === 'danger' ? 'text-danger' : 'text-ink'}`}>
         {value}
       </dd>
@@ -82,7 +82,7 @@ export function ShiftMoney({ summary }: { summary: CashierSessionSummary }) {
         <CardContent className="p-0">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-line/70 text-[12px] text-muted">
+              <tr className="border-b border-line/70 text-xs text-muted">
                 <th scope="col" className="px-3 py-2 text-start font-medium">وسيلة الدفع</th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">محصّل</th>
                 <th scope="col" className="px-3 py-2 text-start font-medium">مسترد</th>

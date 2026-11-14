@@ -8,7 +8,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(({ className, ...p
   <input
     ref={ref}
     className={cn(
-      'h-9 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink placeholder:text-muted',
+      'h-11 w-full rounded-control border border-line-strong bg-paper px-3 text-sm text-ink placeholder:text-muted hover:border-muted',
       'disabled:cursor-not-allowed disabled:bg-surface disabled:opacity-70',
       'aria-invalid:border-danger',
       className,

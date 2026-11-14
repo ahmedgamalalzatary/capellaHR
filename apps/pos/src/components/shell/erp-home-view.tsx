@@ -106,7 +106,7 @@ export function ErpHomeView() {
                   <group.icon className="size-4" aria-hidden />
                 </span>
                 <h2 className="text-sm font-semibold text-ink">{group.title}</h2>
-                <p className="mt-1 text-[13px] leading-relaxed text-muted">{group.description}</p>
+                <p className="mt-1 text-sm leading-relaxed text-muted">{group.description}</p>
               </div>
               <ul className="mt-auto space-y-0.5 border-t border-line/70 pt-3">
                 {group.links.map((item) => (

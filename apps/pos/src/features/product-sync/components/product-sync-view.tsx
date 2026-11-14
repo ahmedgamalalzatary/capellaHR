@@ -3,11 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { ProductCombobox } from '@/components/form/product-combobox';
-import { Select } from '@/components/form/select';
 import { SectionHeading } from '@/components/layout/page-header';
 import { listCatalogBranches } from '@/features/catalog';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -62,7 +61,7 @@ function SetupRow({
           {draft ? 'جاهز للتأكيد' : 'يحتاج قرارًا'}
         </Badge>
       </div>
-      <p className="text-[13px] text-muted">{rowHint[row.kind]}</p>
+      <p className="text-sm text-muted">{rowHint[row.kind]}</p>
       {draft ? <p role="status" className="text-sm font-medium">
         {draft.action === 'exclude' ? 'قرار مؤقت: عدم النسخ'
           : draft.action === 'create' ? `قرار مؤقت: إنشاء «${draft.name}»`
@@ -136,7 +135,7 @@ function IssueCard({ issue, onSettled }: { issue: SyncIssue; onSettled(): Promis
           {issue.reason === 'name_clash' ? 'الاسم مستخدم في الفرع المستلم' : 'فشل إنشاء النسخة'}
         </Badge>
       </div>
-      <p className="text-[13px] text-muted">{issue.senderBranchName} ← {issue.receiverBranchName}</p>
+      <p className="text-sm text-muted">{issue.senderBranchName} ← {issue.receiverBranchName}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <ProductCombobox
           id={`issue-product-${issue.id}`}
@@ -214,7 +213,7 @@ function SetupDialog({ link, onClose }: { link: BranchLink; onClose(): void }) {
         : setup.isError ? <EmptyState title="تعذر فتح الإعداد" action={<Button onClick={() => void setup.refetch()}>إعادة المحاولة</Button>} />
           : (
             <div className="space-y-4">
-              <p className="text-[13px] text-muted">
+              <p className="text-sm text-muted">
                 تظهر هنا التعارضات فقط. اختياراتك مؤقتة ويمكن تعديلها أو التراجع عنها حتى تأكيد الإعداد.
                 إغلاق النافذة يلغي الاختيارات غير المؤكدة. تُحفظ القرارات وتُنشأ النسخ عند التأكيد وتفعيل الرابط فقط.
               </p>
@@ -243,7 +242,7 @@ function SetupDialog({ link, onClose }: { link: BranchLink; onClose(): void }) {
                   {active ? 'مفعّل' : 'تأكيد الإعداد وتفعيل الرابط'}
                 </Button>
                 <Button variant="ghost" disabled={pending} onClick={onClose}>إغلاق</Button>
-                <span className="text-[13px] text-muted">
+                <span className="text-sm text-muted">
                   {remaining === 0 ? 'كل القرارات جاهزة للتأكيد' : `بقي ${remaining} تعارضًا يحتاج قرارًا`}
                 </span>
               </div>
@@ -302,7 +301,7 @@ export function ProductSyncView() {
       <CardContent className="space-y-4 p-4 sm:p-5">
         <div className="space-y-1">
           <SectionHeading title="مزامنة المنتجات بين الفروع" />
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             فرع مرسل واحد يغذي فرعًا مستلمًا. تُنسخ المنتجات مرة واحدة بحالة «بانتظار أول مخزون»، ولا يتغير شيء في
             الفرع المستلم بعد ذلك.
           </p>
@@ -357,7 +356,7 @@ export function ProductSyncView() {
         {issues.data?.length ? (
           <div className="space-y-2 border-t border-line/70 pt-3">
             <p className="text-sm font-medium">منتجات تحتاج انتباهًا</p>
-            <p className="text-[13px] text-muted">
+            <p className="text-sm text-muted">
               هذه منتجات أُنشئت في الفرع المرسل ولم تُنسخ بعد. اختر المنتج المقابل، أو انسخها باسم جديد، أو استبعدها.
             </p>
             {issues.data.map((issue) => (

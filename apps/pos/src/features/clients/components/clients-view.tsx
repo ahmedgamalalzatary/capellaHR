@@ -5,10 +5,9 @@ import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 import { useCanEdit, useSession } from '@/features/auth';
 import { ApiError } from '@/lib/api/client';
@@ -68,13 +67,13 @@ function ClientDebtInvoices({
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
                   <p className="tabular font-medium">{invoice.invoiceNumber}</p>
-                  <time className="text-[13px] text-muted" dateTime={invoice.soldAt}>
+                  <time className="text-sm text-muted" dateTime={invoice.soldAt}>
                     {invoiceDate.format(new Date(invoice.soldAt))}
                   </time>
                 </div>
                 <p className="tabular font-semibold text-warning">المتبقي {invoice.balanceDue} ج.م</p>
               </div>
-              <p className="tabular mt-2 text-[13px] text-muted">
+              <p className="tabular mt-2 text-sm text-muted">
                 الإجمالي {invoice.total} ج.م · المدفوع {invoice.amountPaid} ج.م
               </p>
             </Link>
@@ -293,7 +292,7 @@ export function ClientsView() {
               <li key={client.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
                 <div className="min-w-0">
                   <p className="font-medium">{client.fullName ?? <span className="text-muted">بدون اسم</span>}</p>
-                  <p className="tabular text-[13px] text-muted">{client.phone ?? '—'}</p>
+                  <p className="tabular text-sm text-muted">{client.phone ?? '—'}</p>
                   {Number(client.balanceDue) > 0 ? (
                     <button
                       type="button"

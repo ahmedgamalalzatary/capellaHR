@@ -3,9 +3,8 @@
 import type { BookingRefundInput, PaymentMethod } from '@capella/contracts';
 import { useState } from 'react';
 
-import { Button, Input, Label, Modal } from '@capella/ui';
+import { Button, Input, Label, Modal, Select } from '@capella/ui';
 
-import { Select } from '@/components/form/select';
 import { createUuid } from '@/lib/uuid';
 
 import {
@@ -48,7 +47,7 @@ export function RefundSplitFields({ amount, split, onChange, disabled = false }:
         ))}
       </div>
       {refundPaymentsFor(split, amount) === null ? (
-        <p className="text-[13px] text-danger">يجب أن يساوي مجموع الرد {amount} ج.م بالضبط.</p>
+        <p className="text-sm text-danger">يجب أن يساوي مجموع الرد {amount} ج.م بالضبط.</p>
       ) : null}
     </div>
   );
@@ -91,11 +90,11 @@ export function BookingRefundConfirm({
   const blocked = owed && (payments === null || cashierSessionId === null);
   return (
     <Modal title={title} dismissOnBackdrop={!pending} onClose={onCancel}>
-      <p className="text-[13px] text-muted">{description}</p>
+      <p className="text-sm text-muted">{description}</p>
       {owed ? <p className="text-sm font-medium">هل أعدت المال للعميل بالفعل؟ لن يُحفظ الإلغاء أو التعديل قبل تأكيد الرد.</p> : null}
       {owed ? <RefundSplitFields amount={amount} split={split} onChange={setSplit} disabled={pending} /> : null}
       {owed && cashierSessionId === null ? (
-        <p role="alert" className="text-[13px] text-danger">افتح وردية أولًا لرد المال من الدرج.</p>
+        <p role="alert" className="text-sm text-danger">افتح وردية أولًا لرد المال من الدرج.</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -138,7 +137,7 @@ export function BookingPaymentDialog({ maxPayable, pending, onSubmit, onClose }:
     : `${cents / BigInt(100)}.${(cents % BigInt(100)).toString().padStart(2, '0')}`;
   return (
     <Modal title="دفع مقدم" dismissOnBackdrop={!pending} onClose={onClose}>
-      <p className="text-[13px] text-muted">الحد الأقصى المتاح: {maxPayable} ج.م</p>
+      <p className="text-sm text-muted">الحد الأقصى المتاح: {maxPayable} ج.م</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="booking-payment-method">طريقة الدفع</Label>
@@ -166,7 +165,7 @@ export function BookingPaymentDialog({ maxPayable, pending, onSubmit, onClose }:
         </div>
       </div>
       {cents !== null && cents > limit ? (
-        <p role="alert" className="text-[13px] text-danger">لا يمكن أن يتجاوز المقدم {maxPayable} ج.م.</p>
+        <p role="alert" className="text-sm text-danger">لا يمكن أن يتجاوز المقدم {maxPayable} ج.م.</p>
       ) : null}
       <div className="flex flex-wrap gap-2">
         <Button
@@ -202,7 +201,7 @@ export function RescheduleDialog({ pending, onSubmit, onClose, dismissible = tru
           onChange={(event) => setValue(event.target.value)}
         />
       </div>
-      {value && iso === null ? <p role="alert" className="text-[13px] text-danger">الوقت المحلي غير صالح.</p> : null}
+      {value && iso === null ? <p role="alert" className="text-sm text-danger">الوقت المحلي غير صالح.</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={pending || iso === null} onClick={() => iso && onSubmit(iso)}>حفظ الموعد</Button>
         <Button variant="ghost" size="sm" disabled={pending} onClick={onClose}>رجوع</Button>

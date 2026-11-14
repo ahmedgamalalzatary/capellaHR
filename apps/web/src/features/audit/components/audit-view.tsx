@@ -5,7 +5,7 @@ import { ChevronDown, ChevronUp, RotateCcw, Search } from 'lucide-react';
 import { Fragment, useState } from 'react';
 
 import type { AuditActorType, AuditEventDto } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, SmartPagination } from '@capella/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { useDisplayFormatters } from '@/providers/runtime-config';
@@ -124,9 +124,7 @@ const redundantIdentifier = (event: AuditEventDto) =>
 const MODULE_OPTIONS = Object.entries(MODULE_LABELS);
 const ACTION_OPTIONS = Object.entries(ACTION_LABELS);
 
-const SELECT_CLASS =
-  'h-9 w-full rounded-control border border-line bg-paper px-3 text-sm text-ink';
-const FILTER_LABEL_CLASS = 'grid gap-1.5 text-[12px] font-medium text-muted';
+const FILTER_LABEL_CLASS = 'grid gap-1.5 text-xs font-medium text-muted';
 
 const serverErrorMessage = (error: unknown): string => {
   if (error instanceof ApiError) return error.message;
@@ -229,9 +227,9 @@ export function AuditView() {
 
             <label className={FILTER_LABEL_CLASS}>
               نوع المنفذ
-              <select
+              <Select
                 aria-label="نوع المنفذ"
-                className={SELECT_CLASS}
+                className="w-auto"
                 value={actorType ?? ''}
                 onChange={(changeEvent) => {
                   setPage(1);
@@ -244,14 +242,14 @@ export function AuditView() {
                 {Object.entries(ACTOR_LABELS).map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             <label className={FILTER_LABEL_CLASS}>
               الوحدة
-              <select
+              <Select
                 aria-label="الوحدة"
-                className={SELECT_CLASS}
+                className="w-auto"
                 value={module}
                 onChange={(changeEvent) => {
                   setPage(1);
@@ -262,7 +260,7 @@ export function AuditView() {
                 {MODULE_OPTIONS.map(([value, label]) => (
                   <option key={value} value={value}>{label}</option>
                 ))}
-              </select>
+              </Select>
             </label>
 
             <label className={FILTER_LABEL_CLASS}>
@@ -352,7 +350,7 @@ export function AuditView() {
 
           {activeFilterCount > 0 ? (
             <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-              <span className="text-[12px] text-muted">
+              <span className="text-xs text-muted">
                 <span className="tabular">{activeFilterCount}</span> فلتر نشط
               </span>
               <Button variant="ghost" size="sm" onClick={resetFilters}>
@@ -368,7 +366,7 @@ export function AuditView() {
         <CardHeader className="flex flex-wrap items-center justify-between gap-2">
           <CardTitle>سجل المراجعة</CardTitle>
           {meta ? (
-            <span className="text-[13px] text-muted">
+            <span className="text-sm text-muted">
               <span className="tabular">{meta.total}</span> حدث
             </span>
           ) : null}
@@ -411,7 +409,7 @@ export function AuditView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line bg-canvas/40 text-[12px] text-muted">
+                <tr className="border-b border-line bg-canvas/40 text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">التاريخ والوقت</th>
                   <th className="px-4 py-2.5 text-start font-medium">المنفذ</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الوحدة</th>
@@ -441,7 +439,7 @@ export function AuditView() {
                             {ACTOR_LABELS[auditEvent.actorType]}
                           </Badge>
                           {redundantIdentifier(auditEvent) ? null : (
-                            <span className="mt-1 block text-[12px] text-muted">
+                            <span className="mt-1 block text-xs text-muted">
                               <span className="inline-block">{auditEvent.actorIdentifier}</span>
                             </span>
                           )}
@@ -460,7 +458,7 @@ export function AuditView() {
                             <span className="tabular text-muted"> #{auditEvent.entityId}</span>
                           </span>
                         </td>
-                        <td className="hidden px-4 py-3 text-[12px] text-muted xl:table-cell">
+                        <td className="hidden px-4 py-3 text-xs text-muted xl:table-cell">
                           <span className="inline-block">{auditEvent.requestId ?? '—'}</span>
                         </td>
                         <td className="px-4 py-3">
@@ -481,7 +479,7 @@ export function AuditView() {
                         <tr className="border-b border-line/60 bg-canvas/50">
                           <td colSpan={7} className="px-4 pb-4">
                             <pre
-                              className="max-h-80 overflow-auto rounded-control border border-line bg-paper p-3 text-[12px] leading-relaxed whitespace-pre-wrap"
+                              className="max-h-80 overflow-auto rounded-control border border-line bg-paper p-3 text-xs leading-relaxed whitespace-pre-wrap"
                             >
                               {jsonDetails(auditEvent)}
                             </pre>

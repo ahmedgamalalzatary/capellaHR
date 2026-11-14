@@ -78,9 +78,9 @@ export function ExportsHistory() {
 
   return (
     <div className="space-y-3">
-      <h2 className="text-[13px] font-medium">سجل التصديرات</h2>
+      <h2 className="text-sm font-medium">سجل التصديرات</h2>
       {actionError ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(actionError)}
         </p>
       ) : null}
@@ -117,11 +117,11 @@ export function ExportsHistory() {
                 {record.fileDeletedAt !== null ? (
                   <Badge variant="neutral">تم حذف الملف</Badge>
                 ) : null}
-                <span className="text-[12px] text-muted">
+                <span className="text-xs text-muted">
                   {formatDateTime(record.queuedAt)}
                 </span>
                 {record.rowCount !== null ? (
-                  <span className="text-[12px] text-muted">
+                  <span className="text-xs text-muted">
                     <span className="tabular">{record.rowCount}</span> سجل
                   </span>
                 ) : null}

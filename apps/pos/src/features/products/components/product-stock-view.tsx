@@ -5,7 +5,7 @@ import { History, Link2, Package, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
 
 import { DataTable, RowActions, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
@@ -13,7 +13,6 @@ import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { Select } from '@/components/form/select';
 import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 
 import { useCanEdit, useSession } from '@/features/auth';
@@ -352,7 +351,7 @@ export function ProductStockView() {
               onClose={() => { if (!commandPending) clearProductForm(); }}
             >
               <div className="space-y-4">
-                <p className="text-[13px] text-muted">السعر والتكلفة بالجنيه؛ حد المخزون المنخفض يشغّل التنبيه في القائمة.</p>
+                <p className="text-sm text-muted">السعر والتكلفة بالجنيه؛ حد المخزون المنخفض يشغّل التنبيه في القائمة.</p>
                 {draft.pending ? (
                   <DraftNotice
                     onRestore={() => {
@@ -418,7 +417,7 @@ export function ProductStockView() {
               onClose={() => { if (!commandPending) setAdjusting(null); }}
             >
               <div className="space-y-4">
-                <p className="text-[13px] text-muted">اكتب الكمية بعد الجرد الفعلي؛ الفرق عن الرصيد الحالي يُحسب ويُسجَّل فورًا.</p>
+                <p className="text-sm text-muted">اكتب الكمية بعد الجرد الفعلي؛ الفرق عن الرصيد الحالي يُحسب ويُسجَّل فورًا.</p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5">
                     <Label htmlFor="adjust-counted">الكمية بعد الجرد</Label>
@@ -437,7 +436,7 @@ export function ProductStockView() {
                     <Input id="adjust-note" aria-label="ملاحظة التسوية" placeholder="ملاحظة" disabled={commandPending} value={note} onChange={(event) => setNote(event.target.value)} />
                   </div>
                 </div>
-                {adjustHint ? <p className="text-[13px] text-muted">{adjustHint}</p> : null}
+                {adjustHint ? <p className="text-sm text-muted">{adjustHint}</p> : null}
                 {quantityDelta < 0 ? <BatchPicker disabled={commandPending} productId={adjusting.id} branchId={branchId} quantity={`${-quantityDelta}.000`} selected={adjustmentBatches} onChange={setAdjustmentBatches} /> : quantityDelta > 0 ? <div className="space-y-1.5">
                   <Label htmlFor="adjustment-expiry">صلاحية الدفعة المضافة (اختياري)</Label>
                   <Input id="adjustment-expiry" type="date" value={adjustmentExpiry} onChange={(event) => setAdjustmentExpiry(event.target.value)} />
@@ -458,7 +457,7 @@ export function ProductStockView() {
               onClose={() => { if (!activate.isPending) setActivating(null); }}
             >
               <div className="space-y-4">
-                <p className="text-[13px] text-muted">
+                <p className="text-sm text-muted">
                   هذا المنتج وصل من فرع آخر وما زال بانتظار أول مخزون. أدخل سعر البيع ليصبح متاحًا للبيع. الرصيد الحالي {activating.quantity}.
                 </p>
                 <div className="space-y-1.5">
@@ -467,7 +466,7 @@ export function ProductStockView() {
                     value={activationPriceValue} onChange={(event) => setActivationPrice(event.target.value)} />
                 </div>
                 {activationSuggestion.data?.sellingPrice
-                  ? <p className="text-[13px] text-muted">السعر الحالي في الفرع المُرسِل: {activationSuggestion.data.sellingPrice}</p>
+                  ? <p className="text-sm text-muted">السعر الحالي في الفرع المُرسِل: {activationSuggestion.data.sellingPrice}</p>
                   : null}
                 <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">
                   <Button disabled={!activationPriceValid || activate.isPending} onClick={() => activate.mutate()}>تفعيل المنتج</Button>
@@ -605,7 +604,7 @@ export function ProductStockView() {
                   <Label htmlFor="product-label-copies">عدد الملصقات</Label>
                   <Input id="product-label-copies" type="number" min={1} max={1000} step={1} value={labelCopies} onChange={(event) => setLabelCopies(event.target.value)} />
                 </div>
-                <p className="text-[13px] text-muted">كل صفحة طباعة تسع ملصقين. اختر العدد هنا واترك عدد النسخ في نافذة الطباعة 1.</p>
+                <p className="text-sm text-muted">كل صفحة طباعة تسع ملصقين. اختر العدد هنا واترك عدد النسخ في نافذة الطباعة 1.</p>
                 <div className="flex gap-2">
                   <Button disabled={!validLabelCount} onClick={() => {
                     if (!validLabelCount) return;

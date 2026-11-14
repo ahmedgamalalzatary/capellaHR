@@ -11,13 +11,12 @@ import {
   type ReportFilters,
   type ReportType,
 } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Select } from '@capella/ui';
 
 import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
@@ -472,7 +471,7 @@ export function ErpReportsView() {
           ['الحجوزات', ['erp-bookings']],
         ] as const).map(([group, types]) => (
           <fieldset key={group} className="space-y-1.5">
-            <legend className="text-[12px] font-medium text-muted">{group}</legend>
+            <legend className="text-xs font-medium text-muted">{group}</legend>
             <div className="flex flex-wrap gap-1.5">
               {types.map((type) => (
                 <Button

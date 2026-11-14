@@ -5,13 +5,12 @@ import { Download, Printer } from 'lucide-react';
 import { useCallback, useState } from 'react';
 
 import type { CommissionSummary } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, MonthPicker } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, MonthPicker, Select } from '@capella/ui';
 
 import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
@@ -431,7 +430,7 @@ export function CommissionsView() {
           className="max-w-md"
           onClose={closePayout}
         >
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             المتاح للصرف هذا الشهر من كل الفروع: <span className="tabular font-semibold text-foreground">{money(selected.availableAmount)}</span>
             . سيتم تسجيل مصروف «صرف عمولة» في الدرج.
           </p>

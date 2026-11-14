@@ -2,9 +2,8 @@
 
 import { useState } from 'react';
 
-import { Button, Label, Modal } from '@capella/ui';
+import { Button, Label, Modal, Textarea } from '@capella/ui';
 
-import { Textarea } from '@/components/form/textarea';
 
 interface RecoveryCloseDialogProps {
   pending: boolean;
@@ -38,7 +37,7 @@ export function RecoveryCloseDialog({
       dismissOnBackdrop={!pending}
       onClose={onCancel}
     >
-      <p className="text-[13px] text-muted">
+      <p className="text-sm text-muted">
         استخدم هذا الإجراء فقط لاستعادة فرع تُركت ورديته مفتوحة. سيظهر السبب في سجل التدقيق.
       </p>
       <div className="space-y-1.5">
@@ -57,12 +56,12 @@ export function RecoveryCloseDialog({
           }}
         />
         {validationError ? (
-          <p id="recovery-close-reason-error" role="alert" className="text-[13px] text-danger">
+          <p id="recovery-close-reason-error" role="alert" className="text-sm text-danger">
             {validationError}
           </p>
         ) : null}
       </div>
-      {serverError ? <p role="alert" className="text-[13px] text-danger">{serverError}</p> : null}
+      {serverError ? <p role="alert" className="text-sm text-danger">{serverError}</p> : null}
       <div className="flex flex-wrap gap-2">
         <Button variant="danger" size="sm" disabled={pending} onClick={submit}>
           تأكيد الإغلاق الاستثنائي

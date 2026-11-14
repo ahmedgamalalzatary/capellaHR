@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Power, PowerOff, Search, Trash2, UserRound, Wallet } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, Card, ConfirmDialog, EmptyState, Input, Modal, SmartPagination } from '@capella/ui';
+import { Button, Card, ConfirmDialog, EmptyState, Input, Modal, Select, SmartPagination } from '@capella/ui';
 
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -148,9 +148,9 @@ export function EmployeesView() {
               بحث
             </Button>
           </form>
-          <select
+          <Select
             aria-label="تصفية حسب الفرع"
-            className="h-9 rounded-control border border-line bg-paper px-3 text-sm"
+            className="w-auto"
             value={branchFilter ?? ''}
             onChange={(event) => {
               setPage(1);
@@ -163,7 +163,7 @@ export function EmployeesView() {
                 {branch.name}
               </option>
             ))}
-          </select>
+          </Select>
         </div>
 
         <Button
@@ -180,7 +180,7 @@ export function EmployeesView() {
       </div>
 
       {branchesQuery.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-[13px] text-danger">
+        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-danger">
           <span>تعذر تحميل الفروع، ولا يمكن إضافة موظف بدونها.</span>
           <Button variant="secondary" size="sm" onClick={() => void branchesQuery.refetch()}>
             إعادة تحميل الفروع
@@ -204,7 +204,7 @@ export function EmployeesView() {
       ) : null}
 
       {removal.error || employmentStateError ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(removal.error ?? employmentStateError)}
         </p>
       ) : null}
@@ -267,7 +267,7 @@ export function EmployeesView() {
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-line text-[12px] text-muted">
+                <tr className="border-b border-line text-xs text-muted">
                   <th className="px-4 py-2.5 text-start font-medium">الكود</th>
                   <th className="px-4 py-2.5 text-start font-medium">الاسم</th>
                   <th className="hidden px-4 py-2.5 text-start font-medium sm:table-cell">الهاتف</th>
@@ -288,7 +288,7 @@ export function EmployeesView() {
                         <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
                         {employee.fullName}
                         {employee.employmentStatus === 'inactive' ? (
-                          <span className="rounded-full bg-danger/10 px-2 py-0.5 text-[11px] font-normal text-danger">
+                          <span className="rounded-full bg-danger/10 px-2 py-0.5 text-xs font-normal text-danger">
                             غير نشط
                           </span>
                         ) : null}

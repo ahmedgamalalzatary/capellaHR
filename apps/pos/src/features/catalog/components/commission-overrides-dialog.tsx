@@ -5,11 +5,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { useState } from 'react';
 
-import { Button, Field, Input, Modal } from '@capella/ui';
+import { Button, Field, Input, Modal, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { SuccessState } from '@/components/feedback/success-state';
-import { Select } from '@/components/form/select';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -104,17 +103,17 @@ export function CommissionOverridesDialog({
       {overridesQuery.isPending ? (
         <LoadingState label="جارٍ تحميل النسب…" className="justify-start p-0" />
       ) : overridesQuery.isError ? (
-        <p role="alert" className="text-[13px] text-danger">
+        <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(overridesQuery.error)}
         </p>
       ) : overrides.length === 0 ? (
-        <p className="text-[13px] text-muted">
+        <p className="text-sm text-muted">
           {`لا توجد نسب خاصة؛ يطبَّق افتراضي الخدمة ${service.commissionPercent}%`}
         </p>
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-line text-[12px] text-muted">
+            <tr className="border-b border-line text-xs text-muted">
               <th className="px-2 py-2 text-start font-medium">الموظف</th>
               <th className="px-2 py-2 text-start font-medium">النسبة</th>
               <th className="px-2 py-2 text-start font-medium">إجراءات</th>
@@ -169,7 +168,7 @@ export function CommissionOverridesDialog({
           </Field>
         </div>
 
-        {formError ? <p role="alert" className="text-[13px] text-danger">{formError}</p> : null}
+        {formError ? <p role="alert" className="text-sm text-danger">{formError}</p> : null}
 
         <div className="flex gap-2">
           <Button type="submit" size="sm" disabled={overridePending}>

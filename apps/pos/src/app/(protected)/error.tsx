@@ -3,7 +3,7 @@
 import { RotateCcw, TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
 
-import { Button, Card, CardContent } from '@capella/ui';
+import { Button, buttonVariants, Card, CardContent } from '@capella/ui';
 
 type ProtectedRouteErrorProps = {
   error: Error & { digest?: string };
@@ -30,7 +30,7 @@ export default function ProtectedRouteError({ reset }: ProtectedRouteErrorProps)
           </Button>
           <Link
             href="/sales"
-            className="inline-flex h-9 items-center justify-center rounded-control border border-line px-4 text-sm font-medium text-ink transition-colors hover:bg-surface"
+            className={buttonVariants({ variant: 'secondary' })}
           >
             العودة إلى البيع
           </Link>

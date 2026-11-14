@@ -6,12 +6,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Select } from '@capella/ui';
 
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { Select } from '@/components/form/select';
 import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
@@ -224,9 +223,9 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
                     {invoice.employees.map(({ name }) => name).join(' - ') || 'بدون موظف'}
                   </p>
                   {invoice.client.name && invoice.client.phone ? (
-                    <p className="text-[13px] text-muted tabular" dir="ltr">{invoice.client.phone}</p>
+                    <p className="text-sm text-muted tabular" dir="ltr">{invoice.client.phone}</p>
                   ) : null}
-                  <time className="block text-[13px] text-muted" dateTime={invoice.soldAt}>
+                  <time className="block text-sm text-muted" dateTime={invoice.soldAt}>
                     {formatCairoDateTime(invoice.soldAt)}
                   </time>
                 </div>

@@ -3,19 +3,9 @@
 import type { PaymentMethod, SaleQuote } from '@capella/contracts';
 import { useState, type ReactNode } from 'react';
 
-import {
-  Button,
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-  Input,
-  Label,
-  cn,
-} from '@capella/ui';
+import { Button, Card, CardContent, CardHeader, CardTitle, cn, Input, Label, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
-import { Select } from '@/components/form/select';
 import { ApiError } from '@/lib/api/client';
 
 import { errorMessage, money, paymentMethods } from './sale-primitives';
@@ -72,7 +62,7 @@ export function SalePaymentStep({
         ) : null}
         {quoteIsError ? (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p role="alert" className="text-[13px] text-danger">{errorMessage(quoteError)}</p>
+            <p role="alert" className="text-sm text-danger">{errorMessage(quoteError)}</p>
             {quoteError instanceof ApiError && quoteError.code === 'PRICE_CHANGED' ? (
               <Button
                 variant="secondary"
@@ -157,7 +147,7 @@ export function SalePaymentStep({
           <p
             role="status"
             className={cn(
-              'rounded-control border px-3 py-2 text-[13px] font-medium',
+              'rounded-control border px-3 py-2 text-sm font-medium',
               remaining === BigInt(0)
                 ? 'border-success/20 bg-success-soft text-success'
                 : 'border-warning/20 bg-warning-soft text-warning',
@@ -170,14 +160,14 @@ export function SalePaymentStep({
                 : `المدفوع زائد بمقدار ${money(-remaining)} ج.م`}
           </p>
         ) : null}
-        {completionError && !ambiguous ? <p role="alert" className="text-[13px] text-danger">{errorMessage(completionError)}</p> : null}
+        {completionError && !ambiguous ? <p role="alert" className="text-sm text-danger">{errorMessage(completionError)}</p> : null}
         {storageError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-sm text-danger">
             تعذر حفظ طلب البيع بأمان. تأكد من إتاحة تخزين المتصفح ثم حاول مرة أخرى.
           </p>
         ) : null}
         {!ready && blockers.length > 0 ? (
-          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1 text-[13px] text-warning">
+          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1 text-sm text-warning">
             {blockers.map((item) => (
               <li key={item}>{item}</li>
             ))}

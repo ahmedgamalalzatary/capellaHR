@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Building2, Clock3, UserRound } from 'lucide-react';
 
-import { Badge, Button, Card, CardContent, EmptyState } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, EmptyState } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
@@ -59,7 +59,7 @@ function BookingMoneyList({ title, block, sign = '' }: {
               <CardContent className="flex flex-wrap items-center justify-between gap-2 p-4">
                 <div className="min-w-0">
                   <p className="text-sm text-ink">حجز #{line.bookingId} · {line.client.name ?? line.client.phone ?? 'عميل'}</p>
-                  <time className="block text-[13px] text-muted" dateTime={line.at}>{formatCairoDateTime(line.at)}</time>
+                  <time className="block text-sm text-muted" dateTime={line.at}>{formatCairoDateTime(line.at)}</time>
                 </div>
                 <span className="tabular text-sm font-semibold">
                   {paymentLabels[line.method]} · {sign}{formatShiftMoney(line.amount)}
@@ -96,7 +96,7 @@ export function ShiftDetailView({ sessionId }: { sessionId: number }) {
         actions={
           <Link
             href="/cashier-sessions"
-            className="inline-flex h-9 items-center rounded-control border border-line px-4 text-sm font-medium hover:bg-surface"
+            className={buttonVariants({ variant: 'secondary' })}
           >
             العودة إلى السجل
           </Link>
@@ -120,14 +120,14 @@ export function ShiftDetailView({ sessionId }: { sessionId: number }) {
           <CardContent className="space-y-4 p-4 sm:p-5">
             <dl className="grid gap-2 sm:grid-cols-3">
               <div className="rounded-control border border-line bg-surface/60 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-[12px] text-muted">
+                <dt className="flex items-center gap-1.5 text-xs text-muted">
                   <Building2 className="size-3.5 shrink-0" aria-hidden />
                   الفرع
                 </dt>
                 <dd className="mt-1 truncate text-sm font-medium text-ink">{summary.branchName}</dd>
               </div>
               <div className="rounded-control border border-line bg-surface/60 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-[12px] text-muted">
+                <dt className="flex items-center gap-1.5 text-xs text-muted">
                   <UserRound className="size-3.5 shrink-0" aria-hidden />
                   فتحها
                 </dt>
@@ -136,7 +136,7 @@ export function ShiftDetailView({ sessionId }: { sessionId: number }) {
                 </dd>
               </div>
               <div className="rounded-control border border-line bg-surface/60 px-3 py-2.5">
-                <dt className="flex items-center gap-1.5 text-[12px] text-muted">
+                <dt className="flex items-center gap-1.5 text-xs text-muted">
                   <Clock3 className="size-3.5 shrink-0" aria-hidden />
                   المدة
                 </dt>
@@ -189,7 +189,7 @@ export function ShiftDetailView({ sessionId }: { sessionId: number }) {
                     </Badge>
                   </div>
                   <p className="truncate text-sm text-ink">{invoiceClientLabel(invoice.client)}</p>
-                  <time className="block text-[13px] text-muted" dateTime={invoice.soldAt}>
+                  <time className="block text-sm text-muted" dateTime={invoice.soldAt}>
                     {formatCairoDateTime(invoice.soldAt)}
                   </time>
                 </div>

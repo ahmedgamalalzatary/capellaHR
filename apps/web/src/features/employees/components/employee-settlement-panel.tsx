@@ -74,19 +74,19 @@ export function EmployeeSettlementPanel({ employee, onClose }: EmployeeSettlemen
   return (
     <Modal title={`تسوية ${employee.fullName}`} onClose={onClose}>
       <section className="space-y-2">
-        <h3 className="text-[13px] font-medium">المديونيات</h3>
+        <h3 className="text-sm font-medium">المديونيات</h3>
         {debtsQuery.isPending ? (
-          <p className="text-[13px] text-muted">جارٍ التحميل…</p>
+          <p className="text-sm text-muted">جارٍ التحميل…</p>
         ) : debtsQuery.isError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-sm text-danger">
             {serverErrorMessage(debtsQuery.error) ?? 'تعذر تحميل المديونيات'}
           </p>
         ) : debts.length === 0 ? (
-          <p className="text-[13px] text-muted">لا توجد مديونيات على هذا الموظف.</p>
+          <p className="text-sm text-muted">لا توجد مديونيات على هذا الموظف.</p>
         ) : (
           <ul className="space-y-1.5">
             {debts.map((debt) => (
-              <li key={debt.id} className="flex items-center justify-between gap-3 text-[13px]">
+              <li key={debt.id} className="flex items-center justify-between gap-3 text-sm">
                 <span className="tabular text-muted">{debt.payrollMonth}</span>
                 <span className="tabular">{debt.amount} ج</span>
                 {debt.settledAt === null ? (
@@ -106,7 +106,7 @@ export function EmployeeSettlementPanel({ employee, onClose }: EmployeeSettlemen
           </ul>
         )}
         {settle.isError ? (
-          <p role="alert" className="text-[13px] text-danger">
+          <p role="alert" className="text-sm text-danger">
             {serverErrorMessage(settle.error) ?? 'تعذر تسجيل السداد'}
           </p>
         ) : null}
@@ -114,8 +114,8 @@ export function EmployeeSettlementPanel({ employee, onClose }: EmployeeSettlemen
 
       {statement ? (
         <section className="space-y-2 border-t border-line pt-3 print-statement">
-          <h3 className="text-[13px] font-medium">بيان تسوية نهاية الخدمة</h3>
-          <dl className="space-y-1 text-[13px]">
+          <h3 className="text-sm font-medium">بيان تسوية نهاية الخدمة</h3>
+          <dl className="space-y-1 text-sm">
             <div className="flex justify-between gap-3">
               <dt className="text-muted">سبب ترك العمل</dt>
               <dd>{statement.reason}</dd>

@@ -9,6 +9,8 @@ import {
   type AssignableEmployee,
 } from '@/features/employee-assignment';
 
+import { Select } from '@capella/ui';
+
 import { type Line } from './sale-primitives';
 
 /**
@@ -43,9 +45,9 @@ export function LineEmployeeSelect({
   }, [onSelect, staleSelection]);
   const selectedPresent = line.employee && options.some(({ id }) => id === line.employee!.id);
   return (
-    <select
+    <Select
       aria-label={`موظف ${line.service.name}`}
-      className="h-11 min-w-40 rounded-control border border-line bg-paper px-2 text-sm"
+      className="w-auto min-w-40"
       value={selectedPresent ? String(line.employee!.id) : ''}
       onChange={(event) => onSelect(
         options.find(({ id }) => String(id) === event.target.value) ?? null,
@@ -55,6 +57,6 @@ export function LineEmployeeSelect({
       {options.map((option) => (
         <option key={option.id} value={option.id}>{option.fullName}</option>
       ))}
-    </select>
+    </Select>
   );
 }

@@ -42,7 +42,7 @@ export function Notice({
     <div
       role={role}
       className={cn(
-        'flex items-start gap-2 rounded-control border px-3 py-2 text-[13px]',
+        'flex items-start gap-2 rounded-control border px-3 py-2 text-sm',
         toneStyles[tone],
         className,
       )}
@@ -56,7 +56,7 @@ export function Notice({
 /** Compact inline error text under a field or beside a control. */
 export function FieldError({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <p role="alert" className={cn('text-[13px] text-danger', className)}>
+    <p role="alert" className={cn('text-sm text-danger', className)}>
       {children}
     </p>
   );

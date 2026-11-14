@@ -5,8 +5,7 @@ import { Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { exactMoneySchema, type PaymentMethod, type BookingRefundInput } from '@capella/contracts';
 
-import { Button, Input, Label, Modal } from '@capella/ui';
-import { Select } from '@/components/form/select';
+import { Button, Input, Label, Modal, Select } from '@capella/ui';
 
 import { ClientPicker, type Client } from '@/features/clients';
 import { ServicePicker, type ServiceListItem } from '@/features/catalog';

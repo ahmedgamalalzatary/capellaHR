@@ -116,7 +116,7 @@ export function ClientForm({
               onDiscard={draft.discard}
             />
           ) : null}
-          <p className="text-[13px] text-muted">يكفي إدخال الاسم أو رقم الهاتف.</p>
+          <p className="text-sm text-muted">يكفي إدخال الاسم أو رقم الهاتف.</p>
           <div className="grid gap-4 sm:grid-cols-2">
             {/* One of the two is enough: the counter records whichever it has. */}
             <Field label="اسم العميل" htmlFor="client-name">
@@ -135,7 +135,7 @@ export function ClientForm({
           </div>
 
           {formError ? (
-            <p role="alert" className="text-[13px] text-danger">{formError}</p>
+            <p role="alert" className="text-sm text-danger">{formError}</p>
           ) : null}
 
           <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">

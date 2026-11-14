@@ -71,11 +71,11 @@ export function DeactivationDialog({
       {stage === 'confirm' ? (
         <>
           {preview.hasOpenSession ? (
-            <p className="text-[13px] text-warning">
+            <p className="text-sm text-warning">
               الموظف مسجّل حضور حاليًا. لو كملت، هيكمل شغله وهيتم تعطيله بعد تسجيل خروجه.
             </p>
           ) : null}
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             صافي راتب الشهر الحالي: <span className="tabular">{preview.currentNetSalary}</span> ج
           </p>
           <Field label="سبب ترك العمل" htmlFor="deactivation-reason" required>
@@ -117,7 +117,7 @@ export function DeactivationDialog({
       {stage === 'advance' ? (
         <>
 
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             على الموظف <span className="tabular">{preview.unpaidInstallmentCount}</span> أقساط
             بإجمالي <span className="tabular">{preview.unpaidAdvanceAmount}</span> ج، وراتبه{' '}
             <span className="tabular">{preview.currentNetSalary}</span> ج.
@@ -154,7 +154,7 @@ export function DeactivationDialog({
       {stage === 'shortfall' ? (
         <>
 
-          <p className="text-[13px] text-muted">
+          <p className="text-sm text-muted">
             بعد الخصم، يتبقى على الموظف <span className="tabular">{preview.amountOwed}</span> ج.
           </p>
           <div className="flex flex-col gap-2">

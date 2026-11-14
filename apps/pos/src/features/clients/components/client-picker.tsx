@@ -55,12 +55,12 @@ export function ClientPicker({
       <Card className="border-ink/20 bg-surface/60">
         <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-ink text-paper">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand text-paper">
               <Check className="size-4" aria-hidden />
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium">{clientLabel(selected)}</span>
-              <span className="tabular block text-[13px] text-muted">
+              <span className="tabular block text-sm text-muted">
                 {selected.fullName === null ? '' : selected.phone ?? ''}
               </span>
             </span>
@@ -107,11 +107,11 @@ export function ClientPicker({
       ) : null}
 
       {!enabled ? (
-        <p className="px-1 text-[13px] text-muted">
+        <p className="px-1 text-sm text-muted">
           اكتب حرفًا أو رقمًا للبحث.
         </p>
       ) : clientsQuery.isPending ? (
-        <p className="px-1 text-[13px] text-muted">جارٍ البحث…</p>
+        <p className="px-1 text-sm text-muted">جارٍ البحث…</p>
       ) : clientsQuery.isError ? (
         <EmptyState
           title="تعذر البحث عن العملاء"
@@ -139,7 +139,7 @@ export function ClientPicker({
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{clientLabel(client)}</span>
-                    <span className="tabular block text-[13px] text-muted">
+                    <span className="tabular block text-sm text-muted">
                       {client.fullName === null ? '' : client.phone ?? ''}
                     </span>
                   </span>

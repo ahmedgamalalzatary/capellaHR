@@ -26,7 +26,7 @@ export function BatchManagement({ product, branchId, isAdmin, onClose }: { produ
     {query.isPending ? <p role="status">جارٍ تحميل الدفعات…</p> : query.isError ? <p role="alert">تعذر تحميل الدفعات.</p> : !query.data?.length ? <p>لا توجد دفعات مخزون.</p> : query.data.map((batch) => <div key={batch.batchId} className="space-y-2 rounded-control border border-line p-3">
       <p>دفعة #{batch.batchId} · عبوات {batch.quantity} · مستهلك {batch.consumableQuantity}</p>
       <p><BatchExpiry expiryDate={batch.expiryDate} /></p>
-      {batch.sharedWithBranches?.length ? <p role="alert" className="text-[13px] text-danger">
+      {batch.sharedWithBranches?.length ? <p role="alert" className="text-sm text-danger">
         {`تحذير: هذه دفعة قديمة ما زالت مشتركة مع ${batch.sharedWithBranches.map((row) => row.branchName).join('، ')}. تعديل الصلاحية هنا لا يغيّر نسخهم.`}
       </p> : null}
       {isAdmin ? <div className="flex flex-wrap gap-2"><Input type="date" aria-label={`صلاحية الدفعة ${batch.batchId}`} value={dates[batch.batchId] ?? batch.expiryDate ?? ''}
