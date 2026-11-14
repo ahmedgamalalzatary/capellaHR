@@ -366,12 +366,12 @@ export function SaleWorkspace({
 
   return (
     <section className="space-y-5">
-      {tabs}
-
       <PageHeader
         title="بيع جديد"
         description="ابحث عن العميل، أضف البنود، ثم ادفع."
       />
+
+      {tabs}
 
       <SaleDraftNotices
         offeredDraft={offeredDraft}

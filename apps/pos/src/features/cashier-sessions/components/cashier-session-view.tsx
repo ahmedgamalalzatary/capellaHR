@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Building2, Clock3, UserRound } from 'lucide-react';
+import { Building2, Clock3, LockOpen, ShoppingCart, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
@@ -59,6 +59,7 @@ function SessionFact({
   );
 }
 
+/** The till's shift: open it, watch its money, close it. */
 export function CashierSessionView() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -153,6 +154,21 @@ export function CashierSessionView() {
       <PageHeader
         title="وردية الكاشير"
         description="فتح الوردية ومتابعة مالكها وإغلاقها بأمان."
+        {...(ownsSession ? {
+          actions: (
+            <Link href="/sales" className={buttonVariants({ size: 'lg' })}>
+              <ShoppingCart className="size-5" aria-hidden />
+              بيع جديد
+            </Link>
+          ),
+        } : isCashier && session === null ? {
+          actions: (
+            <Button size="lg" disabled={openMutation.isPending} onClick={() => setConfirmOpen(true)}>
+              <LockOpen className="size-5" aria-hidden />
+              فتح الوردية
+            </Button>
+          ),
+        } : {})}
       />
 
       <div className="max-w-3xl">
@@ -218,12 +234,6 @@ export function CashierSessionView() {
 
             {ownsSession ? (
               <div className="flex flex-wrap gap-2 border-t border-line/70 pt-4">
-                <Link
-                  href="/sales"
-                  className={buttonVariants()}
-                >
-                  بدء بيع جديد
-                </Link>
                 <Button variant="danger" disabled={closeMutation.isPending} onClick={() => setConfirmClose(true)}>
                   إغلاق الوردية
                 </Button>
@@ -241,12 +251,7 @@ export function CashierSessionView() {
         <Card className="shadow-card">
           <EmptyState
             title="لا توجد وردية مفتوحة"
-            description={isCashier ? 'افتح ورديتك قبل بدء عمليات البيع.' : 'لا توجد وردية مفتوحة لهذا الفرع.'}
-            action={isCashier ? (
-              <Button disabled={openMutation.isPending} onClick={() => setConfirmOpen(true)}>
-                فتح الوردية
-              </Button>
-            ) : undefined}
+            description={isCashier ? 'افتح ورديتك من الزر أعلى الصفحة قبل بدء عمليات البيع.' : 'لا توجد وردية مفتوحة لهذا الفرع.'}
           />
           {actionError ? (
             <FieldError className="px-5 pb-4 text-center">{actionError}</FieldError>

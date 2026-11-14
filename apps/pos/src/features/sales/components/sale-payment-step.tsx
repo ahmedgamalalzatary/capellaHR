@@ -1,6 +1,7 @@
 'use client';
 
 import type { PaymentMethod, SaleQuote } from '@capella/contracts';
+import { CircleAlert } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { Button, Card, CardContent, CardHeader, CardTitle, cn, Input, Label, Select } from '@capella/ui';
@@ -167,9 +168,12 @@ export function SalePaymentStep({
           </p>
         ) : null}
         {!ready && blockers.length > 0 ? (
-          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1 text-sm text-warning">
+          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1.5 rounded-control bg-surface px-3 py-2.5 text-sm text-muted">
             {blockers.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item} className="flex items-center gap-2">
+                <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
+                {item}
+              </li>
             ))}
           </ul>
         ) : null}

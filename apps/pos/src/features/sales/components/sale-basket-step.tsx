@@ -49,7 +49,7 @@ export function SaleBasketStep({
 }) {
   return (
     <Card className="shadow-card">
-      <CardHeader><CardTitle>{hasServices && hasProducts ? 'الخدمات والمنتجات' : hasServices ? 'الخدمات' : 'المنتجات'}</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{hasServices === hasProducts ? 'الخدمات والمنتجات' : hasServices ? 'الخدمات' : 'المنتجات'}</CardTitle></CardHeader>
       <CardContent className="space-y-5 p-5">
         <div className={hasServices && hasProducts ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4'}>
           {!hasServices && !hasProducts ? <EmptyState title="لا توجد خدمات أو منتجات متاحة" /> : null}
@@ -113,7 +113,7 @@ export function SaleBasketStep({
                       ? appendProductLine(current, line.service as ProductSaleItem, line.employee ?? null, createUuid)
                       : appendServiceLine(current, line.service as ServiceListItem, line.employee ?? null, createUuid)
                   ))}><Plus className="size-4" aria-hidden /></Button>
-                  <Button variant="ghost" className="size-11 px-0" aria-label={`حذف ${line.service.name}`} onClick={() => setLines((current) => removeLine(current, line.lineId))}><Trash2 className="size-4" aria-hidden /></Button>
+                  <Button variant="ghost" className="size-11 px-0 hover:bg-danger-soft hover:text-danger" aria-label={`حذف ${line.service.name}`} onClick={() => setLines((current) => removeLine(current, line.lineId))}><Trash2 className="size-4" aria-hidden /></Button>
                 </span>
               </li>
             ))}

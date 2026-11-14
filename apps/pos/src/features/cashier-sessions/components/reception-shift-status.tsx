@@ -3,6 +3,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Clock3, UserRound } from 'lucide-react';
 
+import type { ReactNode } from 'react';
+
 import { Button, Card, CardContent, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
@@ -19,8 +21,9 @@ const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-
 /**
  * Reception's home: the status of the branch shift it shares with the cashier.
  * Status only: no money, no drawer, and no way to open or close the shift.
+ * `today` carries the branch's figures for the day, shown under the shift.
  */
-export function ReceptionShiftStatus() {
+export function ReceptionShiftStatus({ today }: { today?: ReactNode } = {}) {
   const shift = useQuery({
     queryKey: cashierSessionQueryKeys.current(),
     queryFn: () => getCurrentCashierSession(),
@@ -29,7 +32,7 @@ export function ReceptionShiftStatus() {
   return (
     <section className="space-y-6">
       <PageHeader title="الوردية" description="وردية الفرع التي يفتحها الكاشير، ويعمل عليها الاستقبال." />
-      <Card className="mx-auto max-w-md shadow-card">
+      <Card className="max-w-md shadow-card">
         <CardContent className="space-y-4 p-6" aria-live="polite">
           {shift.isPending ? (
             <LoadingState label="جارٍ التحقق من الوردية…" className="p-0" />
@@ -74,6 +77,7 @@ export function ReceptionShiftStatus() {
           )}
         </CardContent>
       </Card>
+      {today}
     </section>
   );
 }

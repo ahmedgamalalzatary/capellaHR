@@ -1,5 +1,7 @@
 'use client';
 
+import { ChevronDown } from 'lucide-react';
+
 import { AdjustmentInput } from './sale-adjustment-input';
 import { type AdjustmentKind } from './sale-primitives';
 
@@ -23,9 +25,10 @@ export function SaleAdjustmentsStep({
   onTaxValue: (value: string) => void;
 }) {
   return (
-    <details open className="rounded-card border border-line bg-paper shadow-card">
-      <summary className="cursor-pointer px-5 py-3 text-sm font-semibold text-ink">
+    <details open className="group rounded-card border border-line bg-paper shadow-card">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 rounded-card px-5 py-3 text-base font-semibold text-ink [&::-webkit-details-marker]:hidden">
         خصم / ضريبة
+        <ChevronDown className="size-4 shrink-0 text-muted transition-transform group-open:rotate-180" aria-hidden />
       </summary>
       <div className="grid gap-3 border-t border-line p-5 sm:grid-cols-2">
         <AdjustmentInput label="الخصم" kind={discountKind} value={discountValue} onKind={onDiscountKind} onValue={onDiscountValue} />
