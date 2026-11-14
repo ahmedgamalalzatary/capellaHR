@@ -3,17 +3,15 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Percent, Plus, Search } from 'lucide-react';
 
-import { Badge, Button, Card, CardContent, cn, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, cn, ConfirmDialog, DataTable, EmptyState, Input, Label, Modal, PageHeader, RowActions, Select, TD, TH, THead, TR } from '@capella/ui';
 import { useEffect, useState } from 'react';
 
 import type { ErpCategoryType } from '@capella/contracts';
 
-import { DataTable, RowActions, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { PageHeader } from '@/components/layout/page-header';
 import { useCanEdit, useSession } from '@/features/auth';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { fetchAllPages } from '@/lib/api/fetch-all';

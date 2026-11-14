@@ -6,11 +6,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { Button, Card, CardContent, EmptyState, Label, Select } from '@capella/ui';
+import { Button, Card, CardContent, EmptyState, Label, PageHeader, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { SuccessState } from '@/components/feedback/success-state';
-import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCatalogBranches } from '@/features/catalog';
 import { useAdminBranch } from '@/hooks/use-admin-branch';

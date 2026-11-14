@@ -3,15 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, DataTable, EmptyState, Input, Label, Modal, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
 
-import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCatalogBranches } from '@/features/catalog';
 import { useAdminBranch } from '@/hooks/use-admin-branch';

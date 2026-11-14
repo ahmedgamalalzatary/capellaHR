@@ -6,12 +6,11 @@ import { useEffect, useState } from 'react';
 
 import { useBarcodeScanner } from '@/lib/barcode/use-barcode-scanner';
 
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, PageHeader, Select } from '@capella/ui';
 
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
 import { useAdminBranch } from '@/hooks/use-admin-branch';

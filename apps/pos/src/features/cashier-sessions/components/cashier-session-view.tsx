@@ -6,11 +6,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import { Badge, Button, buttonVariants, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, Select } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, PageHeader, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError, Notice } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';

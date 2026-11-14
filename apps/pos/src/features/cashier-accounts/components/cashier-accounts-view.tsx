@@ -3,12 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { PencilLine, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
-import { Badge, Button, Card, ConfirmDialog, EmptyState } from '@capella/ui';
-import { DataTable, RowActions, TD, TH, THead, TR } from '@/components/data/data-table';
+import { Badge, Button, Card, ConfirmDialog, DataTable, EmptyState, PageHeader, RowActions, TD, TH, THead, TR } from '@capella/ui';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { deleteCashierAccount, listCashierAccounts, setCashierAccountStatus, type CashierAccount } from '../api/cashier-accounts-api';

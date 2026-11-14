@@ -4,11 +4,10 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Building2, Clock3, UserRound } from 'lucide-react';
 
-import { Badge, Button, buttonVariants, Card, CardContent, EmptyState } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, EmptyState, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import { ApiError } from '@/lib/api/client';
 import { invoiceClientLabel } from '@/lib/client-label';
 

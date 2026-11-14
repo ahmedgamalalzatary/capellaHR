@@ -3,10 +3,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { Building2, Clock3, UserRound } from 'lucide-react';
 
-import { Button, Card, CardContent } from '@capella/ui';
+import { Button, Card, CardContent, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
-import { PageHeader } from '@/components/layout/page-header';
 
 import { getCurrentCashierSession } from '../api/cashier-sessions-api';
 import { cashierSessionQueryKeys } from '../query-keys';

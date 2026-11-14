@@ -5,11 +5,10 @@ import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Trash2, Wallet,
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, buttonVariants, Card, CardContent, ConfirmDialog, EmptyState, Input, Select } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, ConfirmDialog, EmptyState, Input, PageHeader, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import type { BookingRefundInput, PaymentMethod } from '@capella/contracts';
 
 import { useCanEdit, useSession } from '@/features/auth';

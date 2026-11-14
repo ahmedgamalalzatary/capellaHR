@@ -7,11 +7,10 @@ import { createPortal } from 'react-dom';
 
 import Link from 'next/link';
 
-import { Button } from '@capella/ui';
+import { Button, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
-import { PageHeader } from '@/components/layout/page-header';
 import { ApiError } from '@/lib/api/client';
 import { RECEIPT_PAGE_RULE } from '@/lib/print/hardware';
 import { PrintPageRule } from '@/lib/print/page-rule';

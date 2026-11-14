@@ -7,13 +7,11 @@ import type { BatchSelection } from '@capella/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock3, PackageOpen } from 'lucide-react';
 import { type ReactNode, type SetStateAction, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Card, CardContent, EmptyState, Input, Label, Modal, Select, SortableTH, type SortState } from '@capella/ui';
+import { Badge, Button, Card, CardContent, DataTable, EmptyState, Input, Label, Modal, PageHeader, SectionHeading, Select, SortableTH, type SortState, TD, TH, THead, TR } from '@capella/ui';
 
-import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError, LoadError, Notice } from '@/components/feedback/notice';
-import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { useCanEdit, useSession } from '@/features/auth';
 import { QueueReassignmentDialog } from '@/features/sales';
 import { listCatalogBranches } from '@/features/catalog';
@@ -33,6 +31,20 @@ type Usage = { batches?: BatchSelection[] | undefined; productId: number | ''; q
 const emptyUsages = (): Usage[] => [{ productId: '', quantity: '' }];
 const errorText = (error: unknown) => error instanceof ApiError || error instanceof Error
   ? error.message : 'تعذر تنفيذ العملية.';
+
+/**
+ * Service status actions carry the tone of the state they move the row to, and the
+ * row's current state is the filled one, so a row's state reads at a glance instead
+ * of from three identical buttons. Passed to `Button`, whose class merge replaces its
+ * own variant colours with these.
+ */
+const statusActionClass = {
+  pending: 'border border-line-strong bg-paper text-muted hover:border-brand hover:bg-surface hover:text-ink aria-pressed:border-brand aria-pressed:bg-brand aria-pressed:text-paper aria-pressed:hover:bg-brand-deep',
+  inProgress: 'border border-warning/25 bg-warning-soft text-warning hover:border-warning/45 hover:bg-warning-soft aria-pressed:border-warning aria-pressed:bg-warning aria-pressed:text-paper aria-pressed:hover:bg-warning aria-pressed:hover:brightness-90',
+  /** Finishing is the terminal step, so it is the solid call to action in every row. */
+  done: 'border border-success bg-success text-paper hover:bg-success hover:brightness-90',
+  quiet: 'px-2 text-muted',
+} as const;
 
 function TabButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: ReactNode }) {
   return <button type="button" role="tab" aria-selected={active} onClick={onClick} className={`inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium ${active ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink'}`}>{children}</button>;
@@ -67,13 +79,13 @@ function ServicesTable({ items, mode, selected, onToggle, onStatus, statusPendin
     <TD>{item.clientName ?? item.clientPhone ?? '—'}</TD><TD>{item.employeeName ?? '—'}</TD><TD>{item.invoiceNumber}</TD>
     <TD>
       {mode === 'consumables' ? <Badge variant={item.consumptionRecorded ? 'success' : 'warning'}>{item.consumptionRecorded ? 'مسجلة' : 'لم تسجل'}</Badge>
-        : !canEdit ? <div className="flex flex-wrap items-center gap-1"><Badge variant={item.status === 'completed' ? 'success' : item.status === 'overdue' ? 'warning' : 'neutral'}>{serviceStatusLabel[item.status]}</Badge>{canReassign && item.status !== 'completed' && item.status !== 'canceled' ? <Button size="sm" variant="ghost" className="status-action-quiet" onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}</div>
-        : item.status === 'completed' ? <div className="flex flex-wrap items-center gap-1"><Badge variant="success">تمت</Badge>{isAdmin ? <Button size="sm" variant="ghost" className="status-action-quiet" onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}</div>
+        : !canEdit ? <div className="flex flex-wrap items-center gap-1"><Badge variant={item.status === 'completed' ? 'success' : item.status === 'overdue' ? 'warning' : 'neutral'}>{serviceStatusLabel[item.status]}</Badge>{canReassign && item.status !== 'completed' && item.status !== 'canceled' ? <Button size="sm" variant="ghost" className={statusActionClass.quiet} onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}</div>
+        : item.status === 'completed' ? <div className="flex flex-wrap items-center gap-1"><Badge variant="success">تمت</Badge>{isAdmin ? <Button size="sm" variant="ghost" className={statusActionClass.quiet} onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}</div>
           : <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" aria-pressed={item.status === 'pending'} className="status-action-pending" disabled={statusPending} onClick={() => onStatus(item, 'pending')}>لم تبدأ</Button>
-            <Button size="sm" aria-pressed={item.status === 'in_progress'} className="status-action-in-progress" disabled={statusPending} onClick={() => onStatus(item, 'in_progress')}>قيد التنفيذ</Button>
-            <Button size="sm" className="status-action-done" disabled={statusPending} onClick={() => onStatus(item, 'completed')}>تمت</Button>
-            {item.status !== 'canceled' ? <Button size="sm" variant="ghost" className="status-action-quiet" onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}
+            <Button size="sm" aria-pressed={item.status === 'pending'} className={statusActionClass.pending} disabled={statusPending} onClick={() => onStatus(item, 'pending')}>لم تبدأ</Button>
+            <Button size="sm" aria-pressed={item.status === 'in_progress'} className={statusActionClass.inProgress} disabled={statusPending} onClick={() => onStatus(item, 'in_progress')}>قيد التنفيذ</Button>
+            <Button size="sm" className={statusActionClass.done} disabled={statusPending} onClick={() => onStatus(item, 'completed')}>تمت</Button>
+            {item.status !== 'canceled' ? <Button size="sm" variant="ghost" className={statusActionClass.quiet} onClick={() => onReassign(item)}>تغيير الموظف</Button> : null}
           </div>}
     </TD>
   </TR>)}</tbody></DataTable><Pagination summary={<>صفحة <span className="tabular">{page}</span></>} previousDisabled={page <= 1} nextDisabled={page >= totalPages} onPrevious={() => onPage(page - 1)} onNext={() => onPage(page + 1)} page={page} totalPages={totalPages} onPage={onPage} persistenceKey={mode === 'status' ? 'pos:consumables:services' : 'pos:consumables:usage'} resultSetKey={JSON.stringify({ mode })} /></>;

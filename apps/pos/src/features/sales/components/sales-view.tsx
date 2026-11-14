@@ -4,10 +4,9 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { Button, buttonVariants, Card, CardContent, EmptyState, Label, Select } from '@capella/ui';
+import { Button, buttonVariants, Card, CardContent, EmptyState, Label, PageHeader, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
-import { PageHeader } from '@/components/layout/page-header';
 
 import { useSession } from '@/features/auth';
 import {

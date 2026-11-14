@@ -11,13 +11,11 @@ import {
   type ReportFilters,
   type ReportType,
 } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, DataTable, EmptyState, Input, Label, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
 
-import { DataTable, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
-import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 import { listCashierSessionBranches } from '@/features/cashier-sessions';
 import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { fetchAllPages } from '@/lib/api/fetch-all';

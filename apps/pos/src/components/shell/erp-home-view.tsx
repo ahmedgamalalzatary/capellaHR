@@ -10,10 +10,9 @@ import {
 } from 'lucide-react';
 import Link from 'next/link';
 
-import { Button, Card, CardContent } from '@capella/ui';
+import { Button, Card, CardContent, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
-import { PageHeader } from '@/components/layout/page-header';
 import { useSession } from '@/features/auth';
 import { CashierSessionView, ReceptionShiftStatus } from '@/features/cashier-sessions';
 

@@ -1,11 +1,10 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, RotateCcw } from 'lucide-react';
-import Link from 'next/link';
+import { RotateCcw } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, Card, CardContent, EmptyState } from '@capella/ui';
+import { Breadcrumb, Button, Card, CardContent, EmptyState } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { useCanEdit, useSession } from '@/features/auth';
@@ -145,13 +144,12 @@ export function InvoiceReceiptView({ invoiceId, branchId }: { invoiceId: number;
 
   return <section className="space-y-4">
     <div data-print-controls className="mx-auto flex w-full max-w-2xl flex-wrap items-center justify-between gap-2">
-      <Link
-        href={branchId ? `/invoices?branchId=${branchId}` : '/invoices'}
-        className="inline-flex h-9 items-center gap-1.5 rounded-control px-2 text-sm font-medium text-ink transition-colors hover:bg-surface"
-      >
-        <ArrowRight className="size-4" aria-hidden />
-        العودة إلى الفواتير
-      </Link>
+      <Breadcrumb
+        items={[
+          { label: 'الفواتير', href: branchId ? `/invoices?branchId=${branchId}` : '/invoices' },
+          { label: `فاتورة ${query.data.invoiceNumber}` },
+        ]}
+      />
       <span className="flex flex-wrap gap-2">
         {isAdmin ? existingExport.isError && activeExportId === undefined ? (
           <Button variant="secondary" onClick={() => void existingExport.refetch()}>

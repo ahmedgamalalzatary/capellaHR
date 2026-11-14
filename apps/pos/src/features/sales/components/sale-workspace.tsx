@@ -11,7 +11,8 @@ import {
   type ReactNode,
 } from 'react';
 
-import { PageHeader } from '@/components/layout/page-header';
+import { PageHeader } from '@capella/ui';
+
 import { invalidateErpCaches } from '@/lib/erp-cache';
 
 import {

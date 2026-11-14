@@ -3,11 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, SectionHeading, Select } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { ProductCombobox } from '@/components/form/product-combobox';
-import { SectionHeading } from '@/components/layout/page-header';
 import { listCatalogBranches } from '@/features/catalog';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { notifyError, notifySuccess } from '@/lib/notify';

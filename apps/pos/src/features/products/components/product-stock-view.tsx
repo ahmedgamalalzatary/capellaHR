@@ -5,15 +5,13 @@ import { History, Link2, Package, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, ConfirmDialog, DataTable, EmptyState, Input, Label, Modal, PageHeader, RowActions, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
 
-import { DataTable, RowActions, TD, TH, THead, TR } from '@/components/data/data-table';
 import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { PageHeader, SectionHeading } from '@/components/layout/page-header';
 
 import { useCanEdit, useSession } from '@/features/auth';
 import { listCatalogBranches } from '@/features/catalog';
