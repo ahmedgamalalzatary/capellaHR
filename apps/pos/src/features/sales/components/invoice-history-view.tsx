@@ -433,7 +433,7 @@ export function InvoiceListView({ mode, initialBranchId, onRefund }: InvoiceList
                     <TD>
                       <span className="block max-w-48 truncate">{invoiceClientLabel(invoice.client)}</span>
                       {invoice.client.name && invoice.client.phone ? (
-                        <span className="block text-xs text-muted tabular" dir="ltr">{invoice.client.phone}</span>
+                        <span className="block text-end text-xs text-muted tabular" dir="ltr">{invoice.client.phone}</span>
                       ) : null}
                     </TD>
                     <TD>

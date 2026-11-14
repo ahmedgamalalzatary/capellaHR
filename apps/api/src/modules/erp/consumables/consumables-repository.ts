@@ -17,8 +17,9 @@ import {
   serviceConsumptionUsages,
   serviceQueueEntries,
 } from '@capella/database/schema';
-import { and, asc, count, desc, eq, inArray, isNull, like, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, lt, or, sql } from 'drizzle-orm';
 
+import { nextDay, startOfCairoDate } from '../cairo-calendar.js';
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import { ConsumablesError, type ConsumablesRepository } from './consumables-service.js';
 
@@ -64,6 +65,8 @@ const valuation = async (tx: Executor, productId: number, branchId: number, bala
   }, 0n);
   return valueCents <= 0n ? 0n : (valueCents * 10_000_000n) / balanceMilli;
 };
+
+const escapeLike = (value: string) => value.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
 
 export const createDrizzleConsumablesRepository = (
   database: Database,
@@ -185,8 +188,14 @@ export const createDrizzleConsumablesRepository = (
 
   async listBalances(branchId, query) {
     const filters = [eq(erpConsumableConfigurations.branchId, branchId)];
-    if (query.search) filters.push(like(erpProducts.name, `%${query.search}%`));
+    if (query.search) filters.push(like(erpProducts.name, `%${escapeLike(query.search)}%`));
     const where = and(...filters);
+    const balanceOrder = {
+      name: erpProducts.name,
+      sellable: erpProductStocks.quantity,
+      consumable: erpConsumableBalances.quantity,
+    }[query.orderBy ?? 'name'];
+    const balanceDirection = query.orderDir === 'desc' ? desc : asc;
     const items = await database.select({
       productId: erpProducts.id, productName: erpProducts.name, unit: erpConsumableConfigurations.unit,
       packageSize: erpConsumableConfigurations.packageSize, consumableQuantity: erpConsumableBalances.quantity,
@@ -195,7 +204,7 @@ export const createDrizzleConsumablesRepository = (
       .innerJoin(erpProducts, eq(erpProducts.id, erpConsumableConfigurations.productId))
       .innerJoin(erpConsumableBalances, and(eq(erpConsumableBalances.productId, erpConsumableConfigurations.productId), eq(erpConsumableBalances.branchId, branchId)))
       .innerJoin(erpProductStocks, and(eq(erpProductStocks.productId, erpConsumableConfigurations.productId), eq(erpProductStocks.branchId, branchId)))
-      .where(where).orderBy(asc(erpProducts.name)).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
+      .where(where).orderBy(balanceDirection(balanceOrder), asc(erpProducts.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(erpConsumableConfigurations)
       .innerJoin(erpProducts, eq(erpProducts.id, erpConsumableConfigurations.productId)).where(where);
     const withBatches = [];
@@ -224,8 +233,30 @@ export const createDrizzleConsumablesRepository = (
         filters.push(eq(cashierSessions.openedByAccountId, openedByAccountId));
       }
     }
-    if (query.search) filters.push(or(like(invoices.invoiceNumber, `%${query.search}%`), like(invoices.clientNameSnapshot, `%${query.search}%`))!);
+    if (query.from) filters.push(gte(serviceQueueEntries.createdAt, startOfCairoDate(query.from)));
+    if (query.to) filters.push(lt(serviceQueueEntries.createdAt, startOfCairoDate(nextDay(query.to))));
+    if (query.search) {
+      const term = `%${escapeLike(query.search)}%`;
+      const code = /^\d{1,9}$/.test(query.search) ? Number(query.search) : undefined;
+      filters.push(or(
+        like(invoices.invoiceNumber, term),
+        like(invoices.clientNameSnapshot, term),
+        like(invoices.clientPhoneSnapshot, term),
+        like(erpServices.name, term),
+        like(employees.fullName, term),
+        // Employee codes match exactly so a short code does not hit every longer one.
+        code === undefined ? undefined : eq(employees.employeeCode, code),
+      )!);
+    }
     const where = and(...filters);
+    const queueDirection = query.dir === 'asc' ? asc : desc;
+    const queueOrder = {
+      createdAt: serviceQueueEntries.createdAt,
+      queueNumber: serviceQueueEntries.queueNumber,
+      employeeName: employees.fullName,
+      clientName: invoices.clientNameSnapshot,
+      invoiceNumber: invoices.invoiceNumber,
+    }[query.orderBy ?? 'createdAt'];
     const rows = await database.select({
       id: serviceQueueEntries.id, status: serviceQueueEntries.status, queueNumber: serviceQueueEntries.queueNumber,
       cashierSessionId: serviceQueueEntries.cashierSessionId, invoiceId: invoices.id, invoiceNumber: invoices.invoiceNumber,
@@ -239,11 +270,13 @@ export const createDrizzleConsumablesRepository = (
       .innerJoin(employees, eq(employees.id, serviceQueueEntries.employeeId))
       .innerJoin(erpServices, eq(erpServices.id, serviceQueueEntries.serviceId))
       .innerJoin(cashierSessions, eq(cashierSessions.id, serviceQueueEntries.cashierSessionId))
-      .where(where).orderBy(desc(serviceQueueEntries.createdAt), desc(serviceQueueEntries.id))
+      .where(where).orderBy(queueDirection(queueOrder), desc(serviceQueueEntries.createdAt), desc(serviceQueueEntries.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(serviceQueueEntries)
       .innerJoin(invoices, eq(invoices.id, serviceQueueEntries.invoiceId))
       .innerJoin(invoiceLines, eq(invoiceLines.id, serviceQueueEntries.invoiceLineId))
+      .innerJoin(employees, eq(employees.id, serviceQueueEntries.employeeId))
+      .innerJoin(erpServices, eq(erpServices.id, serviceQueueEntries.serviceId))
       .innerJoin(cashierSessions, eq(cashierSessions.id, serviceQueueEntries.cashierSessionId)).where(where);
     return {
       items: rows.map((row) => ({ ...row, consumptionRecorded: Boolean(row.consumptionRecorded) })),

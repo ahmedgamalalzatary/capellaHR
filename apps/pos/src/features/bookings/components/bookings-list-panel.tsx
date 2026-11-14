@@ -200,7 +200,7 @@ export function BookingsListPanel({
                       <TD>
                         <span className="block max-w-44 truncate">{clientLabel(booking)}</span>
                         {booking.client.fullName && booking.client.phone ? (
-                          <span className="block text-xs text-muted tabular" dir="ltr">{booking.client.phone}</span>
+                          <span className="block text-end text-xs text-muted tabular" dir="ltr">{booking.client.phone}</span>
                         ) : null}
                       </TD>
                       <TD>

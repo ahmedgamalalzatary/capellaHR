@@ -81,8 +81,13 @@ export const correctServiceExecutionSchema = z.object({
   ...branchScope,
 }).strict();
 
+const calendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const orderDirection = z.enum(['asc', 'desc']);
+
 export const listConsumableBalancesQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
+  orderBy: z.enum(['name', 'sellable', 'consumable']).optional(),
+  orderDir: orderDirection.optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,
@@ -96,6 +101,12 @@ export const listConsumableServicesQuerySchema = z.object({
   serviceId: coercedMysqlIntSchema.optional(),
   employeeId: coercedMysqlIntSchema.optional(),
   search: z.string().trim().min(1).max(255).optional(),
+  /** Cairo calendar days, inclusive, on the day the service was queued. */
+  from: calendarDay.optional(),
+  to: calendarDay.optional(),
+  /** Sort column (queue time by default) and direction (newest first by default). */
+  orderBy: z.enum(['createdAt', 'queueNumber', 'employeeName', 'clientName', 'invoiceNumber']).optional(),
+  dir: orderDirection.optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,

@@ -8,5 +8,5 @@ import { useDisplayFormatters } from '@/providers/runtime-config';
 export function CairoClock({ className }: { className?: string }) {
   const formatters = useDisplayFormatters();
   if (!formatters) return <div className={className} aria-hidden />;
-  return <LiveClock className={className} formatTime={formatters.formatTime} formatDate={formatters.formatDate} />;
+  return <LiveClock {...(className === undefined ? {} : { className })} formatTime={formatters.formatTime} formatDate={formatters.formatDate} />;
 }

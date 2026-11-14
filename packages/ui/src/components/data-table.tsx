@@ -1,13 +1,15 @@
 'use client';
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Ellipsis } from 'lucide-react';
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, Ellipsis, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
+import { createPortal } from 'react-dom';
 import {
   useEffect,
   useId,
   useRef,
   useState,
   type HTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
   type TdHTMLAttributes,
   type ThHTMLAttributes,
@@ -146,80 +148,165 @@ export interface RowMenuItem {
   label: string;
   onSelect?: () => void;
   href?: string;
+  /** Leading icon (pencil, percent, …). */
+  icon?: LucideIcon;
   tone?: 'default' | 'danger';
   disabled?: boolean;
+  /** Marks the row's current state (e.g. its status) with a check. */
+  current?: boolean;
+  /** Draws a divider above this item, to set apart a different kind of action. */
+  separated?: boolean;
 }
 
-/** The "⋯" menu holding a row's secondary actions. */
-export function RowMenu({ items, label }: { items: readonly RowMenuItem[]; label: string }) {
-  const [open, setOpen] = useState(false);
-  const rootRef = useRef<HTMLDivElement>(null);
+interface MenuPlacement { top: number; left: number; maxHeight: number }
+
+const MENU_GAP = 4;
+const VIEWPORT_MARGIN = 8;
+
+/**
+ * The "⋯" menu holding a row's actions. It floats above the page (a portal with fixed
+ * position) so a table's scroll box never clips it, opens upward when there is no room
+ * below, and closes on scroll, resize, Escape or a click outside. Arrow keys move
+ * between items.
+ */
+export function RowMenu({ items, label, className }: { items: readonly RowMenuItem[]; label: string; className?: string }) {
+  const [placement, setPlacement] = useState<MenuPlacement | null>(null);
+  const open = placement !== null;
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const menuId = useId();
+
+  const close = (refocus = false) => {
+    setPlacement(null);
+    if (refocus) triggerRef.current?.focus();
+  };
+
+  const place = () => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = menuRef.current?.offsetWidth ?? 192;
+    const menuHeight = menuRef.current?.offsetHeight ?? 0;
+    const rtl = getComputedStyle(trigger).direction === 'rtl';
+    // The menu's end edge lines up with the trigger's end edge (left in Arabic).
+    const preferredLeft = rtl ? rect.left : rect.right - menuWidth;
+    const left = Math.min(Math.max(preferredLeft, VIEWPORT_MARGIN), window.innerWidth - menuWidth - VIEWPORT_MARGIN);
+    const below = window.innerHeight - rect.bottom - VIEWPORT_MARGIN;
+    const above = rect.top - VIEWPORT_MARGIN;
+    const upward = menuHeight > below && above > below;
+    const room = (upward ? above : below) - MENU_GAP;
+    const top = upward ? rect.top - MENU_GAP - Math.min(menuHeight, room) : rect.bottom + MENU_GAP;
+    setPlacement({ top, left, maxHeight: room });
+  };
 
   useEffect(() => {
     if (!open) return undefined;
+    // Second pass once the menu has its real size (it may need to open upward).
+    place();
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
     const onPointer = (event: PointerEvent) => {
-      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!menuRef.current?.contains(target) && !triggerRef.current?.contains(target)) close();
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(true); };
+    const onScroll = (event: Event) => { if (!menuRef.current?.contains(event.target as Node)) close(); };
+    const onResize = () => close();
     document.addEventListener('pointerdown', onPointer);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
     };
+    // `place` and `close` only touch refs and state setters; this runs once per opening.
   }, [open]);
 
-  const itemClass = (tone: RowMenuItem['tone']) => cn(
-    'flex min-h-11 w-full items-center rounded-control px-3 text-start text-sm hover:bg-surface md:min-h-9',
-    tone === 'danger' ? 'text-danger' : 'text-ink',
+  const onMenuKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return;
+    event.preventDefault();
+    const found = menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)');
+    const entries: HTMLElement[] = found ? Array.from(found) : [];
+    if (!entries.length) return;
+    const index = entries.findIndex((entry) => entry === document.activeElement);
+    const next = event.key === 'Home' ? 0
+      : event.key === 'End' ? entries.length - 1
+        : (index + (event.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length;
+    entries[next]?.focus();
+  };
+
+  const itemClass = (item: RowMenuItem) => cn(
+    'flex min-h-11 w-full items-center gap-2.5 rounded-control px-3 text-start text-sm outline-none transition-colors hover:bg-surface focus-visible:bg-surface lg:min-h-9',
+    item.tone === 'danger' ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft' : 'text-ink',
+    item.current && 'font-semibold',
+  );
+  const itemBody = (item: RowMenuItem) => (
+    <>
+      {item.icon ? <item.icon className={cn('size-4 shrink-0', item.tone === 'danger' ? 'text-danger' : 'text-muted')} aria-hidden /> : null}
+      <span className="flex-1">{item.label}</span>
+      {item.current ? <Check className="size-4 shrink-0 text-brand" aria-hidden /> : null}
+    </>
   );
 
   return (
-    <div ref={rootRef} className="relative">
+    <>
       <Button
+        ref={triggerRef}
         variant="ghost"
         size="sm"
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen((current) => !current)}
-        className="w-11 px-0 lg:w-9"
+        onClick={(event) => { event.stopPropagation(); if (open) close(); else place(); }}
+        className={cn('w-11 px-0 text-muted hover:text-ink lg:w-9', open && 'bg-surface text-ink', className)}
       >
         <Ellipsis className="size-4" aria-hidden />
       </Button>
-      {open ? (
+      {placement && typeof document !== 'undefined' ? createPortal(
         <div
+          ref={menuRef}
           id={menuId}
           role="menu"
-          className="absolute end-0 top-full z-30 mt-1 min-w-44 rounded-card border border-line bg-paper p-1 shadow-panel"
+          aria-label={label}
+          onKeyDown={onMenuKey}
+          onClick={(event) => event.stopPropagation()}
+          style={{ top: placement.top, left: placement.left, maxHeight: placement.maxHeight }}
+          className="scroll-thin fixed z-50 min-w-48 overflow-y-auto rounded-card border border-line bg-paper p-1 shadow-panel"
         >
-          {items.map((item) => item.href && !item.disabled ? (
-            <Link key={item.label} role="menuitem" href={item.href} className={itemClass(item.tone)} onClick={() => setOpen(false)}>
-              {item.label}
-            </Link>
-          ) : (
-            <button
-              key={item.label}
-              type="button"
-              role="menuitem"
-              disabled={item.disabled}
-              className={cn(itemClass(item.tone), 'disabled:opacity-50')}
-              onClick={() => { setOpen(false); item.onSelect?.(); }}
-            >
-              {item.label}
-            </button>
+          {items.map((item) => (
+            <div key={item.label} role="none">
+              {item.separated ? <div role="separator" className="mx-1 my-1 border-t border-line" /> : null}
+              {item.href && !item.disabled ? (
+                <Link role="menuitem" href={item.href} className={itemClass(item)} onClick={() => close()}>
+                  {itemBody(item)}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={item.disabled}
+                  aria-current={item.current || undefined}
+                  className={cn(itemClass(item), 'disabled:pointer-events-none disabled:opacity-50')}
+                  onClick={() => { close(true); item.onSelect?.(); }}
+                >
+                  {itemBody(item)}
+                </button>
+              )}
+            </div>
           ))}
-        </div>
+        </div>,
+        document.body,
       ) : null}
-    </div>
+    </>
   );
 }
 
 /**
  * A table row as a card, for phones (decision D7). Render a list of these under
- * `md:hidden` and the `DataTable` under `hidden md:block`.
+ * `lg:hidden` and the `DataTable` under `hidden lg:block`.
  */
 export function RowCard({
   href,

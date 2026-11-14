@@ -4,17 +4,14 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 
-import { Button, buttonVariants, Card, CardContent, EmptyState, Label, PageHeader, Select } from '@capella/ui';
+import { Button, buttonVariants, Card, EmptyState, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 
 import { useSession } from '@/features/auth';
-import {
-  getCurrentCashierSession,
-  listCashierSessionBranches,
-} from '@/features/cashier-sessions';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
-import { fetchAllPages } from '@/lib/api/fetch-all';
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { getCurrentCashierSession } from '@/features/cashier-sessions';
+import { usePageBranch } from '@/hooks/use-branches';
 
 import { readPending } from './pending-sale-storage';
 import { PendingSaleRecovery } from './pending-sale-recovery';
@@ -25,67 +22,24 @@ export function SalesView({ bookingId }: { bookingId?: number }) {
   const auth = useSession();
   const actor = auth.data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
+  // The admin sells for the branch picked in the top bar, like on every other page.
+  const { branchId } = usePageBranch();
 
-  const branches = useQuery({
-    queryKey: ['erp-sales', 'branches'],
-    queryFn: () => fetchAllPages((page) => listCashierSessionBranches(page)),
-    enabled: isAdmin,
-  });
-  const branchId = isAdmin ? selectedBranchId : undefined;
   const session = useQuery({
     queryKey: ['erp-sales', 'cashier-session', branchId ?? null],
     queryFn: () => getCurrentCashierSession(branchId),
     enabled: actor?.type === 'cashier' || (isAdmin && branchId !== undefined),
   });
 
-  /**
-   * The branch stays on screen for the whole visit, like every other admin page:
-   * a wrong pick is corrected in place instead of forcing a reload, and a branch
-   * with no open shift no longer strands the admin on a dead-end screen.
-   */
-  const branchPicker = !isAdmin ? null : branches.isError ? (
-    <Card className="shadow-card"><CardContent className="p-4 sm:p-5">
-      <EmptyState
-        title="تعذر تحميل الفروع"
-        description={errorMessage(branches.error)}
-        action={
-          <Button variant="secondary" size="sm" onClick={() => void branches.refetch()}>
-            إعادة المحاولة
-          </Button>
-        }
-      />
-    </CardContent></Card>
-  ) : branches.isSuccess && branches.data.length === 0 ? (
-    <Card className="shadow-card"><CardContent className="p-4 sm:p-5">
-      <EmptyState title="لا توجد فروع متاحة" />
-    </CardContent></Card>
-  ) : (
-    <Card className="shadow-card"><CardContent className="space-y-1.5 p-4 sm:p-5">
-      <Label htmlFor="sale-branch">الفرع</Label>
-      <Select
-        id="sale-branch"
-        className="max-w-sm"
-        disabled={branches.isPending}
-        value={selectedBranchId ?? ''}
-        onChange={(event) => setSelectedBranchId(Number(event.target.value) || undefined)}
-      >
-        <option value="">اختر الفرع</option>
-        {(branches.data ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-      </Select>
-    </CardContent></Card>
-  );
-
-  /** Every state below the picker shares one frame, so the branch never moves. */
-  const shell = (content: ReactNode, description = 'اختر الفرع الذي ستُسجَّل عليه العملية.') => (
+  /** Every state before the workspace shares one frame. */
+  const shell = (content: ReactNode, description = 'سجّل بيع الخدمات والمنتجات على وردية الفرع المفتوحة.') => (
     <section className="mx-auto w-full max-w-2xl space-y-6">
       <PageHeader title="بيع جديد" description={description} />
-      {branchPicker}
       {content}
     </section>
   );
 
-  if (isAdmin && branchId === undefined) return shell(null);
+  if (isAdmin && branchId === undefined) return shell(<Card><BranchRequired what="شاشة البيع" /></Card>);
 
   if (auth.isPending) {
     return shell(<Card className="shadow-card"><LoadingState label="جارٍ تحميل وردية الكاشير…" className="py-10" /></Card>);
@@ -124,7 +78,7 @@ export function SalesView({ bookingId }: { bookingId?: number }) {
       <EmptyState
         title="لا توجد وردية بيع متاحة لهذا الحساب"
         description={isAdmin
-          ? 'اختر فرعًا آخر، أو افتح وردية هذا الفرع من الصفحة الرئيسية.'
+          ? 'اختر فرعًا آخر من الشريط العلوي، أو افتح وردية هذا الفرع من الصفحة الرئيسية.'
           : 'افتح ورديتك من الصفحة الرئيسية قبل إتمام أي عملية بيع.'}
         action={
           <Link
@@ -140,9 +94,7 @@ export function SalesView({ bookingId }: { bookingId?: number }) {
 
   if (isAdmin) {
     return (
-      <section className="space-y-5">
-        {branchPicker}
-        <MultiSaleWorkspace
+      <MultiSaleWorkspace
           key={`admin:${session.data.branchId}:${session.data.id}`}
           {...(branchId === undefined ? {} : { branchId })}
           workspaceBranchId={session.data.branchId}
@@ -151,7 +103,6 @@ export function SalesView({ bookingId }: { bookingId?: number }) {
           role="admin"
           {...(bookingId === undefined ? {} : { bookingId })}
         />
-      </section>
     );
   }
 
