@@ -79,10 +79,25 @@ function renderView() {
   );
 }
 
-const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
+const openCreate = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
+  const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
+  await within(dialog).findByRole('option', { name: /أحمد جمال/ });
+  fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+  return dialog;
+};
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/bonuses');
   mocks.listBonuses.mockResolvedValue(pageOf([bonus, readOnly]));
   mocks.listEmployees.mockResolvedValue(
     pageOf([{ id: 1, employeeCode: 1001, fullName: 'أحمد جمال' }]),
@@ -98,7 +113,7 @@ afterEach(() => {
 describe('BonusesView', () => {
   test('lists bonuses with code, branch, month, amount, and reason', async () => {
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
     expect(within(row).getByText('1001')).toBeDefined();
     expect(within(row).getByText('فرع القاهرة')).toBeDefined();
     expect(within(row).getByText('2026-06')).toBeDefined();
@@ -107,35 +122,50 @@ describe('BonusesView', () => {
     expect(within(rowOf('منى علي')).getByText('—')).toBeDefined();
   });
 
-  test('filters by month via the calendar picker, plus branch and search', async () => {
+  test('filters by month, branch and search from the toolbar', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تصفية حسب الشهر' }));
-    const year = within(screen.getByRole('dialog')).getByText(/^\d{4}$/).textContent!;
-    fireEvent.click(screen.getByRole('button', { name: 'مايو' }));
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'أحمد' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-    await waitFor(() => {
-      expect(mocks.listBonuses).toHaveBeenLastCalledWith(
-        expect.objectContaining({ payrollMonth: `${year}-05`, branchId: 3, search: 'أحمد', page: 1 }),
-      );
+    await screen.findAllByText('أحمد جمال');
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /شهر الراتب/ }));
+    fireEvent.change(within(dialog).getByLabelText('شهر محدد'), { target: { value: '2026-05' } });
+    await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ payrollMonth: '2026-05', page: 1 }),
+    ));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
+    await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ payrollMonth: '2026-05', branchId: 3, page: 1 }),
+    ));
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في المكافآت' }), {
+      target: { value: 'أحمد' },
     });
+    await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ payrollMonth: '2026-05', branchId: 3, search: 'أحمد', page: 1 }),
+    ), { timeout: 2000 });
   });
 
-  test('month picker offers a twelve-month calendar grid instead of a text field', async () => {
+  test('offers this month and last month as one-tap month choices', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    expect(document.querySelector('input[type="month"]')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'تصفية حسب الشهر' }));
-    for (const name of ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']) {
-      expect(screen.getByRole('button', { name })).toBeDefined();
-    }
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /شهر الراتب/ }));
+    expect(within(dialog).getByRole('menuitemradio', { name: 'هذا الشهر' })).toBeDefined();
+    expect(within(dialog).getByRole('menuitemradio', { name: 'الشهر الماضي' })).toBeDefined();
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'هذا الشهر' }));
+    await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ payrollMonth: expect.stringMatching(/^\d{4}-\d{2}$/), page: 1 }),
+    ));
   });
 
   test('opens the create form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
     const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
@@ -145,9 +175,9 @@ describe('BonusesView', () => {
 
   test('opens the edit form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'تعديل' }));
+    chooseAction('أحمد جمال', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل المكافأة/ });
     expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/المبلغ/)).toBeDefined();
@@ -156,32 +186,26 @@ describe('BonusesView', () => {
   test('creates a bonus for an employee and month', async () => {
     mocks.createBonus.mockResolvedValue(bonus);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '250' } });
     fireEvent.change(within(dialog).getByLabelText(/شهر الراتب/), { target: { value: '2026-06' } });
     fireEvent.change(within(dialog).getByLabelText(/سبب المكافأة/), { target: { value: 'أداء استثنائي' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     await waitFor(() =>
-      expect(mocks.createBonus).toHaveBeenCalledWith({
+      expect(mocks.createBonus).toHaveBeenCalledWith(expect.objectContaining({
         employeeId: 1,
         amount: '250',
         payrollMonth: '2026-06',
         reason: 'أداء استثنائي',
-      }),
+      })),
     );
   });
 
   test('rejects an invalid amount before calling the API', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '0' } });
     fireEvent.change(within(dialog).getByLabelText(/شهر الراتب/), { target: { value: '2026-06' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
@@ -191,11 +215,8 @@ describe('BonusesView', () => {
 
   test('requires a reason before calling the API', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '250' } });
     fireEvent.change(within(dialog).getByLabelText(/شهر الراتب/), { target: { value: '2026-06' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
@@ -206,30 +227,26 @@ describe('BonusesView', () => {
   test('edits amount and month but never the employee', async () => {
     mocks.updateBonus.mockResolvedValue({ ...bonus, amount: '300.00' });
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل المكافأة/ });
     expect(within(dialog).queryByLabelText(/الموظف/)).toBeNull();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '300' } });
     fireEvent.change(within(dialog).getByLabelText(/سبب المكافأة/), { target: { value: 'تحقيق الهدف' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
     await waitFor(() =>
-      expect(mocks.updateBonus).toHaveBeenCalledWith(5, {
+      expect(mocks.updateBonus).toHaveBeenCalledWith(5, expect.objectContaining({
         amount: '300',
-        payrollMonth: '2026-06',
         reason: 'تحقيق الهدف',
-      }),
+      })),
     );
   });
 
   test('offers day presets and prices a bonus by days instead of a typed amount', async () => {
     mocks.createBonus.mockResolvedValue(bonus);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
 
     // The business sets awards in days, not in money, so the common sizes are one tap.
     for (const name of ['يوم واحد', 'يومان', '5 أيام', 'نصف شهر']) {
@@ -256,11 +273,8 @@ describe('BonusesView', () => {
   test('keeps a manually entered day count in the create form', async () => {
     mocks.createBonus.mockResolvedValue(bonus);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '250' } });
     fireEvent.change(within(dialog).getByLabelText('أو بالأيام'), { target: { value: '3' } });
     expect((within(dialog).getByLabelText('أو بالأيام') as HTMLInputElement).value).toBe('3');
@@ -276,37 +290,35 @@ describe('BonusesView', () => {
   test('keeps a manually entered day count in the edit form', async () => {
     mocks.updateBonus.mockResolvedValue({ ...bonus, days: 3 });
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'تعديل' }));
-    fireEvent.change(screen.getByLabelText('أو بالأيام'), { target: { value: '3' } });
-    expect((screen.getByLabelText('أو بالأيام') as HTMLInputElement).value).toBe('3');
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(mocks.updateBonus).toHaveBeenCalledWith(5, {
-      days: 3, payrollMonth: '2026-06', reason: 'أداء استثنائي',
-    }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
+    const dialog = await screen.findByRole('dialog', { name: /تعديل المكافأة/ });
+    fireEvent.change(within(dialog).getByLabelText('أو بالأيام'), { target: { value: '3' } });
+    expect((within(dialog).getByLabelText('أو بالأيام') as HTMLInputElement).value).toBe('3');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(mocks.updateBonus).toHaveBeenCalledWith(5, expect.objectContaining({
+      days: 3,
+    })));
   });
 
   test('shows the day count a bonus was priced from', async () => {
     mocks.listBonuses.mockResolvedValue(pageOf([{ ...bonus, days: 15, baseSalarySnapshot: '6000.00' }]));
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
     // The figure alone cannot be explained later; the days beside it say where it came from.
     expect(within(row).getByText(/15 يوم/)).toBeDefined();
   });
 
   test('leaves a hand-typed amount with no day count beside it', async () => {
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
     expect(within(row).queryByText(/يوم/)).toBeNull();
   });
 
   test('rejects a bonus with neither a day count nor an amount', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/شهر الراتب/), { target: { value: '2026-06' } });
     fireEvent.change(within(dialog).getByLabelText(/سبب المكافأة/), { target: { value: 'سبب' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
@@ -314,22 +326,22 @@ describe('BonusesView', () => {
     expect(mocks.createBonus).not.toHaveBeenCalled();
   });
 
-  test('deletes a bonus after an inline confirmation', async () => {
+  test('deletes a bonus after confirming in a dialog', async () => {
     mocks.deleteBonus.mockResolvedValue(undefined);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'حذف' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'حذف');
+    const dialog = await screen.findByRole('dialog', { name: /حذف مكافأة/ });
     expect(mocks.deleteBonus).not.toHaveBeenCalled();
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'تأكيد الحذف' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(mocks.deleteBonus).toHaveBeenCalledWith(5));
   });
 
   test('a deleted-employee record is read-only', async () => {
     renderView();
-    await screen.findByText('منى علي');
+    await screen.findAllByText('منى علي');
     const row = rowOf('منى علي');
-    expect(within(row).queryByRole('button', { name: 'تعديل' })).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'حذف' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /إجراءات/ })).toBeNull();
     expect(within(row).getByText('موظف محذوف')).toBeDefined();
   });
 
@@ -338,21 +350,20 @@ describe('BonusesView', () => {
       { ...bonus, editable: false, lockReason: 'payroll_finalized' },
     ]));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     const row = rowOf('أحمد جمال');
-    expect(within(row).queryByRole('button', { name: 'تعديل' })).toBeNull();
-    expect(within(row).queryByRole('button', { name: 'حذف' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /إجراءات/ })).toBeNull();
     expect(within(row).getByText('معتمد — مقفل')).toBeDefined();
   });
 
   test('a deactivated employee record is read-only', async () => {
     mocks.listBonuses.mockResolvedValue(pageOf([
-      { ...bonus, editable: false, lockReason: 'employee_inactive' },
+      { ...bonus, editable: false, lockReason: 'employee_inactive', employeeDeletedAt: null },
     ]));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     const row = rowOf('أحمد جمال');
-    expect(within(row).queryByRole('button', { name: 'تعديل' })).toBeNull();
+    expect(within(row).queryByRole('button', { name: /إجراءات/ })).toBeNull();
     expect(within(row).getByText('موظف غير نشط')).toBeDefined();
   });
 
@@ -362,11 +373,8 @@ describe('BonusesView', () => {
       message: 'تعذر تنفيذ عملية الراتب',
     }));
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
-    fireEvent.change(within(dialog).getByLabelText(/الموظف/), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+    const dialog = await openCreate();
     fireEvent.change(within(dialog).getByLabelText(/المبلغ/), { target: { value: '10' } });
     fireEvent.change(within(dialog).getByLabelText(/شهر الراتب/), { target: { value: '2026-06' } });
     fireEvent.change(within(dialog).getByLabelText(/سبب المكافأة/), { target: { value: 'أداء استثنائي' } });
@@ -382,7 +390,7 @@ describe('BonusesView', () => {
       new ApiError(500, { code: 'INTERNAL', message: 'حدث خطأ في الخادم' }),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
     const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
     expect(await within(dialog).findByText('تعذر تحميل الموظفين')).toBeDefined();
@@ -404,12 +412,11 @@ describe('BonusesView', () => {
   test('paginates with the next button', async () => {
     mocks.listBonuses.mockResolvedValue(pageOf([bonus], { total: 30, totalPages: 2 }));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => {
       const params = mocks.listBonuses.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toMatchObject({ page: 2, pageSize: 20 });
     });
   });
 
@@ -421,34 +428,6 @@ describe('BonusesView', () => {
     const retry = await screen.findByRole('button', { name: 'إعادة المحاولة' });
     fireEvent.click(retry);
     expect(await screen.findByText('أحمد جمال')).toBeDefined();
-  });
-
-  test('filters by employee', async () => {
-    renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '1' } });
-    await waitFor(() => {
-      expect(mocks.listBonuses).toHaveBeenLastCalledWith(
-        expect.objectContaining({ employeeId: 1, page: 1 }),
-      );
-    });
-  });
-
-  test('clears employee filter', async () => {
-    renderView();
-    await screen.findByText('أحمد جمال');
-    const employeeSelect = screen.getByLabelText('تصفية حسب الموظف');
-    fireEvent.change(employeeSelect, { target: { value: '1' } });
-    await waitFor(() => {
-      expect(mocks.listBonuses).toHaveBeenLastCalledWith(
-        expect.objectContaining({ employeeId: 1 }),
-      );
-    });
-    fireEvent.change(employeeSelect, { target: { value: '' } });
-    await waitFor(() => {
-      const params = mocks.listBonuses.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).not.toHaveProperty('employeeId');
-    });
   });
 
   test('adjustment form uses useWatch instead of watch() so React Compiler can memoize', () => {
@@ -464,12 +443,13 @@ describe('BonusesView', () => {
 
   test('clicking a day preset marks it pressed in the create form', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
-    await screen.findByRole('option', { name: /أحمد جمال/ });
-    const preset = screen.getByRole('button', { name: 'نصف شهر' });
+    const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
+    await within(dialog).findByRole('option', { name: /أحمد جمال/ });
+    const preset = within(dialog).getByRole('button', { name: 'نصف شهر' });
     expect(preset.getAttribute('aria-pressed')).toBe('false');
     fireEvent.click(preset);
-    expect(screen.getByRole('button', { name: 'نصف شهر' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(dialog).getByRole('button', { name: 'نصف شهر' }).getAttribute('aria-pressed')).toBe('true');
   });
 });

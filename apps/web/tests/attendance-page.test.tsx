@@ -179,10 +179,34 @@ function renderPage() {
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  // The page keeps its tab, search and filters in the address (D5).
+  window.history.replaceState({}, '', '/attendance');
   sessionStorage.setItem('capella:protected-area:attendance-manual', 'unlocked');
   sessionStorage.setItem('capella:protected-area:attendance-absence', 'unlocked');
   installFetch();
 });
+
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+/** The approve/dismiss pair sits in the review cell, not in a row menu. */
+const chooseAction = (row: HTMLElement, name: string) => {
+  fireEvent.click(within(row).getByRole('button', { name }));
+};
+
+/** Opens the "تصفية" dialog (unless it is already open) and expands one filter row. */
+const openFilter = (label: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  return dialog;
+};
+
+const pickFilter = (label: string, option: string) => {
+  const dialog = openFilter(label);
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: option }));
+};
 
 afterEach(() => {
   cleanup();
@@ -235,7 +259,7 @@ describe('AttendancePage', () => {
     expect(sessionsTab.getAttribute('aria-selected')).toBe('true');
     expect(sessionsTab.getAttribute('aria-controls')).toBe('attendance-panel-sessions');
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('attendance-tab-sessions');
-    const row = (await screen.findByText('أحمد سالم')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد سالم'))[0]!.closest('tr')!;
     expect(within(row).getByText('42')).toBeDefined();
     expect(within(row).getByText('فرع القاهرة')).toBeDefined();
     expect(within(row).getByText('8:30')).toBeDefined();
@@ -244,28 +268,35 @@ describe('AttendancePage', () => {
 
   it('supports combined session filters and an explicit reset', async () => {
     renderPage();
-    await screen.findByText('أحمد سالم');
+    await screen.findAllByText('أحمد سالم');
     fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجلات الحضور' }), {
       target: { value: 'أحمد' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-    fireEvent.change(screen.getByLabelText('حالة الجلسة'), { target: { value: 'closed' } });
+    pickFilter('الحالة', 'مغلقة');
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenLastCalledWith(
       expect.stringMatching(/attendance\/sessions\?.*search=.*&.*state=closed|attendance\/sessions\?.*state=closed&.*search=/),
       expect.anything(),
     ));
-    fireEvent.change(screen.getByLabelText('حالة الجلسة'), { target: { value: 'absent' } });
-    expect(await screen.findByText('لم يحضر')).toBeDefined();
-    expect(screen.getByText('منى علي')).toBeDefined();
+    pickFilter('الحالة', 'لم يحضر');
+    // The badge and the quick view both read "لم يحضر", so assert on the row.
+    expect((await screen.findAllByText('لم يحضر')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('منى علي').length).toBeGreaterThan(0);
     expect(screen.queryByText('لم يسجل الانصراف')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة ضبط التصفية' }));
-    await waitFor(() => expect((screen.getByLabelText('حالة الجلسة') as HTMLSelectElement).value).toBe(''));
+
+    // "إعادة الضبط" is inside the filter dialog that is already open.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'تصفية' })).getByRole('button', { name: /إعادة الضبط/ }));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenLastCalledWith(
+      expect.not.stringContaining('state='),
+      expect.anything(),
+    ));
   });
 
   it('explains when an edited attendance time is not a real Cairo wall time', async () => {
     renderPage();
-    await screen.findByText('أحمد سالم');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل الأوقات' }));
+    await screen.findAllByText('أحمد سالم');
+    fireEvent.click(within(rowOf('أحمد سالم')).getByRole('button', { name: 'إجراءات حضور أحمد سالم' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل الأوقات' }));
     fireEvent.change(screen.getByLabelText('وقت الحضور المصحح'), {
       target: { value: '2026-04-24T00:30' },
     });
@@ -307,9 +338,9 @@ describe('AttendancePage', () => {
     queryClient.setQueryData(['reports', 'view'], { stale: true });
     queryClient.setQueryData(['weekly-day-off', 'list'], { stale: true });
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
-    const row = (await screen.findByText('خارج نطاق الفرع')).closest('tr')!;
-    expect(within(row).getByText('مشتبه بها')).toBeDefined();
-    fireEvent.click(within(row).getByRole('button', { name: 'اعتماد المحاولة' }));
+    const deniedRow = (await screen.findByText('خارج نطاق الفرع')).closest('tr')!;
+    expect(within(deniedRow).getByText('مشتبه بها')).toBeDefined();
+    chooseAction(deniedRow, 'اعتماد');
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       expect.stringContaining('/attendance/denied-attempts/21/approve'),
       expect.objectContaining({ method: 'POST' }),
@@ -344,10 +375,10 @@ describe('AttendancePage', () => {
   it('offers only dismissal when a denied attempt has no known employee', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
-    const row = (await screen.findByText('999')).closest('tr')!;
+    const row = (await screen.findAllByText('999'))[0]!.closest('tr')!;
     expect(within(row).getByText('الموظف غير موجود')).toBeDefined();
-    expect(within(row).queryByRole('button', { name: 'اعتماد المحاولة' })).toBeNull();
-    expect(within(row).getByText('تعذر تحديد الموظف؛ يمكن الرفض النهائي فقط.')).toBeDefined();
+    expect(within(row).queryByRole('button', { name: 'اعتماد' })).toBeNull();
+    expect(within(row).getByText('تعذر تحديد الموظف؛ الرفض النهائي فقط.')).toBeDefined();
     expect(within(row).getByRole('button', { name: 'رفض نهائي' })).toBeDefined();
   });
 
@@ -355,7 +386,7 @@ describe('AttendancePage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
     await screen.findByText('خارج نطاق الفرع');
-    fireEvent.change(screen.getByLabelText('نوع المحاولة'), { target: { value: 'true' } });
+    pickFilter('نوع المحاولة', 'مشتبه بها');
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       expect.stringContaining('suspicious=true'),
       expect.anything(),
@@ -383,8 +414,8 @@ describe('AttendancePage', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
     await screen.findByText('الجهاز غير مسجل أو ملغى');
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
-    const row = (await screen.findByText('خارج نطاق الفرع')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'اعتماد المحاولة' }));
+    const pendingRow = (await screen.findByText('خارج نطاق الفرع')).closest('tr')!;
+    chooseAction(pendingRow, 'اعتماد');
     await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([input]) => (
       reviewed && String(input).includes('/attendance/denied-attempts') && String(input).includes('page=1')
     ))).toBe(true));
@@ -414,13 +445,14 @@ describe('AttendancePage', () => {
   it('shows automatic absences and edits both times of a closed session with its saved version', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
-    expect(await screen.findByText('منى علي')).toBeDefined();
+    expect((await screen.findAllByText('منى علي')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('غياب').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('tab', { name: 'سجل الحضور' }));
-    const row = (await screen.findByText('أحمد سالم')).closest('tr')!;
-    expect(within(row).getByRole('button', { name: 'تعديل الأوقات' })).toBeDefined();
-    fireEvent.click(within(row).getByRole('button', { name: 'تعديل الأوقات' }));
+    const row = (await screen.findAllByText('أحمد سالم'))[0]!.closest('tr')!;
+    expect(within(row).getByRole('button', { name: 'إجراءات حضور أحمد سالم' })).toBeDefined();
+    fireEvent.click(within(row).getByRole('button', { name: 'إجراءات حضور أحمد سالم' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل الأوقات' }));
     // The editor opens prefilled with the stored times in Cairo wall time.
     expect((screen.getByLabelText('وقت الحضور المصحح') as HTMLInputElement).value).toBe('2026-07-20T09:00');
     expect((screen.getByLabelText('وقت الانصراف المصحح') as HTMLInputElement).value).toBe('2026-07-20T17:30');
@@ -460,10 +492,14 @@ describe('AttendancePage', () => {
       return normalFetch(input, init);
     });
     renderPage();
-    await screen.findByText('أحمد سالم');
-    fireEvent.change(screen.getByLabelText('حالة الجلسة'), { target: { value: 'open' } });
-    const row = (await screen.findByText('أحمد سالم')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'تعديل الأوقات' }));
+    await screen.findAllByText('أحمد سالم');
+    pickFilter('الحالة', 'مفتوحة');
+    // Wait for the open-session row to replace the closed one before opening it.
+    await waitFor(() => expect(screen.queryByText('8:30')).toBeNull());
+    const openRow = (await screen.findAllByText('أحمد سالم'))[0]!.closest('tr')!;
+    fireEvent.click(within(openRow).getByRole('button', { name: 'إجراءات حضور أحمد سالم' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل الأوقات' }));
+    // An open session has no check-out to correct, so that field is absent.
     expect(screen.queryByLabelText('وقت الانصراف المصحح')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصحيح' }));
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
@@ -486,8 +522,9 @@ describe('AttendancePage', () => {
       return normalFetch(input, init);
     });
     renderPage();
-    await screen.findByText('أحمد سالم');
-    fireEvent.click(within(screen.getByText('أحمد سالم').closest('tr')!).getByRole('button', { name: 'تعديل الأوقات' }));
+    await screen.findAllByText('أحمد سالم');
+    fireEvent.click(within(rowOf('أحمد سالم')).getByRole('button', { name: 'إجراءات حضور أحمد سالم' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل الأوقات' }));
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصحيح' }));
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       expect.stringContaining('/attendance/sessions/11/times'),
@@ -506,18 +543,22 @@ describe('AttendancePage', () => {
   it('filters the absence register and resets it explicitly', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
-    await screen.findByText('منى علي');
+    await screen.findAllByText('منى علي');
     fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل الغياب' }), {
       target: { value: 'منى' },
     });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-    fireEvent.change(screen.getByLabelText('حالة الغياب'), { target: { value: 'absence' } });
+    pickFilter('الحالة', 'غياب');
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
       expect.stringMatching(/weekly-day-offs\?.*search=.*&.*status=absence|weekly-day-offs\?.*status=absence&.*search=/),
       expect.anything(),
     ));
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة ضبط التصفية' }));
-    expect((screen.getByLabelText('حالة الغياب') as HTMLSelectElement).value).toBe('');
+
+    // The reset lives inside the filter dialog that is already open.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'تصفية' })).getByRole('button', { name: /إعادة الضبط/ }));
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenLastCalledWith(
+      expect.not.stringContaining('status='),
+      expect.anything(),
+    ));
   });
 
   it('has no without-permission tab; that action lives on the weekly day off page', () => {
@@ -526,38 +567,43 @@ describe('AttendancePage', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(4);
   });
 
-  it('filters sessions by employee', async () => {
+  it('searches sessions by employee name or code instead of an employee picker', async () => {
     renderPage();
-    await screen.findByText('أحمد سالم');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '7' } });
+    await screen.findAllByText('أحمد سالم');
+    // The employee filter became a search field, so the term travels as `search`.
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجلات الحضور' }), {
+      target: { value: '42' },
+    });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('employeeId=7'),
+      expect.stringContaining('search=42'),
       expect.anything(),
-    ));
+    ), { timeout: 2000 });
   });
 
-  it('filters denied attempts by employee', async () => {
+  it('searches denied attempts by employee code instead of an employee picker', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
     await screen.findByText('خارج نطاق الفرع');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '7' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في المحاولات المرفوضة' }), {
+      target: { value: '42' },
+    });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('employeeId=7'),
+      expect.stringContaining('search=42'),
       expect.anything(),
-    ));
+    ), { timeout: 2000 });
   });
 
-  it('filters absence by employee', async () => {
+  it('searches the absence register by employee name or code', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
-    await screen.findByText('منى علي');
-    const employeeSelect = screen.getByLabelText('تصفية حسب الموظف') as HTMLSelectElement;
-    await waitFor(() => expect(employeeSelect.disabled).toBe(false));
-    fireEvent.change(employeeSelect, { target: { value: '8' } });
+    await screen.findAllByText('منى علي');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل الغياب' }), {
+      target: { value: '43' },
+    });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
-      expect.stringContaining('employeeId=8'),
+      expect.stringContaining('search=43'),
       expect.anything(),
-    ));
+    ), { timeout: 2000 });
   });
 
   it('still flags a marked absence inside the general absence register', async () => {
@@ -571,7 +617,7 @@ describe('AttendancePage', () => {
     });
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
-    const row = (await screen.findByText('منى علي')).closest('tr')!;
+    const row = (await screen.findAllByText('منى علي'))[0]!.closest('tr')!;
     expect(within(row).getByText('بدون إذن')).toBeDefined();
   });
 
@@ -591,7 +637,7 @@ describe('AttendancePage', () => {
     const retry = await screen.findByRole('button', { name: 'إعادة المحاولة' });
     expect(screen.getByRole('alert').textContent).toContain('تعذر تحميل سجل الحضور');
     fireEvent.click(retry);
-    expect(await screen.findByText('أحمد سالم')).toBeDefined();
+    expect((await screen.findAllByText('أحمد سالم')).length).toBeGreaterThan(0);
   });
 });
 

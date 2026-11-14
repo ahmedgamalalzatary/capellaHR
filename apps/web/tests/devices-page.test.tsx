@@ -68,8 +68,30 @@ function renderView() {
   );
 }
 
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات جهاز ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
+const openFilter = (label: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  return dialog;
+};
+
+const pickFilter = (label: string, option: string) => {
+  const dialog = openFilter(label);
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: option }));
+};
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/devices');
   mocks.listDevices.mockResolvedValue(pageOf([activeDevice, revokedDevice]));
   mocks.listEmployees.mockResolvedValue(pageOf([{ id: 7, fullName: 'أحمد جمال', employeeCode: 1 }]));
   mocks.listBranches.mockResolvedValue(pageOf([{ id: 3, name: 'فرع القاهرة' }]));
@@ -92,8 +114,8 @@ describe('DevicesView', () => {
 
   test('lists devices with resolved assignment names and status badges', async () => {
     renderView();
-    const employeeRow = (await screen.findByText('أحمد جمال')).closest('tr')!;
-    const branchRow = (await screen.findByText('فرع القاهرة')).closest('tr')!;
+    const employeeRow = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
+    const branchRow = (await screen.findAllByText('فرع القاهرة'))[0]!.closest('tr')!;
     expect(within(employeeRow).getByText('نشط')).toBeDefined();
     expect(within(branchRow).getByText('ملغي')).toBeDefined();
     expect(within(employeeRow).getByText(/Chrome 126/)).toBeDefined();
@@ -107,43 +129,40 @@ describe('DevicesView', () => {
 
   test('filters by status and assignment type', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الحالة'), { target: { value: 'active' } });
-    await waitFor(() => {
-      expect(mocks.listDevices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ status: 'active', page: 1 }),
-      );
-    });
-    fireEvent.change(screen.getByLabelText('تصفية حسب النوع'), { target: { value: 'branch' } });
-    await waitFor(() => {
-      expect(mocks.listDevices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ assignmentType: 'branch', status: 'active', page: 1 }),
-      );
-    });
+    await screen.findAllByText('أحمد جمال');
+
+    pickFilter('الحالة', 'نشط');
+    await waitFor(() => expect(mocks.listDevices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: 'active', page: 1 }),
+    ));
+
+    pickFilter('النوع', 'هاتف فرع');
+    await waitFor(() => expect(mocks.listDevices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ assignmentType: 'branch', status: 'active', page: 1 }),
+    ));
   });
 
   test('filters by search text', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByLabelText('بحث'), { target: { value: 'أحمد' } });
-    await waitFor(() => {
-      expect(mocks.listDevices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'أحمد', page: 1 }),
-      );
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الأجهزة' }), {
+      target: { value: 'أحمد' },
     });
+    await waitFor(() => expect(mocks.listDevices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'أحمد', page: 1 }),
+    ), { timeout: 2000 });
   });
 
   test('clears search text', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    const searchInput = screen.getByLabelText('بحث');
+    await screen.findAllByText('أحمد جمال');
+    const searchInput = screen.getByRole('searchbox', { name: 'بحث في الأجهزة' });
     fireEvent.change(searchInput, { target: { value: 'أحمد' } });
-    await waitFor(() => {
-      expect(mocks.listDevices).toHaveBeenLastCalledWith(
-        expect.objectContaining({ search: 'أحمد' }),
-      );
-    });
-    fireEvent.change(searchInput, { target: { value: '' } });
+    await waitFor(() => expect(mocks.listDevices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'أحمد' }),
+    ), { timeout: 2000 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'مسح البحث' }));
     await waitFor(() => {
       const params = mocks.listDevices.mock.calls.at(-1)?.[0] as Record<string, unknown>;
       expect(params).not.toHaveProperty('search');
@@ -152,7 +171,7 @@ describe('DevicesView', () => {
 
   test('opens the pairing form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
     const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
@@ -163,12 +182,13 @@ describe('DevicesView', () => {
   test('creates an employee pairing and shows the single-use link and QR code', async () => {
     mocks.createPairing.mockResolvedValue({ id: 11, pairingToken: 'tok-abc123' });
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
+    const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
 
-    fireEvent.change(screen.getByLabelText(/نوع التعيين/), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText(/^التعيين/), { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء طلب الربط' }));
+    fireEvent.change(within(dialog).getByLabelText(/نوع التعيين/), { target: { value: 'employee' } });
+    fireEvent.change(within(dialog).getByLabelText(/^التعيين/), { target: { value: '7' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إنشاء طلب الربط' }));
 
     await waitFor(() => expect(mocks.createPairing).toHaveBeenCalledTimes(1));
     expect(mocks.createPairing.mock.calls[0]?.[0]).toEqual({
@@ -176,22 +196,22 @@ describe('DevicesView', () => {
       assignmentId: 7,
     });
 
-    const link = (await screen.findByLabelText('رابط الربط')) as HTMLInputElement;
+    const link = (await within(dialog).findByLabelText('رابط الربط')) as HTMLInputElement;
     expect(link.value).toContain('/pair/tok-abc123');
-    expect(screen.queryByText(/غير متاح بعد/)).toBeNull();
-    await waitFor(() => expect(screen.getByTestId('pairing-qr').innerHTML).toContain('svg'));
+    await waitFor(() => expect(within(dialog).getByTestId('pairing-qr').innerHTML).toContain('svg'));
   });
 
   test('disables closing the pairing form while creation is pending', async () => {
     mocks.createPairing.mockReturnValue(new Promise(() => {}));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
-    fireEvent.change(screen.getByLabelText(/^التعيين/), { target: { value: '7' } });
+    const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
+    fireEvent.change(within(dialog).getByLabelText(/^التعيين/), { target: { value: '7' } });
 
-    const cancel = screen.getByRole('button', { name: 'إلغاء' }) as HTMLButtonElement;
+    const cancel = within(dialog).getByRole('button', { name: 'إلغاء' }) as HTMLButtonElement;
     expect(cancel.disabled).toBe(false);
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء طلب الربط' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إنشاء طلب الربط' }));
     await waitFor(() => expect(cancel.disabled).toBe(true));
   });
 
@@ -199,14 +219,15 @@ describe('DevicesView', () => {
     mocks.createPairing.mockResolvedValue({ id: 11, pairingToken: 'tok-abc123' });
     mocks.cancelPairing.mockResolvedValue(undefined);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
-    fireEvent.change(screen.getByLabelText(/نوع التعيين/), { target: { value: 'employee' } });
-    fireEvent.change(screen.getByLabelText(/^التعيين/), { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء طلب الربط' }));
-    await screen.findByLabelText('رابط الربط');
+    const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
+    fireEvent.change(within(dialog).getByLabelText(/نوع التعيين/), { target: { value: 'employee' } });
+    fireEvent.change(within(dialog).getByLabelText(/^التعيين/), { target: { value: '7' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إنشاء طلب الربط' }));
+    await within(dialog).findByLabelText('رابط الربط');
 
-    fireEvent.click(screen.getByRole('button', { name: 'إلغاء طلب الربط' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إلغاء طلب الربط' }));
     await waitFor(() => expect(mocks.cancelPairing).toHaveBeenCalledTimes(1));
     expect(mocks.cancelPairing.mock.calls[0]?.[0]).toBe(11);
   });
@@ -214,11 +235,12 @@ describe('DevicesView', () => {
   test('ignores generic close requests after a pairing request is created', async () => {
     mocks.createPairing.mockResolvedValue({ id: 11, pairingToken: 'tok-abc123' });
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
-    fireEvent.change(screen.getByLabelText(/^التعيين/), { target: { value: '7' } });
-    fireEvent.click(screen.getByRole('button', { name: 'إنشاء طلب الربط' }));
-    await screen.findByLabelText('رابط الربط');
+    const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
+    fireEvent.change(within(dialog).getByLabelText(/^التعيين/), { target: { value: '7' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إنشاء طلب الربط' }));
+    await within(dialog).findByLabelText('رابط الربط');
 
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'ربط جهاز جديد' })).toBeDefined();
@@ -227,18 +249,21 @@ describe('DevicesView', () => {
   test('revokes an active device only after confirmation', async () => {
     mocks.revokeDevice.mockResolvedValue(undefined);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إلغاء التسجيل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'إلغاء التسجيل');
+    const dialog = await screen.findByRole('dialog', { name: 'إلغاء تسجيل الجهاز' });
     expect(mocks.revokeDevice).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإلغاء' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الإلغاء' }));
     await waitFor(() => expect(mocks.revokeDevice).toHaveBeenCalledTimes(1));
     expect(mocks.revokeDevice.mock.calls[0]?.[0]).toBe(1);
   });
 
   test('offers no revoke action for an already revoked device', async () => {
     renderView();
-    const row = (await screen.findByText('فرع القاهرة')).closest('tr')!;
-    expect(within(row).queryByRole('button', { name: 'إلغاء التسجيل' })).toBeNull();
+    await screen.findAllByText('فرع القاهرة');
+    fireEvent.click(within(rowOf('فرع القاهرة')).getByRole('button', { name: 'إجراءات جهاز فرع القاهرة' }));
+    expect(screen.queryByRole('menuitem', { name: 'إلغاء التسجيل' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'سجل الجهاز' })).toBeDefined();
   });
 
   test('surfaces the Arabic error when revocation fails', async () => {
@@ -246,10 +271,11 @@ describe('DevicesView', () => {
       new ApiError(404, { code: 'DEVICE_NOT_FOUND', message: 'الجهاز غير موجود' }),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'إلغاء التسجيل' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإلغاء' }));
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'الجهاز غير موجود');
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'إلغاء التسجيل');
+    const dialog = await screen.findByRole('dialog', { name: 'إلغاء تسجيل الجهاز' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الإلغاء' }));
+    expect(await within(dialog).findByRole('alert')).toHaveProperty('textContent', 'الجهاز غير موجود');
   });
 
   test('shows the device history with Arabic event labels', async () => {
@@ -258,23 +284,23 @@ describe('DevicesView', () => {
       { event: 'revoked', createdAt: '2026-07-10T08:00:00.000Z' },
     ]);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(within(screen.getByText('أحمد جمال').closest('tr')!).getByRole('button', { name: 'السجل' }));
+    await screen.findAllByText('أحمد جمال');
+    // The row toggles its own history.
+    fireEvent.click(rowOf('أحمد جمال'));
     await waitFor(() => expect(mocks.getDeviceHistory).toHaveBeenCalledTimes(1));
     expect(mocks.getDeviceHistory.mock.calls[0]?.[0]).toBe(1);
-    expect(await screen.findByText('تم الربط')).toBeDefined();
-    expect(screen.getByText('تم الإلغاء')).toBeDefined();
+    expect((await screen.findAllByText('تم الربط')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('تم الإلغاء').length).toBeGreaterThan(0);
   });
 
   test('paginates with the next button', async () => {
     mocks.listDevices.mockResolvedValue(pageOf([activeDevice], { total: 30, totalPages: 2 }));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => {
       const params = mocks.listDevices.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toMatchObject({ page: 2, pageSize: 20 });
     });
   });
 });

@@ -87,8 +87,31 @@ const setFile = (label: RegExp, file: File) => {
   fireEvent.change(screen.getByLabelText(label), { target: { files: [file] } });
 };
 
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+/** Row actions live in the "⋯" menu rather than as inline buttons. */
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
+/** Opens the screen-reader-named row menu without picking anything. */
+const openRowMenu = (name: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات ${name}` }));
+  return screen.getByRole('menu', { name: `إجراءات ${name}` });
+};
+
+const pickFilter = (label: string, option: string) => {
+  fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: option }));
+};
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/employees');
   mocks.listEmployees.mockResolvedValue(pageOf([employee]));
   mocks.listBranches.mockResolvedValue(pageOf([
     { id: 3, name: 'فرع القاهرة' },
@@ -105,10 +128,10 @@ afterEach(() => {
 describe('EmployeesView', () => {
   test('lists employees with code, phone, and the branch name', async () => {
     renderView();
-    expect(await screen.findByText('أحمد جمال')).toBeDefined();
-    expect(screen.getByText('1001')).toBeDefined();
-    expect(screen.getByText('01012345678')).toBeDefined();
-    const row = screen.getByText('أحمد جمال').closest('tr')!;
+    expect((await screen.findAllByText('أحمد جمال')).length).toBeGreaterThan(0);
+    const row = rowOf('أحمد جمال');
+    expect(within(row).getByText('1001')).toBeDefined();
+    expect(within(row).getByText('01012345678')).toBeDefined();
     await waitFor(() => expect(within(row).getByText('فرع القاهرة')).toBeDefined());
   });
 
@@ -120,20 +143,21 @@ describe('EmployeesView', () => {
 
   test('search resets to the first page and passes the term', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'منى' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الموظفين' }), {
+      target: { value: 'منى' },
+    });
     await waitFor(() => {
       expect(mocks.listEmployees).toHaveBeenLastCalledWith(
         expect.objectContaining({ search: 'منى', page: 1 }),
       );
-    });
+    }, { timeout: 2000 });
   });
 
   test('filters by branch', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(await screen.findByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
+    await screen.findAllByText('أحمد جمال');
+    pickFilter('الفرع', 'فرع القاهرة');
     await waitFor(() => {
       expect(mocks.listEmployees).toHaveBeenLastCalledWith(
         expect.objectContaining({ branchId: 3, page: 1 }),
@@ -143,7 +167,7 @@ describe('EmployeesView', () => {
 
   test('opens the create form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة موظف' }));
     const dialog = await screen.findByRole('dialog', { name: 'موظف جديد' });
@@ -153,9 +177,9 @@ describe('EmployeesView', () => {
 
   test('opens the edit form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    chooseAction('أحمد جمال', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل الموظف/ });
     expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/الاسم الكامل/)).toBeDefined();
@@ -164,7 +188,7 @@ describe('EmployeesView', () => {
   test('creates an employee with normalized fields and the three images', async () => {
     mocks.createEmployee.mockResolvedValue({ ...employee, id: 2 });
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة موظف' }));
 
     fireEvent.change(screen.getByLabelText(/الاسم الكامل/), { target: { value: 'منى علي' } });
@@ -203,7 +227,7 @@ describe('EmployeesView', () => {
   test('clearing an optional selected image removes it so a stale file is not uploaded', async () => {
     mocks.createEmployee.mockResolvedValue({ ...employee, id: 2 });
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة موظف' }));
 
     fireEvent.change(screen.getByLabelText(/الاسم الكامل/), { target: { value: 'منى علي' } });
@@ -234,7 +258,7 @@ describe('EmployeesView', () => {
       new ApiError(0, { code: 'NETWORK_ERROR', message: 'تعذر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.' }),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
 
     const addButton = (await screen.findByRole('button', { name: 'إضافة موظف' })) as HTMLButtonElement;
     await waitFor(() => expect(addButton.disabled).toBe(true));
@@ -253,10 +277,14 @@ describe('EmployeesView', () => {
       ),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
 
-    const filter = await screen.findByLabelText('تصفية حسب الفرع');
-    await waitFor(() => expect(within(filter).getByText('فرع أسوان')).toBeDefined());
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+
+    // The branch filter lists every branch, not just the first page.
+    await waitFor(() => expect(within(dialog).getByRole('menuitemradio', { name: 'فرع أسوان' })).toBeDefined());
   });
 
   test('shows the API field error for an out-of-range shift duration', async () => {
@@ -270,7 +298,7 @@ describe('EmployeesView', () => {
       }),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة موظف' }));
 
     fireEvent.change(screen.getByLabelText(/الاسم الكامل/), { target: { value: 'منى علي' } });
@@ -296,8 +324,8 @@ describe('EmployeesView', () => {
 
   test('offers view and download actions for saved national ID images while editing', async () => {
     renderView();
-    await screen.findByText('\u0623\u062d\u0645\u062f \u062c\u0645\u0627\u0644');
-    fireEvent.click(screen.getByRole('button', { name: '\u062a\u0639\u062f\u064a\u0644' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
 
     const frontPreview = screen.getByRole('img', { name: '\u0635\u0648\u0631\u0629 \u0627\u0644\u0628\u0637\u0627\u0642\u0629 (\u0648\u062c\u0647)' });
     expect(frontPreview.getAttribute('src')).toBe('/api/v1/employees/1/images/idFront');
@@ -314,8 +342,8 @@ describe('EmployeesView', () => {
   test('edits an employee without requiring a new pin or images', async () => {
     mocks.updateEmployee.mockResolvedValue(employee);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
 
     const nameInput = screen.getByLabelText(/الاسم الكامل/) as HTMLInputElement;
     expect(nameInput.value).toBe('أحمد جمال');
@@ -337,8 +365,8 @@ describe('EmployeesView', () => {
   test('edits an employee base salary atomically with the employee update', async () => {
     mocks.updateEmployee.mockResolvedValue(employee);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
 
     const salaryInput = screen.getByLabelText(/الراتب الأساسي/) as HTMLInputElement;
     expect(salaryInput.value).toBe('6500.00');
@@ -353,8 +381,8 @@ describe('EmployeesView', () => {
 
   test('edit form no longer says salary is not editable', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
     expect(screen.queryByText(/غير قابلين للتعديل/)).toBeNull();
   });
 
@@ -364,8 +392,8 @@ describe('EmployeesView', () => {
     queryClient.setQueryData(payrollKey, { baseSalary: '6500.00' });
     mocks.updateEmployee.mockResolvedValue({ ...employee, monthlyBaseSalary: '7000.00' });
     renderView(queryClient);
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
     fireEvent.change(screen.getByLabelText(/الراتب الأساسي/), { target: { value: '7000' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الموظف' }));
 
@@ -374,8 +402,8 @@ describe('EmployeesView', () => {
 
   test('validates the edited salary before submitting', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
     fireEvent.change(screen.getByLabelText(/الراتب الأساسي/), { target: { value: 'invalid' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الموظف' }));
 
@@ -386,8 +414,8 @@ describe('EmployeesView', () => {
   test('omits an unchanged salary when editing employee details', async () => {
     mocks.updateEmployee.mockResolvedValue(employee);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الموظف' }));
 
     await waitFor(() => expect(mocks.updateEmployee).toHaveBeenCalled());
@@ -399,8 +427,8 @@ describe('EmployeesView', () => {
       new ApiError(409, { code: 'EMPLOYEE_CHECKED_IN', message: 'يجب تسجيل خروج الموظف أولاً' }),
     );
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(screen.getByRole('button', { name: 'حذف' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'حذف');
     expect(mocks.deleteEmployee).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(mocks.deleteEmployee).toHaveBeenCalledTimes(1));
@@ -426,7 +454,8 @@ describe('EmployeesView', () => {
     mocks.previewEmployeeDeactivation.mockResolvedValue(preview);
     mocks.deactivateEmployee.mockResolvedValue({ ...employee, employmentStatus: 'inactive' });
     renderView();
-    fireEvent.click(await screen.findByRole('button', { name: 'تعطيل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعطيل');
     const dialog = await screen.findByRole('dialog');
     // The confirm stage will not release "متابعة" until why and when are recorded.
     fireEvent.change(screen.getByLabelText(/سبب ترك العمل/), { target: { value: 'استقالة' } });
@@ -550,7 +579,8 @@ describe('EmployeesView', () => {
     );
     renderView();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'تعطيل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعطيل');
     fireEvent.change(await screen.findByLabelText(/سبب ترك العمل/), { target: { value: 'استقالة' } });
     fireEvent.change(screen.getByLabelText(/آخر يوم عمل/), { target: { value: '2026-08-19' } });
     fireEvent.click(await screen.findByRole('button', { name: 'متابعة' }));
@@ -568,7 +598,8 @@ describe('EmployeesView', () => {
     );
     renderView();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'تفعيل' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تفعيل');
 
     expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'الموظف نشط بالفعل');
   });
@@ -584,9 +615,8 @@ describe('EmployeesView', () => {
     mocks.listEmployees.mockResolvedValue(pageOf([{ ...employee, employmentStatus: 'inactive' }]));
     mocks.activateEmployee.mockResolvedValue(employee);
     renderView();
-    const activate = await screen.findByRole('button', { name: 'تفعيل' });
-
-    fireEvent.click(activate);
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تفعيل');
 
     await waitFor(() => expect(mocks.activateEmployee).toHaveBeenCalledWith(1));
     expect(mocks.previewEmployeeDeactivation).not.toHaveBeenCalled();
@@ -595,12 +625,11 @@ describe('EmployeesView', () => {
   test('paginates with the next button', async () => {
     mocks.listEmployees.mockResolvedValue(pageOf([employee], { total: 25, totalPages: 2 }));
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => {
       const params = mocks.listEmployees.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toMatchObject({ page: 2, pageSize: 20 });
     });
   });
 
@@ -618,8 +647,10 @@ describe('EmployeesView', () => {
 describe('EmployeesView row details', () => {
   test('shows shift duration and salary in the table', async () => {
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
-    expect(within(row).getByText('8 ساعات 0 دقائق (480 دقيقة)')).toBeDefined();
+    await screen.findAllByText('أحمد جمال');
+    const row = rowOf('أحمد جمال');
+    // The compact shift format the shared table uses, plus the salary with its unit.
+    expect(within(row).getByText('8 س')).toBeDefined();
     expect(within(row).getByText(/6500\.00/)).toBeDefined();
   });
 });

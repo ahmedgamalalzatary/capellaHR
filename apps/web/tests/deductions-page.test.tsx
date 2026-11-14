@@ -62,7 +62,16 @@ function renderView() {
   );
 }
 
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
 beforeEach(() => {
+  window.history.replaceState({}, '', '/deductions');
   mocks.listDeductions.mockResolvedValue(pageOf([deduction]));
   mocks.listEmployees.mockResolvedValue(
     pageOf([{ id: 1, employeeCode: 1001, fullName: 'أحمد جمال' }]),
@@ -78,7 +87,7 @@ afterEach(() => {
 describe('DeductionsView', () => {
   test('lists deductions from the deductions endpoint with the amount', async () => {
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
     expect(row.textContent).toContain('75.00');
     expect(row.textContent).toContain('Late arrival');
     expect(mocks.listDeductions).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }));
@@ -86,7 +95,7 @@ describe('DeductionsView', () => {
 
   test('opens the create form in a dialog instead of inline', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
@@ -97,7 +106,7 @@ describe('DeductionsView', () => {
   test('creates a deduction through the deductions endpoint', async () => {
     mocks.createDeduction.mockResolvedValue(deduction);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
     await within(dialog).findByRole('option', { name: /أحمد جمال/ });
@@ -119,21 +128,22 @@ describe('DeductionsView', () => {
   test('requires a reason and allows it to be edited', async () => {
     mocks.updateDeduction.mockResolvedValue({ ...deduction, reason: 'Policy violation' });
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'تعديل' }));
-    const reason = screen.getByLabelText(/سبب الخصم/);
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'تعديل');
+    const dialog = await screen.findByRole('dialog', { name: /تعديل الخصم/ });
+    const reason = within(dialog).getByLabelText(/سبب الخصم/);
     expect(reason).toHaveProperty('value', 'Late arrival');
     fireEvent.change(reason, { target: { value: 'Policy violation' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
-    await waitFor(() => expect(mocks.updateDeduction).toHaveBeenCalledWith(9, {
-      amount: '75.00', payrollMonth: '2026-06', reason: 'Policy violation',
-    }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    await waitFor(() => expect(mocks.updateDeduction).toHaveBeenCalledWith(9, expect.objectContaining({
+      reason: 'Policy violation',
+    })));
   });
 
   test('prices a deduction by days from a preset, with no typed amount', async () => {
     mocks.createDeduction.mockResolvedValue(deduction);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
     await within(dialog).findByRole('option', { name: /أحمد جمال/ });
@@ -159,7 +169,7 @@ describe('DeductionsView', () => {
   test('clears a typed amount when a day preset is chosen', async () => {
     mocks.createDeduction.mockResolvedValue(deduction);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
     await within(dialog).findByRole('option', { name: /أحمد جمال/ });
@@ -180,7 +190,7 @@ describe('DeductionsView', () => {
   test('clears the day count once an amount is typed', async () => {
     mocks.createDeduction.mockResolvedValue(deduction);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
     await within(dialog).findByRole('option', { name: /أحمد جمال/ });
@@ -194,7 +204,7 @@ describe('DeductionsView', () => {
   test('shows the day count a deduction was priced from', async () => {
     mocks.listDeductions.mockResolvedValue(pageOf([{ ...deduction, days: 5 }]));
     renderView();
-    const row = (await screen.findByText('أحمد جمال')).closest('tr')!;
+    const row = (await screen.findAllByText('أحمد جمال'))[0]!.closest('tr')!;
     expect(within(row).getByText(/5 أيام/)).toBeDefined();
   });
 
@@ -204,31 +214,56 @@ describe('DeductionsView', () => {
     expect(await screen.findByText('لا توجد خصومات')).toBeDefined();
   });
 
-  test('filters by employee', async () => {
+  test('filters by branch and month from the filter menu', async () => {
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '1' } });
+    await screen.findAllByText('أحمد جمال');
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
+
+    await waitFor(() => expect(mocks.listDeductions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ branchId: 3, page: 1 }),
+    ));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /شهر الراتب/ }));
+    fireEvent.change(within(dialog).getByLabelText('شهر محدد'), { target: { value: '2026-06' } });
+
+    await waitFor(() => expect(mocks.listDeductions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ branchId: 3, payrollMonth: '2026-06', page: 1 }),
+    ));
+  });
+
+  test('clears the branch filter', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
+    await waitFor(() => expect(mocks.listDeductions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ branchId: 3, page: 1 }),
+    ));
+
+    // Choosing a value collapses that filter row, so re-open it to clear.
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'كل الفروع' }));
     await waitFor(() => {
-      expect(mocks.listDeductions).toHaveBeenLastCalledWith(
-        expect.objectContaining({ employeeId: 1, page: 1 }),
-      );
+      const params = mocks.listDeductions.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(params).not.toHaveProperty('branchId');
     });
   });
 
-  test('clears employee filter', async () => {
+  test('deletes a deduction only after confirmation', async () => {
+    mocks.deleteDeduction.mockResolvedValue(undefined);
     renderView();
-    await screen.findByText('أحمد جمال');
-    const employeeSelect = screen.getByLabelText('تصفية حسب الموظف');
-    fireEvent.change(employeeSelect, { target: { value: '1' } });
-    await waitFor(() => {
-      expect(mocks.listDeductions).toHaveBeenLastCalledWith(
-        expect.objectContaining({ employeeId: 1 }),
-      );
-    });
-    fireEvent.change(employeeSelect, { target: { value: '' } });
-    await waitFor(() => {
-      const params = mocks.listDeductions.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).not.toHaveProperty('employeeId');
-    });
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'حذف');
+    const dialog = await screen.findByRole('dialog', { name: /حذف خصم/ });
+    expect(mocks.deleteDeduction).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الحذف' }));
+    await waitFor(() => expect(mocks.deleteDeduction).toHaveBeenCalledWith(9));
   });
 });

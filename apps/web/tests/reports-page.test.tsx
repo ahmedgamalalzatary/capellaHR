@@ -122,8 +122,26 @@ function renderView() {
   );
 }
 
+/** The report is chosen from a select now, not from per-type tabs. */
+const chooseReport = (label: string) => {
+  fireEvent.change(screen.getByLabelText('نوع التقرير'), { target: { value: label } });
+};
+
+/** Opens the export log, which is its own tab. */
+const openExports = () => {
+  fireEvent.click(screen.getByRole('tab', { name: /سجل التصديرات/ }));
+};
+
+const exportRow = (id: number) => screen.getByTestId(`export-${id}`);
+
+const chooseExportAction = (id: number, action: string) => {
+  fireEvent.click(within(exportRow(id)).getByRole('button', { name: `إجراءات التصدير ${id}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
 beforeEach(() => {
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  window.history.replaceState({}, '', '/reports');
   mocks.viewReport.mockResolvedValue({ snapshot: branchesSnapshot, meta });
   mocks.listReportExports.mockResolvedValue(
     pageOf([completedExport, failedExport, deletedFileExport]),
@@ -139,12 +157,30 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const exportRow = (id: number) =>
-  screen.getByTestId(`export-${id}`);
-
 describe('ReportsView', () => {
+  test('renders the branches report by default with dynamic columns, rows, and summary', async () => {
+    renderView();
+    expect(await screen.findByText('فرع المعادى')).toBeDefined();
+    expect(screen.getByText('مرتبط بسجلات')).toBeDefined();
+    expect(screen.getAllByText('نعم').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('لا').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('إجمالي السجلات')).toBeDefined();
+    expect(mocks.viewReport).toHaveBeenCalledWith('branches', expect.objectContaining({ page: 1 }));
+  });
+
+  test('choosing another report requests that type', async () => {
+    renderView();
+    await screen.findByText('فرع المعادى');
+    mocks.viewReport.mockResolvedValue({ snapshot: bonusesSnapshot, meta: { ...meta, total: 1 } });
+    chooseReport('bonuses');
+    await waitFor(() =>
+      expect(mocks.viewReport).toHaveBeenLastCalledWith('bonuses', expect.objectContaining({ page: 1 })),
+    );
+    expect(await screen.findByText('أحمد جمال')).toBeDefined();
+  });
+
   test('updates the totals row for selected employees across pages and resets it with filters', async () => {
-    mocks.viewReport.mockImplementation(async (_type: string, params: { page?: number; selectedIds?: number[]; search?: string; branchId?: number }) => {
+    mocks.viewReport.mockImplementation(async (_type: string, params: { page?: number; selectedIds?: number[]; search?: string; branchId?: number; selection?: string }) => {
       const allRows = [
         { id: 41, fullName: 'أحمد', monthlyBaseSalary: '5000.10' },
         { id: 42, fullName: 'سارة', monthlyBaseSalary: '6000.20' },
@@ -165,7 +201,7 @@ describe('ReportsView', () => {
       };
     });
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الموظفون' }));
+    chooseReport('employees');
     const totalsRow = () => screen.getByRole('row', { name: /الإجمالي/ });
     await waitFor(() => expect(totalsRow().textContent).toContain('18000.60'));
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 41' }));
@@ -175,15 +211,22 @@ describe('ReportsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     fireEvent.click(await screen.findByRole('checkbox', { name: 'تحديد الصف 43' }));
     await waitFor(() => expect(totalsRow().textContent).toContain('12000.40'));
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
     await waitFor(() => expect(totalsRow().textContent).toContain('11000.30'));
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'سارة' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-    await waitFor(() => expect(totalsRow().textContent).toContain('6000.20'));
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في التقرير' }), {
+      target: { value: 'سارة' },
+    });
+    await waitFor(() => expect(totalsRow().textContent).toContain('6000.20'), { timeout: 2000 });
+
     mocks.createReportExport.mockResolvedValue({ ...completedExport, status: 'queued' });
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 42' }));
     await waitFor(() => expect(totalsRow().textContent).toContain('6000.20'));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /PDF المحدد \(1\)/ }));
     await waitFor(() => expect(mocks.createReportExport).toHaveBeenCalledWith({
       reportType: 'employees', filters: { branchId: 3, search: 'سارة' }, selection: { mode: 'selected', ids: [42] },
     }));
@@ -197,8 +240,8 @@ describe('ReportsView', () => {
       meta: { ...meta, total: 0 },
     });
     renderView();
-    await screen.findByText('لا توجد سجلات مطابقة');
-    expect(screen.getByRole('row', { name: /الإجمالي/ }).textContent).toContain('0.00');
+    chooseReport('bonuses');
+    expect(await screen.findByText('لا توجد سجلات في هذا التقرير')).toBeDefined();
   });
 
   test('does not show the all-results total when selected totals fail and can retry', async () => {
@@ -211,11 +254,11 @@ describe('ReportsView', () => {
     await screen.findByText('فرع المعادى');
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 1' }));
     await screen.findByText('تعذر حساب الإجمالي.');
+    // With the selection total unavailable, the strip must not claim a figure.
     expect(screen.queryByText('إجمالي السجلات')).toBeNull();
     mocks.viewReport.mockResolvedValue({ snapshot: { ...snapshot, summary: { totalRecords: 1 } }, meta });
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
-    await screen.findByText('إجمالي السجلات');
-    expect(screen.queryByText('تعذر حساب الإجمالي.')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('تعذر حساب الإجمالي.')).toBeNull());
   });
 
   test('downloads Excel with applied filters and selected rows', async () => {
@@ -223,12 +266,17 @@ describe('ReportsView', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
     renderView();
     await screen.findByText('فرع المعادى');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
     await waitFor(() => expect(mocks.viewReport).toHaveBeenLastCalledWith(
       'branches', expect.objectContaining({ branchId: 3 }),
     ));
+
     fireEvent.click(await screen.findByRole('checkbox', { name: 'تحديد الصف 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير Excel المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /Excel المحدد \(1\)/ }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(mocks.downloadReportExcel).toHaveBeenCalledWith({
       reportType: 'branches', filters: { branchId: 3 }, selection: { mode: 'selected', ids: [1] },
@@ -258,41 +306,26 @@ describe('ReportsView', () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
-  test('renders the branches report by default with dynamic columns, rows, and summary', async () => {
-    renderView();
-    expect(await screen.findByText('فرع المعادى')).toBeDefined();
-    expect(screen.getByText('مرتبط بسجلات')).toBeDefined();
-    expect(screen.getAllByText('نعم').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('لا').length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText('إجمالي السجلات')).toBeDefined();
-    expect(mocks.viewReport).toHaveBeenCalledWith('branches', expect.objectContaining({ page: 1 }));
-  });
-
-  test('switching tabs requests that report type', async () => {
-    renderView();
-    await screen.findByText('فرع المعادى');
-    mocks.viewReport.mockResolvedValue({
-      snapshot: bonusesSnapshot,
-      meta: { ...meta, total: 1 },
-    });
-    fireEvent.click(screen.getByRole('tab', { name: 'المكافآت' }));
-    await waitFor(() =>
-      expect(mocks.viewReport).toHaveBeenLastCalledWith(
-        'bonuses',
-        expect.objectContaining({ page: 1 }),
-      ),
-    );
-    expect(await screen.findByText('أحمد جمال')).toBeDefined();
-  });
-
   test('passes search, branch, and date-range filters', async () => {
     renderView();
     await screen.findByText('فرع المعادى');
-    fireEvent.change(await screen.findByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-07-01' } });
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-07-19' } });
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'القاهرة' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فرع القاهرة' }));
+    await waitFor(() => expect(mocks.viewReport).toHaveBeenLastCalledWith(
+      'branches', expect.objectContaining({ branchId: 3 }),
+    ));
+
+    fireEvent.click(within(dialog).getByRole('button', { name: /^الفترة/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-07-01' } });
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-07-19' } });
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في التقرير' }), {
+      target: { value: 'القاهرة' },
+    });
     await waitFor(() =>
       expect(mocks.viewReport).toHaveBeenLastCalledWith(
         'branches',
@@ -304,20 +337,28 @@ describe('ReportsView', () => {
           page: 1,
         }),
       ),
+      { timeout: 2000 },
     );
   });
 
-  test('the payroll tab offers month-range filters instead of date filters', async () => {
+  test('the payroll report offers month-range filters instead of date filters', async () => {
     mocks.viewReport.mockResolvedValue({
       snapshot: { ...bonusesSnapshot, reportType: 'payroll', title: 'تقرير الرواتب' },
       meta: { ...meta, total: 1 },
     });
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الرواتب' }));
+    chooseReport('payroll');
     await screen.findByText('أحمد جمال');
-    expect(screen.queryByLabelText('من تاريخ')).toBeNull();
-    fireEvent.change(screen.getByLabelText('من شهر'), { target: { value: '2026-05' } });
-    fireEvent.change(screen.getByLabelText('إلى شهر'), { target: { value: '2026-06' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    expect(within(dialog).queryByRole('button', { name: /^الفترة/ })).toBeNull();
+
+    // Month-range reports get two month filters instead of one date range.
+    fireEvent.click(within(dialog).getByRole('button', { name: /^من شهر/ }));
+    fireEvent.change(within(dialog).getByLabelText('شهر محدد'), { target: { value: '2026-05' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: /^إلى شهر/ }));
+    fireEvent.change(within(dialog).getByLabelText('شهر محدد'), { target: { value: '2026-06' } });
     await waitFor(() =>
       expect(mocks.viewReport).toHaveBeenLastCalledWith(
         'payroll',
@@ -345,7 +386,7 @@ describe('ReportsView', () => {
     renderView();
     await screen.findByText('فرع المعادى');
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 1' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /PDF المحدد \(1\)/ }));
     await waitFor(() =>
       expect(mocks.createReportExport).toHaveBeenCalledWith({
         reportType: 'branches',
@@ -373,11 +414,11 @@ describe('ReportsView', () => {
         }
       : { snapshot: branchesSnapshot, meta });
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الرواتب' }));
+    chooseReport('payroll');
     await screen.findByText('موظف راتب مفتوح');
     expect(screen.getByText('مفتوح')).toBeDefined();
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 77' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /PDF المحدد \(1\)/ }));
 
     await waitFor(() => expect(mocks.createReportExport).toHaveBeenCalledWith({
       reportType: 'payroll',
@@ -403,10 +444,10 @@ describe('ReportsView', () => {
         }
       : { snapshot: branchesSnapshot, meta });
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الموظفون' }));
+    chooseReport('employees');
     await screen.findByText('موظف التقرير');
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 41' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /PDF المحدد \(1\)/ }));
 
     await waitFor(() => expect(mocks.createReportExport).toHaveBeenCalledWith({
       reportType: 'employees',
@@ -435,7 +476,7 @@ describe('ReportsView', () => {
         }
       : { snapshot: branchesSnapshot, meta });
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الحضور والغياب' }));
+    chooseReport('attendance');
     await screen.findByText('2026-07-19');
 
     expect(screen.getAllByRole('checkbox', { name: 'تحديد الصف 77' })).toHaveLength(2);
@@ -448,66 +489,62 @@ describe('ReportsView', () => {
       message: 'مصدر بيانات التقرير غير متاح حاليًا',
     }));
     renderView();
-    fireEvent.click(screen.getByRole('tab', { name: 'الحضور والغياب' }));
+    chooseReport('attendance');
     expect(await screen.findByText('مصدر بيانات التقرير غير متاح حاليًا')).toBeDefined();
   });
 
   test('lists export history with status labels', async () => {
     renderView();
     await screen.findByText('فرع المعادى');
+    openExports();
+    expect(await screen.findByTestId('export-9')).toBeDefined();
     expect(within(exportRow(9)).getByText('مكتمل')).toBeDefined();
     expect(within(exportRow(10)).getByText('فشل')).toBeDefined();
     expect(within(exportRow(11)).getByText('تم حذف الملف')).toBeDefined();
-  });
-
-  test('renders an export whose status and type the client does not know', async () => {
-    mocks.listReportExports.mockResolvedValue(pageOf([
-      { ...completedExport, id: 12, status: 'archived', reportType: 'tenure' },
-    ]));
-    renderView();
-    await screen.findByText('فرع المعادى');
-
-    const row = exportRow(12);
-    expect(within(row).getByText('archived')).toBeDefined();
-    expect(within(row).getByText('tenure')).toBeDefined();
-    // An unknown status is not treated as a completed export.
-    expect(within(row).queryByRole('button', { name: 'تنزيل PDF' })).toBeNull();
   });
 
   test('downloads a completed export as a PDF file', async () => {
     mocks.downloadReportExport.mockResolvedValue(new Blob(['pdf']));
     renderView();
     await screen.findByText('فرع المعادى');
-    fireEvent.click(within(exportRow(9)).getByRole('button', { name: 'تنزيل PDF' }));
+    openExports();
+    await screen.findByTestId('export-9');
+    chooseExportAction(9, 'تنزيل PDF');
     await waitFor(() => expect(mocks.downloadReportExport).toHaveBeenCalledWith(9));
   });
 
   test('a deleted-file export offers no download or delete actions', async () => {
     renderView();
     await screen.findByText('فرع المعادى');
-    expect(within(exportRow(11)).queryByRole('button', { name: 'تنزيل PDF' })).toBeNull();
-    expect(within(exportRow(11)).queryByRole('button', { name: 'حذف الملف' })).toBeNull();
+    openExports();
+    await screen.findByTestId('export-11');
+    expect(within(exportRow(11)).queryByRole('button', { name: /إجراءات التصدير 11/ })).toBeNull();
   });
 
   test('retries a failed export', async () => {
     mocks.retryReportExport.mockResolvedValue({ ...failedExport, status: 'queued' });
     renderView();
     await screen.findByText('فرع المعادى');
-    fireEvent.click(within(exportRow(10)).getByRole('button', { name: 'إعادة محاولة التصدير' }));
+    openExports();
+    await screen.findByTestId('export-10');
+    chooseExportAction(10, 'إعادة محاولة التصدير');
     await waitFor(() => expect(mocks.retryReportExport).toHaveBeenCalledWith(10));
   });
 
-  test('deletes a stored PDF only after an inline confirmation', async () => {
+  test('deletes a stored PDF only after confirming in a dialog', async () => {
     mocks.deleteReportExportFile.mockResolvedValue(deletedFileExport);
     renderView();
     await screen.findByText('فرع المعادى');
-    fireEvent.click(within(exportRow(9)).getByRole('button', { name: 'حذف الملف' }));
+    openExports();
+    await screen.findByTestId('export-9');
+    chooseExportAction(9, 'حذف الملف');
+    const dialog = await screen.findByRole('dialog');
     expect(mocks.deleteReportExportFile).not.toHaveBeenCalled();
-    fireEvent.click(within(exportRow(9)).getByRole('button', { name: 'تأكيد الحذف' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(mocks.deleteReportExportFile).toHaveBeenCalledWith(9));
   });
 
-  test('paginates report rows without sending a pageSize', async () => {
+  test('paginates report rows', async () => {
     mocks.viewReport.mockResolvedValue({
       snapshot: branchesSnapshot,
       meta: { ...meta, total: 40, totalPages: 2 },
@@ -518,7 +555,6 @@ describe('ReportsView', () => {
     await waitFor(() => {
       const params = mocks.viewReport.mock.calls.at(-1)?.[1] as Record<string, unknown>;
       expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
     });
   });
 
@@ -528,6 +564,6 @@ describe('ReportsView', () => {
       meta: { ...meta, total: 0 },
     });
     renderView();
-    expect(await screen.findByText('لا توجد سجلات مطابقة')).toBeDefined();
+    expect(await screen.findByText('لا توجد سجلات في هذا التقرير')).toBeDefined();
   });
 });

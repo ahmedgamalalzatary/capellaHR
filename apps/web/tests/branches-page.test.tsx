@@ -49,7 +49,19 @@ function renderView() {
   );
 }
 
-beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+/** Rows expose their actions through the "⋯" menu rather than inline buttons. */
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
+beforeEach(() => {
+  vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/branches');
+});
 
 afterEach(() => {
   cleanup();
@@ -79,34 +91,37 @@ describe('BranchesView', () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     renderView();
 
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
-    expect(screen.getByText('مدينة نصر')).toBeDefined();
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
+    expect(screen.getAllByText('مدينة نصر').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('50 م').length).toBeGreaterThan(0);
   });
 
   test('shows an Arabic empty state when there are no branches', async () => {
     listBranchesMock.mockResolvedValue(page([]));
     renderView();
 
-    await waitFor(() => expect(screen.getByText('لا توجد فروع بعد')).toBeDefined());
+    expect(await screen.findByText('لا توجد فروع بعد')).toBeDefined();
   });
 
-  test('submitting the search form queries with the search term', async () => {
+  test('searching narrows the query without a submit button', async () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     renderView();
     await waitFor(() => expect(listBranchesMock).toHaveBeenCalled());
 
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'القاهرة' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
-
-    await waitFor(() => {
-      expect(listBranchesMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: 'القاهرة', page: 1 });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الفروع' }), {
+      target: { value: 'القاهرة' },
     });
+
+    await waitFor(
+      () => expect(listBranchesMock.mock.calls.at(-1)?.[0]).toMatchObject({ search: 'القاهرة', page: 1 }),
+      { timeout: 2000 },
+    );
   });
 
   test('opens the create form in a dialog instead of inline', async () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة فرع' }));
     const dialog = await screen.findByRole('dialog', { name: 'فرع جديد' });
@@ -117,9 +132,9 @@ describe('BranchesView', () => {
   test('opens the edit form in a dialog instead of inline', async () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(screen.getByText('فرع القاهرة').closest('tr')!).getByRole('button', { name: 'تعديل' }));
+    chooseAction('فرع القاهرة', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل الفرع/ });
     expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/اسم الفرع/)).toBeDefined();
@@ -129,9 +144,9 @@ describe('BranchesView', () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     deleteBranchMock.mockResolvedValue(undefined);
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'حذف' }));
+    chooseAction('فرع القاهرة', 'حذف');
     const dialog = await screen.findByRole('dialog', { name: 'حذف الفرع' });
     expect(within(dialog).getByRole('button', { name: 'تأكيد الحذف' })).toBeDefined();
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الحذف' }));
@@ -145,13 +160,14 @@ describe('BranchesView', () => {
     await waitFor(() => expect(listBranchesMock).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة فرع' }));
-    fireEvent.change(screen.getByLabelText(/اسم الفرع/), { target: { value: 'فرع الجيزة' } });
-    fireEvent.change(screen.getByLabelText(/الموقع/), { target: { value: 'الدقي' } });
-    fireEvent.change(screen.getByLabelText(/خط العرض/), { target: { value: '30.03' } });
-    fireEvent.change(screen.getByLabelText(/خط الطول/), { target: { value: '31.21' } });
-    fireEvent.change(screen.getByLabelText(/دقة التحديد/), { target: { value: '10' } });
-    fireEvent.change(screen.getByLabelText(/نطاق الحضور/), { target: { value: '75' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ الفرع' }));
+    const dialog = await screen.findByRole('dialog', { name: 'فرع جديد' });
+    fireEvent.change(within(dialog).getByLabelText(/اسم الفرع/), { target: { value: 'فرع الجيزة' } });
+    fireEvent.change(within(dialog).getByLabelText(/الموقع/), { target: { value: 'الدقي' } });
+    fireEvent.change(within(dialog).getByLabelText(/خط العرض/), { target: { value: '30.03' } });
+    fireEvent.change(within(dialog).getByLabelText(/خط الطول/), { target: { value: '31.21' } });
+    fireEvent.change(within(dialog).getByLabelText(/دقة التحديد/), { target: { value: '10' } });
+    fireEvent.change(within(dialog).getByLabelText(/نطاق الحضور/), { target: { value: '75' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ الفرع' }));
 
     await waitFor(() => {
       expect(createBranchMock.mock.calls[0]?.[0]).toEqual({
@@ -174,16 +190,17 @@ describe('BranchesView', () => {
     await waitFor(() => expect(listBranchesMock).toHaveBeenCalled());
 
     fireEvent.click(screen.getByRole('button', { name: 'إضافة فرع' }));
-    fireEvent.change(screen.getByLabelText(/اسم الفرع/), { target: { value: 'فرع القاهرة' } });
-    fireEvent.change(screen.getByLabelText(/الموقع/), { target: { value: 'مدينة نصر' } });
-    fireEvent.change(screen.getByLabelText(/خط العرض/), { target: { value: '30' } });
-    fireEvent.change(screen.getByLabelText(/خط الطول/), { target: { value: '31' } });
-    fireEvent.change(screen.getByLabelText(/دقة التحديد/), { target: { value: '5' } });
-    fireEvent.change(screen.getByLabelText(/نطاق الحضور/), { target: { value: '50' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ الفرع' }));
+    const dialog = await screen.findByRole('dialog', { name: 'فرع جديد' });
+    fireEvent.change(within(dialog).getByLabelText(/اسم الفرع/), { target: { value: 'فرع القاهرة' } });
+    fireEvent.change(within(dialog).getByLabelText(/الموقع/), { target: { value: 'مدينة نصر' } });
+    fireEvent.change(within(dialog).getByLabelText(/خط العرض/), { target: { value: '30' } });
+    fireEvent.change(within(dialog).getByLabelText(/خط الطول/), { target: { value: '31' } });
+    fireEvent.change(within(dialog).getByLabelText(/دقة التحديد/), { target: { value: '5' } });
+    fireEvent.change(within(dialog).getByLabelText(/نطاق الحضور/), { target: { value: '50' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ الفرع' }));
 
     await waitFor(() => {
-      expect(screen.getByRole('alert').textContent).toBe('اسم الفرع مستخدم بالفعل');
+      expect(within(dialog).getByRole('alert').textContent).toBe('اسم الفرع مستخدم بالفعل');
     });
   });
 
@@ -192,16 +209,21 @@ describe('BranchesView', () => {
     listBranchesMock.mockResolvedValue(page([cairo, giza]));
     updateBranchMock.mockResolvedValue(giza);
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع الجيزة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع الجيزة').length).toBeGreaterThan(0));
 
-    fireEvent.click(within(screen.getByText('فرع القاهرة').closest('tr')!).getByRole('button', { name: 'تعديل' }));
-    expect((screen.getByLabelText(/اسم الفرع/) as HTMLInputElement).value).toBe('فرع القاهرة');
+    chooseAction('فرع القاهرة', 'تعديل');
+    const dialog = await screen.findByRole('dialog', { name: /تعديل الفرع/ });
+    expect((within(dialog).getByLabelText(/اسم الفرع/) as HTMLInputElement).value).toBe('فرع القاهرة');
 
-    fireEvent.click(within(screen.getByText('فرع الجيزة').closest('tr')!).getByRole('button', { name: 'تعديل' }));
-    expect((screen.getByLabelText(/اسم الفرع/) as HTMLInputElement).value).toBe('فرع الجيزة');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    fireEvent.change(screen.getByLabelText(/اسم الفرع/), { target: { value: 'فرع الجيزة الجديد' } });
-    fireEvent.click(screen.getByRole('button', { name: 'حفظ الفرع' }));
+    chooseAction('فرع الجيزة', 'تعديل');
+    const gizaDialog = await screen.findByRole('dialog', { name: /تعديل الفرع/ });
+    expect((within(gizaDialog).getByLabelText(/اسم الفرع/) as HTMLInputElement).value).toBe('فرع الجيزة');
+
+    fireEvent.change(within(gizaDialog).getByLabelText(/اسم الفرع/), { target: { value: 'فرع الجيزة الجديد' } });
+    fireEvent.click(within(gizaDialog).getByRole('button', { name: 'حفظ الفرع' }));
 
     await waitFor(() => expect(updateBranchMock).toHaveBeenCalledTimes(1));
     expect(updateBranchMock.mock.calls[0]?.[0]).toBe(2);
@@ -212,26 +234,36 @@ describe('BranchesView', () => {
     listBranchesMock.mockResolvedValue(page([cairo]));
     deleteBranchMock.mockResolvedValue(undefined);
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
 
-    fireEvent.click(screen.getByRole('button', { name: 'حذف' }));
+    chooseAction('فرع القاهرة', 'حذف');
+    await screen.findByRole('dialog', { name: 'حذف الفرع' });
     expect(deleteBranchMock).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(deleteBranchMock.mock.calls[0]?.[0]).toBe(1));
   });
 
+  test('keeps a referenced branch undeletable', async () => {
+    listBranchesMock.mockResolvedValue(page([{ ...cairo, hasEverBeenReferenced: true }]));
+    renderView();
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
+
+    fireEvent.click(within(rowOf('فرع القاهرة')).getByRole('button', { name: 'إجراءات فرع القاهرة' }));
+    const blocked = screen.getByRole('menuitem', { name: /لا يمكن حذف فرع مستخدم/ });
+    expect(blocked).toHaveProperty('disabled', true);
+  });
+
   test('requests the next page from the pagination controls', async () => {
     listBranchesMock.mockResolvedValue(page([cairo], { total: 45, totalPages: 3 }));
     renderView();
-    await waitFor(() => expect(screen.getByText('فرع القاهرة')).toBeDefined());
+    await waitFor(() => expect(screen.getAllByText('فرع القاهرة').length).toBeGreaterThan(0));
 
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
 
     await waitFor(() => {
       const params = listBranchesMock.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toMatchObject({ page: 2, pageSize: 20 });
     });
   });
 });

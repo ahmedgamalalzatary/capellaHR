@@ -119,17 +119,51 @@ function renderView() {
   );
 }
 
-const rowOf = (name: string) => screen.getByText(name).closest('tr')!;
+/** Desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
 
-/** Drives the calendar month picker the way a user does: open it, tap the month. */
-async function pickMonth(monthName: string) {
-  fireEvent.click(screen.getByRole('button', { name: 'تصفية حسب الشهر' }));
-  const grid = await screen.findByRole('group', { name: 'تصفية حسب الشهر' });
-  fireEvent.click(within(grid).getByRole('button', { name: monthName }));
+/** Row actions live in the "⋯" menu rather than as inline buttons. */
+const chooseAction = (name: string, action: string) => {
+  fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات راتب ${name}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
+/** Opens the filter menu and returns its dialog. */
+const openFilters = () => {
+  fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  return screen.getByRole('dialog', { name: 'تصفية' });
+};
+
+/**
+ * The expanded breakdown renders in the table and again in the phone card, and both
+ * stay mounted. Detail assertions therefore target the table.
+ */
+const desktop = () => within(screen.getAllByRole('table')[0]!);
+
+/** Picks an explicit payroll month from the month filter's own input. */
+async function pickMonth(value: string) {
+  const dialog = openFilters();
+  fireEvent.click(within(dialog).getByRole('button', { name: /شهر الاستحقاق/ }));
+  fireEvent.change(within(dialog).getByLabelText('شهر محدد'), { target: { value } });
+  await waitFor(() => {
+    const params = mocks.listPayrollMonths.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+    expect(params).toMatchObject({ month: value });
+  });
+  fireEvent.keyDown(document, { key: 'Escape' });
 }
+
+/** Picks the branch from the filter menu. */
+const pickBranch = async (label: string) => {
+  const dialog = openFilters();
+  fireEvent.click(within(dialog).getByRole('button', { name: /الفرع/ }));
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: label }));
+  fireEvent.keyDown(document, { key: 'Escape' });
+};
 
 beforeEach(() => {
   window.sessionStorage.clear();
+  // The list state lives in the address (D5), so each test starts from a clean URL.
+  window.history.replaceState({}, '', '/payroll');
   vi.stubGlobal('scrollTo', vi.fn());
   mocks.listPayrollMonths.mockResolvedValue(pageOf([
     { ...payroll, state: 'ready' as const },
@@ -165,12 +199,12 @@ describe('PayrollView', () => {
 
     const row = (await screen.findByText('سارة محمد')).closest('tr')!;
     expect(within(row).getByText('يحتاج مراجعة الحضور')).toBeDefined();
-    fireEvent.click(within(row).getByRole('button', { name: 'مراجعة الأيام' }));
-    expect(screen.getByText('2026-06-03')).toBeDefined();
-    expect(screen.getByText('2026-06-04')).toBeDefined();
-    expect(screen.getAllByRole('button', { name: 'تسجيل غياب' })).toHaveLength(2);
-    expect(screen.getAllByRole('button', { name: 'إجازة أسبوعية' })).toHaveLength(2);
-    expect(screen.getAllByRole('link', { name: 'تسجيل حضور فعلي' })).toHaveLength(2);
+    chooseAction('سارة محمد', 'مراجعة الأيام');
+    expect(screen.getAllByText('2026-06-03').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('2026-06-04').length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'تسجيل غياب' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('button', { name: 'إجازة أسبوعية' }).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByRole('link', { name: 'تسجيل حضور فعلي' }).length).toBeGreaterThanOrEqual(2);
   });
 
   test('resolves a missing payroll day as an absence and refreshes payroll', async () => {
@@ -178,7 +212,7 @@ describe('PayrollView', () => {
     mocks.reconcileAttendanceDay.mockResolvedValue({ status: 'absence' });
     renderView();
     const row = (await screen.findByText('سارة محمد')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'مراجعة الأيام' }));
+    chooseAction('سارة محمد', 'مراجعة الأيام');
     fireEvent.click(screen.getAllByRole('button', { name: 'تسجيل غياب' })[0]!);
     expect(mocks.reconcileAttendanceDay).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('dialog', { name: 'تسجيل غياب' });
@@ -193,10 +227,9 @@ describe('PayrollView', () => {
   test('requests the chosen month with search and branch filters', async () => {
     renderView();
     await screen.findByText('أحمد جمال');
-    await pickMonth('مايو');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'أحمد' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
+    await pickMonth('2026-05');
+    await pickBranch('فرع القاهرة');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
     await waitFor(() => {
       expect(mocks.listPayrollMonths).toHaveBeenLastCalledWith(
         expect.objectContaining({ month: '2026-05', branchId: 3, search: 'أحمد', page: 1 }),
@@ -207,22 +240,22 @@ describe('PayrollView', () => {
   test('expands a payroll row into the full component breakdown', async () => {
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'التفاصيل' }));
-    expect(screen.getByText('الراتب الأساسي بعد الاستحقاق')).toBeDefined();
-    expect(screen.getByText(/150\.00/)).toBeDefined();
-    expect(screen.getByText('العمولات')).toBeDefined();
-    expect(screen.getByText(/350\.00/)).toBeDefined();
-    expect(screen.getByText('خصومات عمولات سابقة')).toBeDefined();
-    expect(screen.getByText(/40\.00/)).toBeDefined();
-    expect(screen.getByText(/500\.00/)).toBeDefined();
-    expect(screen.getByText('الترحيل السالب السابق')).toBeDefined();
+    chooseAction('أحمد جمال', 'التفاصيل');
+    expect(desktop().getByText('الراتب الأساسي بعد الاستحقاق')).toBeDefined();
+    expect(desktop().getByText(/150\.00/)).toBeDefined();
+    expect(desktop().getByText('العمولات')).toBeDefined();
+    expect(desktop().getByText(/350\.00/)).toBeDefined();
+    expect(desktop().getByText('خصومات عمولات سابقة')).toBeDefined();
+    expect(desktop().getByText(/40\.00/)).toBeDefined();
+    expect(desktop().getByText(/500\.00/)).toBeDefined();
+    expect(desktop().getByText('الترحيل السالب السابق')).toBeDefined();
   });
 
   test('shows hours and separate day-off counts alongside the existing financial details', async () => {
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'التفاصيل' }));
-    const valueOf = (label: string) => screen.getByText(label).parentElement?.querySelector('dd')?.textContent;
+    chooseAction('أحمد جمال', 'التفاصيل');
+    const valueOf = (label: string) => desktop().getByText(label).parentElement?.querySelector('dd')?.textContent;
     expect(valueOf('ساعات الشهر المطلوبة')).toBe('208:00');
     expect(valueOf('الساعات المطلوبة حتى تاريخ التقرير')).toBe('80:00');
     expect(valueOf('ساعات الحضور الفعلية')).toBe('75:00');
@@ -232,8 +265,8 @@ describe('PayrollView', () => {
     expect(valueOf('أيام الغياب بدون إذن')).toBe('2');
     expect(valueOf('أيام الإجازة الأسبوعية')).toBe('4');
     expect(valueOf('الحضور حتى تاريخ')).toBe('2026-06-10');
-    expect(screen.getByText(/مؤقت.*الانصراف/)).toBeDefined();
-    expect(screen.getByText('خصومات الحضور')).toBeDefined();
+    expect(desktop().getByText(/مؤقت.*الانصراف/)).toBeDefined();
+    expect(desktop().getByText('خصومات الحضور')).toBeDefined();
   });
 
   test('labels reconstructed older attendance summaries', async () => {
@@ -242,18 +275,18 @@ describe('PayrollView', () => {
     ]));
     renderView();
     await screen.findByText('منى علي');
-    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'التفاصيل' }));
-    expect(screen.getByText(/أعيد تكوين.*الحضور/)).toBeDefined();
+    chooseAction('منى علي', 'التفاصيل');
+    expect(desktop().getByText(/أعيد تكوين.*الحضور/)).toBeDefined();
   });
 
   test('keeps financial details available when an older attendance summary is unavailable', async () => {
     mocks.listPayrollMonths.mockResolvedValue(pageOf([{ ...finalized, attendanceSummary: null }]));
     renderView();
     await screen.findByText('منى علي');
-    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'التفاصيل' }));
-    expect(screen.getByText(/ملخص ساعات الحضور والإجازات غير متاح/)).toBeDefined();
-    expect(screen.queryByText('ساعات الحضور الفعلية')).toBeNull();
-    expect(screen.getByText('خصومات الحضور')).toBeDefined();
+    chooseAction('منى علي', 'التفاصيل');
+    expect(desktop().getByText(/ملخص ساعات الحضور والإجازات غير متاح/)).toBeDefined();
+    expect(desktop().queryByText('ساعات الحضور الفعلية')).toBeNull();
+    expect(desktop().getByText('خصومات الحضور')).toBeDefined();
   });
 
   test('expands only the clicked open row when previews share id 0', async () => {
@@ -263,8 +296,8 @@ describe('PayrollView', () => {
     mocks.listPayrollMonths.mockResolvedValue(pageOf([first, second]));
     renderView();
     await screen.findByText('منى علي');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'التفاصيل' }));
-    expect(screen.getAllByText('الراتب الأساسي')).toHaveLength(1);
+    chooseAction('أحمد جمال', 'التفاصيل');
+    expect(desktop().getAllByText('الراتب الأساسي')).toHaveLength(1);
   });
 
   test('finalizes the clicked open row when previews share id 0', async () => {
@@ -274,7 +307,7 @@ describe('PayrollView', () => {
     mocks.listPayrollMonths.mockResolvedValue(pageOf([first, second]));
     renderView();
     await screen.findByText('منى علي');
-    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('منى علي', 'اعتماد');
     expect(await screen.findByRole('dialog', { name: 'اعتماد راتب منى علي' })).toBeDefined();
   });
 
@@ -283,7 +316,7 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     const dialog = await screen.findByRole('dialog', { name: /اعتماد راتب/ });
     expect(mocks.finalizePayroll).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الاعتماد' }));
@@ -295,9 +328,9 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
     expect(screen.queryByRole('dialog')).toBeNull();
-    await pickMonth('يونيو');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    await pickMonth('2026-06');
+    await pickBranch('فرع القاهرة');
+    fireEvent.click(await screen.findByRole('button', { name: /^اعتماد رواتب/ }));
     const dialog = await screen.findByRole('dialog', { name: 'اعتماد رواتب الفرع' });
     expect(mocks.finalizeBranchPayroll).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد اعتماد الفرع' }));
@@ -307,7 +340,9 @@ describe('PayrollView', () => {
   test('a finalized row offers no finalize action', async () => {
     renderView();
     await screen.findByText('منى علي');
-    expect(within(rowOf('منى علي')).queryByRole('button', { name: 'اعتماد' })).toBeNull();
+    // The row menu only holds the actions this record still allows.
+    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'إجراءات راتب منى علي' }));
+    expect(screen.queryByRole('menuitem', { name: 'اعتماد' })).toBeNull();
   });
 
   test('finalizes a whole branch month once a branch is selected', async () => {
@@ -315,9 +350,9 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
     expect(screen.queryByRole('button', { name: 'اعتماد رواتب الفرع' })).toBeNull();
-    await pickMonth('يونيو');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    await pickMonth('2026-06');
+    await pickBranch('فرع القاهرة');
+    fireEvent.click(await screen.findByRole('button', { name: /^اعتماد رواتب/ }));
     expect(mocks.finalizeBranchPayroll).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد اعتماد الفرع' }));
     await waitFor(() => expect(mocks.finalizeBranchPayroll).toHaveBeenCalledWith(3, '2026-06'));
@@ -330,9 +365,9 @@ describe('PayrollView', () => {
     ]));
     renderView();
     await screen.findByText('أحمد جمال');
-    await pickMonth('يونيو');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '4' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    await pickMonth('2026-06');
+    await pickBranch('فرع الجيزة');
+    fireEvent.click(await screen.findByRole('button', { name: /^اعتماد رواتب/ }));
 
     const prompt = screen.getByText(/اعتماد نهائي لرواتب/);
     expect(prompt.textContent).toContain('فرع الجيزة');
@@ -346,17 +381,17 @@ describe('PayrollView', () => {
     ]));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    await pickBranch('فرع القاهرة');
+    fireEvent.click(await screen.findByRole('button', { name: /^اعتماد رواتب/ }));
     expect(screen.getByRole('button', { name: 'تأكيد اعتماد الفرع' })).toBeDefined();
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '4' } });
+    await pickBranch('فرع الجيزة');
 
     expect(screen.queryByRole('button', { name: 'تأكيد اعتماد الفرع' })).toBeNull();
 
-    fireEvent.click(await screen.findByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^اعتماد رواتب/ }));
     expect(screen.getByRole('button', { name: 'تأكيد اعتماد الفرع' })).toBeDefined();
-    await pickMonth('مايو');
+    await pickMonth('2026-05');
 
     expect(screen.queryByRole('button', { name: 'تأكيد اعتماد الفرع' })).toBeNull();
     expect(mocks.finalizeBranchPayroll).not.toHaveBeenCalled();
@@ -379,7 +414,7 @@ describe('PayrollView', () => {
     }));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     const dialog = await screen.findByRole('dialog', { name: /اعتماد راتب/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الاعتماد' }));
     expect(await screen.findByRole('alert')).toHaveProperty(
@@ -399,7 +434,7 @@ describe('PayrollView', () => {
     }));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الاعتماد' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد راتب أحمد جمال' });
     expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'إغلاق' }));
@@ -428,7 +463,7 @@ describe('PayrollView', () => {
     mocks.finalizePayroll.mockRejectedValue(new ApiError(status, { code, message: 'تعذر تنفيذ العملية' }));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الاعتماد' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد راتب أحمد جمال' });
     expect(dialog.textContent).toContain(text);
@@ -444,9 +479,9 @@ describe('PayrollView', () => {
     }));
     renderView();
     await screen.findByText('أحمد جمال');
-    await pickMonth('يونيو');
-    fireEvent.change(screen.getByLabelText('تصفية حسب الفرع'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'اعتماد رواتب الفرع' }));
+    await pickMonth('2026-06');
+    await pickBranch('فرع القاهرة');
+    fireEvent.click(screen.getByRole('button', { name: /^اعتماد رواتب/ }));
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد اعتماد الفرع' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد رواتب فرع القاهرة' });
     expect(dialog.textContent).toContain('أحمد جمال');
@@ -454,7 +489,9 @@ describe('PayrollView', () => {
     expect(dialog.textContent).toContain('تم اكتشاف محاولة تزييف');
     fireEvent.click(within(dialog).getByRole('button', { name: 'فتح شهر 2026-04' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(mocks.listPayrollMonths).toHaveBeenLastCalledWith({ month: '2026-04', search: '1001', page: 1 }));
+    await waitFor(() => expect(mocks.listPayrollMonths).toHaveBeenLastCalledWith(
+      expect.objectContaining({ month: '2026-04', search: '1001', page: 1 }),
+    ));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -465,7 +502,7 @@ describe('PayrollView', () => {
     }));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الاعتماد' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد راتب أحمد جمال' });
     expect(dialog.textContent).toContain('جلسة حضور مفتوحة');
@@ -482,7 +519,7 @@ describe('PayrollView', () => {
     }));
     renderView();
     await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'اعتماد' }));
+    chooseAction('أحمد جمال', 'اعتماد');
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الاعتماد' }));
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد راتب أحمد جمال' });
     expect(within(dialog).getAllByRole('heading', { name: 'جلسة حضور مفتوحة' })).toHaveLength(1);
@@ -495,7 +532,6 @@ describe('PayrollView', () => {
     renderView();
     expect(await screen.findByText('لا توجد رواتب لهذا الشهر')).toBeDefined();
   });
-
   test('picks the month from the calendar instead of a raw month input', async () => {
     renderView();
     await screen.findByText('أحمد جمال');
@@ -503,7 +539,7 @@ describe('PayrollView', () => {
     // A payroll month is always one month, so there is no free-text entry.
     expect(screen.queryByLabelText('شهر الاستحقاق', { selector: 'input' })).toBeNull();
 
-    await pickMonth('مايو');
+    await pickMonth('2026-05');
 
     await waitFor(() => {
       const params = mocks.listPayrollMonths.mock.calls.at(-1)?.[0] as Record<string, unknown>;
@@ -511,22 +547,24 @@ describe('PayrollView', () => {
     });
   });
 
-  test('keeps the chosen month when the picker is cleared', async () => {
+  test('keeps the chosen month when the filter menu is reopened', async () => {
     renderView();
     await screen.findByText('أحمد جمال');
-    await pickMonth('مايو');
+    await pickMonth('2026-05');
     await waitFor(() => {
       const params = mocks.listPayrollMonths.mock.calls.at(-1)?.[0] as Record<string, unknown>;
       expect(params).toMatchObject({ month: '2026-05' });
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'تصفية حسب الشهر' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'مسح الشهر' }));
+    // A required month has no "all months" choice, so it always survives reopening.
+    const dialog = openFilters();
+    fireEvent.click(within(dialog).getByRole('button', { name: /شهر الاستحقاق/ }));
+    expect(within(dialog).queryByRole('menuitemradio', { name: 'كل الشهور' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     // A fresh search proves the retained month is used by a new request.
     mocks.listPayrollMonths.mockClear();
-    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'أحمد' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
     await waitFor(() => {
       expect(mocks.listPayrollMonths).toHaveBeenCalledWith(
         expect.objectContaining({ month: '2026-05', search: 'أحمد', page: 1 }),
@@ -541,8 +579,7 @@ describe('PayrollView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => {
       const params = mocks.listPayrollMonths.mock.calls.at(-1)?.[0] as Record<string, unknown>;
-      expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toMatchObject({ page: 2, pageSize: 20 });
     });
   });
 
@@ -558,15 +595,16 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
 
-    // Printing is per employee, so the button lives on the row, not on the card.
+    // Printing is per employee, so the action lives on the row menu, not on the card.
     const row = rowOf('أحمد جمال');
-    const button = within(row).getByRole('button', { name: 'طباعة' });
-    expect(within(rowOf('منى علي')).queryByRole('button', { name: 'طباعة' })).not.toBeNull();
+    const button = within(row).getByRole('button', { name: 'إجراءات راتب أحمد جمال' });
+    expect(within(rowOf('منى علي')).queryByRole('button', { name: 'إجراءات راتب منى علي' })).not.toBeNull();
 
     // Nothing is armed for printing before a row asks for it.
     expect(document.querySelector('.print-statement')).toBeNull();
 
     fireEvent.click(button);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'طباعة' }));
 
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
     // The sheet carries this employee's full breakdown, and nobody else's.
@@ -614,7 +652,7 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
     expect(screen.queryByText('توقيع الموظف')).toBeNull();
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'التفاصيل' }));
+    chooseAction('أحمد جمال', 'التفاصيل');
     expect(screen.queryByText('توقيع الموظف')).toBeNull();
   });
 
@@ -624,7 +662,7 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('منى علي');
 
-    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'طباعة' }));
+    chooseAction('منى علي', 'طباعة');
 
     const sheet = document.querySelector('.print-statement');
     expect(sheet!.textContent).toContain('منى علي');
@@ -638,12 +676,12 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
 
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'طباعة' }));
+    chooseAction('أحمد جمال', 'طباعة');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
 
     // The first print must not leave the selection armed, or asking again changes
     // nothing and the employee silently gets no second sheet.
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'طباعة' }));
+    chooseAction('أحمد جمال', 'طباعة');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(2));
   });
 
@@ -657,7 +695,7 @@ describe('PayrollView', () => {
     renderView();
     await screen.findByText('أحمد جمال');
 
-    fireEvent.click(within(rowOf('منى علي')).getByRole('button', { name: 'طباعة' }));
+    chooseAction('منى علي', 'طباعة');
 
     await waitFor(() => expect(printed).toHaveLength(1));
     // The sheet already carries this employee when the dialog opens, so it cannot
@@ -678,13 +716,13 @@ describe('PayrollView', () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);
     renderView();
-    await screen.findByText('أحمد جمال');
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'طباعة' }));
+    await screen.findAllByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'طباعة');
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
 
     // Page away, so the armed employee is gone. Nothing may print without a new click.
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
-    await screen.findByText('منى علي');
+    await screen.findAllByText('منى علي');
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(print).toHaveBeenCalledTimes(1);
@@ -701,17 +739,20 @@ describe('PayrollView', () => {
     const print = vi.fn();
     vi.stubGlobal('print', print);
     renderView();
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
 
-    fireEvent.click(within(rowOf('أحمد جمال')).getByRole('button', { name: 'طباعة' }));
+    // One deliberate print for the row that was asked for.
+    chooseAction('أحمد جمال', 'طباعة');
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+
+    // Navigating away and back must not print again on its own.
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
-    await screen.findByText('منى علي');
-    expect(print).not.toHaveBeenCalled();
+    await screen.findAllByText('منى علي');
     fireEvent.click(screen.getByRole('button', { name: 'السابق' }));
-    await screen.findByText('أحمد جمال');
+    await screen.findAllByText('أحمد جمال');
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    expect(print).not.toHaveBeenCalled();
+    expect(print).toHaveBeenCalledTimes(1);
     expect(document.querySelector('.print-statement')).toBeNull();
   });
 
@@ -719,8 +760,9 @@ describe('PayrollView', () => {
     mocks.listPayrollMonths.mockResolvedValue(pageOf([blocked]));
     renderView();
     await screen.findByText('سارة محمد');
-    // There is no payroll to print until the blocking days are resolved.
-    expect(within(rowOf('سارة محمد')).queryByRole('button', { name: 'طباعة' })).toBeNull();
+    expect(within(rowOf('سارة محمد')).queryByRole('button', { name: 'إجراءات راتب سارة محمد' })).not.toBeNull();
+    fireEvent.click(within(rowOf('سارة محمد')).getByRole('button', { name: 'إجراءات راتب سارة محمد' }));
+    expect(screen.queryByRole('menuitem', { name: 'طباعة' })).toBeNull();
   });
 
   test('explains financial blockers from the list without sending the admin to attendance', async () => {
@@ -730,7 +772,7 @@ describe('PayrollView', () => {
     }]));
     renderView();
     await screen.findByText('سارة محمد');
-    fireEvent.click(within(rowOf('سارة محمد')).getByRole('button', { name: 'عرض أسباب التعذر' }));
+    chooseAction('سارة محمد', 'عرض أسباب التعذر');
     const dialog = await screen.findByRole('dialog', { name: 'تعذر اعتماد راتب سارة محمد' });
     expect(dialog.textContent).toContain('المكافآت');
     expect(dialog.textContent).toContain('1009999999998.99');

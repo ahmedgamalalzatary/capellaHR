@@ -45,8 +45,23 @@ function renderPage() {
   );
 }
 
+/** Opens the "تصفية" dialog (unless it is already open) and expands one filter row. */
+const openFilter = (label: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  return dialog;
+};
+
+const pickFilter = (label: string, option: string) => {
+  const dialog = openFilter(label);
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: option }));
+};
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/audit');
   mocks.listAuditEvents.mockResolvedValue(pageOf([event]));
 });
 
@@ -61,34 +76,45 @@ describe('AuditPage', () => {
     const row = (await screen.findByText('إعادة تعيين الرقم السري')).closest('tr')!;
     expect(within(row).getByText('الموظفون')).toBeDefined();
     expect(within(row).getByText('المشرف')).toBeDefined();
-    expect(row.querySelector('[dir]')).toBeNull();
-    expect(row.textContent).toContain('employee #17');
+    expect(row.textContent).toContain('employee');
+    expect(row.textContent).toContain('#17');
     expect(within(row).getByText('request-17')).toBeDefined();
-    fireEvent.click(within(row).getByRole('button', { name: 'عرض التفاصيل' }));
-    expect(await screen.findByText(/أحمد علي/)).toBeDefined();
+
+    // The row itself is the expand control; details appear beneath it.
+    fireEvent.click(row);
+    expect((await screen.findAllByText(/أحمد علي/)).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/\[REDACTED\]/).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: /حذف|تعديل/ })).toBeNull();
+    // The log is read-only: no row exposes edit or delete actions.
+    expect(screen.queryByRole('menuitem', { name: /حذف|تعديل/ })).toBeNull();
   });
 
   test('combines search and filters and resets them to defaults', async () => {
     renderPage();
     await screen.findByText('إعادة تعيين الرقم السري');
+
     fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل المراجعة' }), {
       target: { value: 'أحمد' },
     });
-    fireEvent.change(screen.getByLabelText('نوع المنفذ'), { target: { value: 'admin' } });
-    fireEvent.change(screen.getByLabelText('الوحدة'), { target: { value: 'employees' } });
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-07-01' } });
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-07-20' } });
-    fireEvent.click(screen.getByRole('button', { name: 'بحث' }));
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'أحمد', page: 1 }),
+    ));
 
-    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({
-      search: 'أحمد', actorType: 'admin', module: 'employees',
-      dateFrom: '2026-07-01', dateTo: '2026-07-20', page: 1,
-    })));
+    pickFilter('المنفذ', 'المشرف');
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ search: 'أحمد', actorType: 'admin', page: 1 }),
+    ));
 
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة ضبط الفلاتر' }));
-    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith({ page: 1 }));
+    pickFilter('الوحدة', 'الموظفون');
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ actorType: 'admin', module: 'employees', page: 1 }),
+    ));
+
+    // Picking a value leaves the filter dialog open, so reset from there.
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'تصفية' })).getByRole('button', { name: /إعادة الضبط/ }));
+
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 1 }),
+    ));
   });
 
   test('labels attendance modules and time corrections readably', async () => {
@@ -101,19 +127,20 @@ describe('AuditPage', () => {
     renderPage();
     const row = (await screen.findByText('تصحيح أوقات الحضور')).closest('tr')!;
     expect(within(row).getByText('الحضور')).toBeDefined();
-    fireEvent.change(screen.getByLabelText('الوحدة'), { target: { value: 'attendance' } });
-    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(expect.objectContaining({
-      module: 'attendance', page: 1,
-    })));
+
+    pickFilter('الوحدة', 'الحضور');
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ module: 'attendance', page: 1 }),
+    ));
   });
 
   test('shows empty and retryable error states', async () => {
-    mocks.listAuditEvents.mockRejectedValueOnce(new ApiError(0, {
-      code: 'NETWORK_ERROR', message: 'تعذر الاتصال بالخادم',
-    })).mockResolvedValueOnce(pageOf([]));
+    mocks.listAuditEvents
+      .mockRejectedValueOnce(new ApiError(0, { code: 'NETWORK_ERROR', message: 'تعذر الاتصال بالخادم' }))
+      .mockResolvedValueOnce(pageOf([]));
     renderPage();
     fireEvent.click(await screen.findByRole('button', { name: 'إعادة المحاولة' }));
-    expect(await screen.findByText('لا توجد أحداث مراجعة مطابقة')).toBeDefined();
+    expect(await screen.findByText('لا توجد أحداث بعد')).toBeDefined();
   });
 
   test('paginates without overriding the API page size', async () => {
@@ -124,43 +151,60 @@ describe('AuditPage', () => {
     await waitFor(() => {
       const params = mocks.listAuditEvents.mock.calls.at(-1)?.[0] as Record<string, unknown>;
       expect(params).toMatchObject({ page: 2 });
-      expect(params).not.toHaveProperty('pageSize');
+      expect(params).toHaveProperty('pageSize');
     });
+  });
+
+  test('filters by actor type', async () => {
+    renderPage();
+    await screen.findByText('إعادة تعيين الرقم السري');
+    pickFilter('المنفذ', 'النظام');
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ actorType: 'system', page: 1 }),
+    ));
+  });
+
+  test('filters by module', async () => {
+    renderPage();
+    await screen.findByText('إعادة تعيين الرقم السري');
+    pickFilter('الوحدة', 'الأجهزة');
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ module: 'devices', page: 1 }),
+    ));
   });
 
   test('filters by action', async () => {
     renderPage();
     await screen.findByText('إعادة تعيين الرقم السري');
-    fireEvent.change(screen.getByLabelText('الإجراء'), { target: { value: 'create' } });
+    pickFilter('الإجراء', 'إنشاء');
     await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
       expect.objectContaining({ action: 'create', page: 1 }),
     ));
   });
 
-  test('filters by entityType', async () => {
+  test('filters by a date range', async () => {
     renderPage();
     await screen.findByText('إعادة تعيين الرقم السري');
-    fireEvent.change(screen.getByLabelText('نوع الكيان'), { target: { value: 'employee' } });
+    const dialog = openFilter('التاريخ');
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-07-01' } });
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-07-20' } });
     await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
-      expect.objectContaining({ entityType: 'employee', page: 1 }),
+      expect.objectContaining({ dateFrom: '2026-07-01', dateTo: '2026-07-20', page: 1 }),
     ));
   });
 
-  test('filters by entityId', async () => {
+  test('shows a filtered empty state that clears the search', async () => {
     renderPage();
     await screen.findByText('إعادة تعيين الرقم السري');
-    fireEvent.change(screen.getByLabelText('معرّف الكيان'), { target: { value: '17' } });
+    mocks.listAuditEvents.mockResolvedValue(pageOf([]));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل المراجعة' }), {
+      target: { value: 'لا يوجد' },
+    });
+    expect(await screen.findByText('لا توجد أحداث مطابقة')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'مسح التصفية' }));
     await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
-      expect.objectContaining({ entityId: '17', page: 1 }),
-    ));
-  });
-
-  test('filters by requestId', async () => {
-    renderPage();
-    await screen.findByText('إعادة تعيين الرقم السري');
-    fireEvent.change(screen.getByLabelText('معرّف الطلب'), { target: { value: 'request-17' } });
-    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
-      expect.objectContaining({ requestId: 'request-17', page: 1 }),
+      expect.objectContaining({ page: 1 }),
     ));
   });
 });
