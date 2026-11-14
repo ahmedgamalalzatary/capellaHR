@@ -40,6 +40,7 @@ export const supplierIdParamsSchema = z.object({ id: coercedMysqlIntSchema });
 export const listSuppliersQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
   isActive: z.preprocess((value) => value === 'true' ? true : value === 'false' ? false : value, z.boolean()).optional(),
+  orderBy: z.enum(['name', 'createdAt']).optional(), orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1), pageSize: paginationPageSizeSchema.default(20), ...branchScope,
 }).strict();
 
@@ -70,6 +71,9 @@ export const cancelPurchaseSchema = z.object({ reason: limited('سبب الإل�
 export const listPurchasesQuerySchema = z.object({
   supplierId: coercedMysqlIntSchema.optional(), productId: coercedMysqlIntSchema.optional(),
   status: z.enum(['posted', 'cancelled']).optional(), from: z.string().date().optional(), to: z.string().date().optional(),
+  /** Purchase number, supplier name or product name. */
+  search: z.string().trim().min(1).max(255).optional(),
+  orderBy: z.enum(['id', 'purchaseDate', 'total', 'supplierName']).optional(), orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1), pageSize: paginationPageSizeSchema.default(20), ...branchScope,
 }).strict().superRefine((value, context) => {
   if (value.from && value.to && value.from > value.to) context.addIssue({ code: 'custom', path: ['to'], message: 'نهاية الفترة تسبق بدايتها' });

@@ -1,6 +1,6 @@
 import type { createDatabase } from '@capella/database';
 import { accounts, advances, erpCommissionPayouts, erpExpenses } from '@capella/database/schema';
-import { and, count, desc, eq, gte, like, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, like, lte, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
@@ -47,9 +47,21 @@ export const createDrizzleExpenseRepository = (database: Database, audit: ErpAud
     if (query.toDate !== undefined) filters.push(lte(erpExpenses.expenseDate, query.toDate));
     if (query.status !== undefined) filters.push(eq(erpExpenses.status, query.status));
     const where = and(...filters);
-    const items = await joined(database).where(where).orderBy(desc(erpExpenses.expenseDate), desc(erpExpenses.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize) as ExpenseRecord[];
-    const totals = await database.select({ value: count() }).from(erpExpenses).where(where);
-    return { items, total: totals[0]?.value ?? 0 };
+    const orderColumn = {
+      expenseDate: erpExpenses.expenseDate,
+      createdAt: erpExpenses.createdAt,
+      name: erpExpenses.name,
+      amount: erpExpenses.amount,
+      actor: accounts.username,
+    }[query.orderBy ?? 'expenseDate'];
+    const direction = query.orderDir === 'asc' ? asc : desc;
+    const items = await joined(database).where(where).orderBy(direction(orderColumn), desc(erpExpenses.expenseDate), desc(erpExpenses.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize) as ExpenseRecord[];
+    // A reversal undoes the line it reverses, so the net is what the branch really spent.
+    const totals = await database.select({
+      value: count(),
+      net: sql<string>`coalesce(sum(case when ${erpExpenses.kind} = 'reversal' then -${erpExpenses.amount} else ${erpExpenses.amount} end), 0)`,
+    }).from(erpExpenses).where(where);
+    return { items, total: totals[0]?.value ?? 0, netTotal: String(totals[0]?.net ?? '0.00') };
   },
   async correct(id, input) {
     return database.transaction(async (tx) => {

@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, Printer } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { Download, HandCoins, ListTree, Percent, Printer } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import type { CommissionSummary } from '@capella/contracts';
 import {
@@ -10,34 +10,46 @@ import {
   Button,
   Card,
   CardContent,
+  type ColumnSort,
   DataTable,
   EmptyState,
+  FilterTags,
+  filterTags,
   Input,
   Label,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
   Modal,
   MonthPicker,
   PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
   SectionHeading,
-  Select,
+  SmartPagination,
+  TableSkeleton,
   TD,
   TH,
   THead,
+  TotalsStrip,
   TR,
+  useListState,
 } from '@capella/ui';
 
 import { BranchRequired } from '@/components/shell/branch-picker';
 import { usePageBranch } from '@/hooks/use-branches';
-import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
+import { FieldError, LoadError } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
-import { listAssignableEmployees } from '@/features/employee-assignment';
 import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { notifyError, notifySuccess } from '@/lib/notify';
 
-import { createCommissionPayout, downloadCommissionExcel, getCommissionDetail, listCommissions } from '../api/commissions-api';
+import { createCommissionPayout, downloadCommissionExcel, getCommissionDetail, listCommissions, type CommissionOrderBy } from '../api/commissions-api';
 import { commissionQueryKeys } from '../query-keys';
 
 const currentCairoMonth = () => {
@@ -50,6 +62,12 @@ const currentCairoMonth = () => {
   return `${values.year}-${values.month}`;
 };
 const money = (amount: string) => `${amount} ج.م`;
+const defaultMonth = currentCairoMonth();
+/** The list's address (D5). Empty sort is the default: by employee code. */
+const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'available' | 'sort' | 'dir', string>> = {
+  month: defaultMonth, q: '', available: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly CommissionOrderBy[] = ['code', 'name', 'earned', 'net', 'paid', 'available'];
 const cairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
@@ -150,9 +168,13 @@ export function CommissionsView() {
   const { branchId: selectedBranchId, branchName } = usePageBranch();
   const branchId = isAdmin ? selectedBranchId : undefined;
   const scopeReady = isAdmin ? branchId !== undefined : actor?.type === 'cashier';
-  const [month, setMonth] = useState(currentCairoMonth);
-  const [page, setPage] = useState(1);
-  const [employeeId, setEmployeeId] = useState('');
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const month = /^\d{4}-\d{2}$/.test(values.month) ? values.month : defaultMonth;
+  const hasAvailable = values.available === 'yes';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [selected, setSelected] = useState<CommissionSummary | null>(null);
   const [payoutOpen, setPayoutOpen] = useState(false);
   const [payoutFromDetails, setPayoutFromDetails] = useState(false);
@@ -162,26 +184,30 @@ export function CommissionsView() {
   const [scopeBranchId, setScopeBranchId] = useState(branchId);
   if (scopeBranchId !== branchId) {
     setScopeBranchId(branchId);
-    setPage(1);
     setSelected(null);
     setPayoutOpen(false);
-    setEmployeeId('');
   }
-  const employees = useQuery({
-    queryKey: ['erp-commissions', 'employees', branchId ?? null],
-    queryFn: () => listAssignableEmployees(branchId === undefined ? {} : { branchId }),
-    enabled: scopeReady,
-  });
-  const employeeFilter = employeeId ? Number(employeeId) : undefined;
-  const filters = { branchId, month, page, pageSize: 20, ...(employeeFilter === undefined ? {} : { employeeId: employeeFilter }) };
+  // A page number from the previous branch's list means nothing in the next one.
+  const pageBranch = useRef(branchId);
+  useEffect(() => {
+    if (pageBranch.current === branchId) return;
+    pageBranch.current = branchId;
+    if (page > 1) list.setPage(1);
+  }, [branchId, page, list]);
+  const listParams = {
+    ...(branchId === undefined ? {} : { branchId }),
+    month,
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(hasAvailable ? { hasAvailable: true } : {}),
+    ...(sort ? { orderBy: sort.key as CommissionOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const commissions = useQuery({
-    queryKey: commissionQueryKeys.list(filters),
-    queryFn: () => listCommissions({
-      ...(branchId === undefined ? {} : { branchId }),
-      month, page, pageSize: 20,
-      ...(employeeFilter === undefined ? {} : { employeeId: employeeFilter }),
-    }),
-    enabled: scopeReady && Boolean(month),
+    queryKey: commissionQueryKeys.list(listParams),
+    queryFn: () => listCommissions(listParams),
+    enabled: scopeReady,
+    placeholderData: (previous) => previous,
   });
   const [sheet, setSheet] = useState<PrintableReport>();
   const exportExcel = useMutation({
@@ -287,119 +313,136 @@ export function CommissionsView() {
     && !payout.isPending;
   const summaryError = payout.error instanceof ApiError ? payout.error.message : undefined;
 
+  const items = commissions.data?.items ?? [];
+  const total = commissions.data?.meta.total;
+  const summary = commissions.data?.meta.summary;
+  const searchActive = Boolean(values.q.trim()) || hasAvailable;
+  const clearAll = () => list.set({ q: '', available: '' });
+  const menu = (item: CommissionSummary): RowMenuItem[] => [
+    { label: 'التفاصيل', icon: ListTree, onSelect: () => setSelected(item) },
+    { label: 'صرف عمولة', icon: HandCoins, disabled: item.availableAmount === '0.00', onSelect: () => openPayout(item) },
+    { label: 'طباعة', icon: Printer, separated: true, disabled: print.isPending || Boolean(sheet), onSelect: () => print.mutate(item.employeeId) },
+    {
+      label: exportExcel.isPending && exportExcel.variables.employeeId === item.employeeId ? 'جارٍ تجهيز Excel…' : 'تنزيل Excel',
+      icon: Download,
+      disabled: exportExcel.isPending,
+      onSelect: () => exportExcel.mutate({ month, employeeId: item.employeeId, ...(branchId === undefined ? {} : { branchId }) }),
+    },
+  ];
+
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <PageHeader
         title="العمولات"
         description="مراجعة إجماليات الموظفين، تتبّع القيود، وصرف جزء من العمولة خلال الشهر."
       />
 
-      <Card className="shadow-card">
-        <CardContent className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
-          <div className="space-y-1.5">
-            <Label htmlFor="commissions-employee">تصفية حسب الموظف</Label>
-            <Select
-              id="commissions-employee"
-              aria-label="تصفية حسب الموظف"
-              className="w-full"
-              value={employeeId}
-              onChange={(event) => { setEmployeeId(event.target.value); setPage(1); setSelected(null); setPayoutOpen(false); }}
-            >
-              <option value="">كل الموظفين</option>
-              {(employees.data ?? []).map((employee) => (
-                <option key={employee.id} value={employee.id}>{employee.fullName}</option>
-              ))}
-            </Select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="commissions-month">شهر العمولة</Label>
-            <MonthPicker
-              id="commissions-month"
-              filterLabel="شهر العمولة"
-              className="[&>button]:w-full"
-              value={month}
-              onChange={(next) => { setMonth(next); setPage(1); setSelected(null); setPayoutOpen(false); }}
+      {!scopeReady ? (
+        <Card>{isAdmin ? <BranchRequired what="العمولات" /> : <LoadingState label="جارٍ تحميل العمولات…" className="py-16" />}</Card>
+      ) : (
+        <div className="space-y-4">
+          <div className="space-y-3">
+            <ListToolbar
+              search={<SearchInput shortcut label="بحث في العمولات" placeholder="اسم الموظف أو كوده" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+              filter={(
+                // A compact control beside the search box, which keeps the width.
+                <MonthPicker
+                  id="commissions-month"
+                  filterLabel="شهر العمولة"
+                  className="shrink-0"
+                  value={month}
+                  onChange={(next) => { list.set({ month: next || defaultMonth }); setSelected(null); setPayoutOpen(false); }}
+                />
+              )}
+              count={total}
+              noun="موظف"
+            />
+            <QuickViews views={[
+              { key: 'available', label: 'متاح للصرف', active: hasAvailable, onToggle: () => list.set({ available: hasAvailable ? '' : 'yes' }) },
+            ]} />
+            <FilterTags
+              tags={[
+                ...filterTags([], { value: values.q, onClear: () => list.set({ q: '' }) }),
+                ...(hasAvailable ? [{ key: 'available', label: 'متاح للصرف', onRemove: () => list.set({ available: '' }) }] : []),
+              ]}
+              onClearAll={clearAll}
             />
           </div>
-        </CardContent>
-      </Card>
-
-      {!month ? <Card className="shadow-card"><EmptyState title="اختر شهرًا لعرض العمولات" /></Card>
-        : !scopeReady ? <Card className="shadow-card">{isAdmin ? <BranchRequired what="العمولات" /> : <EmptyState title="جارٍ تحميل العمولات…" />}</Card>
-          : commissions.isPending ? <Card className="shadow-card"><LoadingState label="جارٍ تحميل العمولات…" className="py-16" /></Card>
-            : commissions.isError ? <Card className="shadow-card"><EmptyState title="تعذر تحميل العمولات" action={<Button onClick={() => void commissions.refetch()}>إعادة المحاولة</Button>} /></Card>
-              : !commissions.data.items.length ? <Card className="shadow-card"><EmptyState title="لا توجد عمولات لهذا الشهر" /></Card>
-                : (
-                  <Card className="overflow-hidden shadow-card">
-                    <DataTable>
-                      <THead>
-                        <TH>الكود</TH>
-                        <TH>الموظف</TH>
-                        <TH numeric>مكتسبة</TH>
-                        <TH numeric>معكوسة</TH>
-                        <TH numeric>الصافي</TH>
-                        <TH numeric>مدفوع (كل الفروع)</TH>
-                        <TH numeric>المتاح (كل الفروع)</TH>
-                        <TH numeric>البنود / العكس</TH>
-                        <TH>الإجراء</TH>
-                      </THead>
-                      <tbody>
-                        {commissions.data.items.map((item) => (
-                          <TR key={item.employeeId}>
-                            <TD className="tabular text-muted">#{item.employeeCode}</TD>
-                            <TD className="font-medium">{item.employeeName}</TD>
-                            <TD numeric>{money(item.earnedAmount)}</TD>
-                            <TD numeric className="text-muted">{money(item.reversedAmount)}</TD>
-                            <TD numeric className="font-semibold">{money(item.netAmount)}</TD>
-                            <TD numeric className="text-muted">{money(item.paidAmount)}</TD>
-                            <TD numeric className="font-semibold">{money(item.availableAmount)}</TD>
-                            <TD numeric className="text-muted">{item.serviceUnitCount ?? item.invoiceLineCount} / {item.reversalCount}</TD>
-                            <TD>
-                              <div className="flex flex-wrap gap-1">
-                                <Button size="sm" variant="ghost" onClick={() => setSelected(item)}>التفاصيل</Button>
-                                <Button size="sm" variant="ghost" disabled={print.isPending || Boolean(sheet)} onClick={() => print.mutate(item.employeeId)}>
-                                  <Printer className="size-4" aria-hidden />
-                                  طباعة
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  disabled={exportExcel.isPending}
-                                  onClick={() => exportExcel.mutate({
-                                    month,
-                                    employeeId: item.employeeId,
-                                    ...(branchId === undefined ? {} : { branchId }),
-                                  })}
-                                >
-                                  <Download className="size-4" aria-hidden />
-                                  {exportExcel.isPending && exportExcel.variables.employeeId === item.employeeId
-                                    ? 'جارٍ تجهيز Excel…' : 'تنزيل Excel'}
-                                </Button>
-                                <Button
-                                  size="sm"
-                                  disabled={item.availableAmount === '0.00'}
-                                  onClick={() => openPayout(item)}
-                                >
-                                  صرف عمولة
-                                </Button>
-                              </div>
-                            </TD>
-                          </TR>
-                        ))}
-                      </tbody>
-                    </DataTable>
-                    <Pagination
-                      summary={<>صفحة <span className="tabular">{page}</span></>}
-                      previousDisabled={page <= 1}
-                      nextDisabled={page >= (commissions.data.meta.totalPages || 1)}
-                      onPrevious={() => { setPage((value) => value - 1); setSelected(null); }}
-                      onNext={() => { setPage((value) => value + 1); setSelected(null); }}
-                      page={page}
-                      totalPages={commissions.data.meta.totalPages}
-                      onPage={(next) => { setPage(next); setSelected(null); }}
+          {isAdmin && summary ? (
+            <TotalsStrip items={[
+              { label: 'مكتسبة', value: money(summary.earned) },
+              { label: 'الصافي', value: money(summary.net) },
+              { label: 'مدفوع', value: money(summary.paid) },
+              { label: 'المتاح للصرف', value: money(summary.available), tone: 'success' },
+            ]} />
+          ) : null}
+          {commissions.isError ? <LoadError message="تعذر تحميل العمولات." onRetry={() => void commissions.refetch()} /> : null}
+          <Card className="overflow-hidden">
+            {commissions.isPending ? (
+              <TableSkeleton columns={8} label="جارٍ تحميل العمولات…" />
+            ) : items.length === 0 ? (
+              commissions.isError ? null : searchActive ? (
+                <ListEmpty variant="filtered" title="لا يوجد موظف مطابق" onClear={clearAll} />
+              ) : (
+                <ListEmpty variant="empty" icon={Percent} title="لا توجد عمولات لهذا الشهر" description="كل خدمة تُباع بعمولة تظهر لصاحبها هنا." />
+              )
+            ) : (
+              <div aria-busy={commissions.isFetching} className={commissions.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                <DataTable className="hidden lg:block">
+                  <THead>
+                    <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">الكود</TH>
+                    <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                    <TH numeric sortKey="earned" sort={sort} onSort={onSort}>مكتسبة</TH>
+                    <TH numeric>معكوسة</TH>
+                    <TH numeric sortKey="net" sort={sort} onSort={onSort}>الصافي</TH>
+                    <TH numeric sortKey="paid" sort={sort} onSort={onSort}>مدفوع (كل الفروع)</TH>
+                    <TH numeric sortKey="available" sort={sort} onSort={onSort}>المتاح (كل الفروع)</TH>
+                    <TH numeric>البنود / العكس</TH>
+                    <TH><span className="sr-only">إجراءات</span></TH>
+                  </THead>
+                  <tbody>
+                    {items.map((item) => (
+                      <TR key={item.employeeId} className="cursor-pointer" onClick={() => setSelected(item)}>
+                        <TD className="tabular text-muted">#{item.employeeCode}</TD>
+                        <TD className="font-medium">{item.employeeName}</TD>
+                        <TD numeric>{money(item.earnedAmount)}</TD>
+                        <TD numeric className="text-muted">{money(item.reversedAmount)}</TD>
+                        <TD numeric className="font-semibold">{money(item.netAmount)}</TD>
+                        <TD numeric className="text-muted">{money(item.paidAmount)}</TD>
+                        <TD numeric className={item.availableAmount === '0.00' ? 'text-muted' : 'font-semibold text-success'}>{money(item.availableAmount)}</TD>
+                        <TD numeric className="text-muted">{item.serviceUnitCount ?? item.invoiceLineCount} / {item.reversalCount}</TD>
+                        <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                          <RowMenu items={menu(item)} label={`إجراءات عمولة ${item.employeeName}`} />
+                        </TD>
+                      </TR>
+                    ))}
+                  </tbody>
+                </DataTable>
+                <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                  {items.map((item) => (
+                    <RowCard
+                      key={item.employeeId}
+                      onSelect={() => setSelected(item)}
+                      title={<>{item.employeeName} <span className="tabular text-muted">#{item.employeeCode}</span></>}
+                      meta={<p className="text-xs text-muted tabular">الصافي {money(item.netAmount)} · مدفوع {money(item.paidAmount)}</p>}
+                      aside={<p className="text-sm font-semibold tabular text-success">{money(item.availableAmount)}</p>}
+                      actions={<RowMenu items={menu(item)} label={`إجراءات عمولة ${item.employeeName}`} />}
                     />
-                  </Card>
-                )}
+                  ))}
+                </ul>
+                <SmartPagination
+                  page={page}
+                  totalPages={commissions.data?.meta.totalPages ?? 0}
+                  onPage={(next) => { list.setPage(next); setSelected(null); }}
+                  {...(total === undefined ? {} : {
+                    summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+                  })}
+                />
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
 
       {selected && scopeReady && !payoutOpen ? (
         <Modal

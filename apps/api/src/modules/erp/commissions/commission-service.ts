@@ -30,7 +30,7 @@ export interface CommissionRepository {
   list(
     branchId: number,
     query: CommissionListQuery,
-  ): Promise<{ items: CommissionSummary[]; total: number }>;
+  ): Promise<{ items: CommissionSummary[]; total: number; totals?: { earned: bigint; net: bigint; paid: bigint; available: bigint } }>;
   detail(branchId: number, employeeId: number, month: string): Promise<CommissionDetail | null>;
   summary(employeeId: number, month: string): Promise<CommissionSummary | null>;
   createPayout(input: CreatePayoutInput): Promise<CreatePayoutResult>;
@@ -68,7 +68,19 @@ export const createCommissionService = (dependencies: {
 }) => ({
   async list(actor: ErpAccountIdentity, query: CommissionListQuery) {
     const { branchId } = await dependencies.resolveBranchContext(actor, query.branchId);
-    return dependencies.repository.list(branchId, query);
+    const { items, total, totals = { earned: 0n, net: 0n, paid: 0n, available: 0n } } = await dependencies.repository.list(branchId, query);
+    const money = (cents: bigint) => {
+      const sign = cents < 0n ? '-' : '';
+      const value = cents < 0n ? -cents : cents;
+      return `${sign}${value / 100n}.${String(value % 100n).padStart(2, '0')}`;
+    };
+    // Money totals are the admin's view; a cashier sees the rows only.
+    return actor.role === 'admin'
+      ? {
+        items, total,
+        summary: { earned: money(totals.earned), net: money(totals.net), paid: money(totals.paid), available: money(totals.available) },
+      }
+      : { items, total };
   },
 
   async detail(

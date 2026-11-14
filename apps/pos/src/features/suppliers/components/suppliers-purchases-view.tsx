@@ -3,16 +3,16 @@
 import { expiryDateSchema } from '@capella/contracts';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { PackageCheck, Plus, Truck } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
-import { Button, Card, PageHeader } from '@capella/ui';
+import { Button, Card, LIST_PAGE_SIZE, PageHeader, useListState } from '@capella/ui';
 
 import { BranchRequired } from '@/components/shell/branch-picker';
 import { usePageBranch } from '@/hooks/use-branches';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { SuccessState } from '@/components/feedback/success-state';
-import { useSession } from '@/features/auth';
+import { useCanEdit, useSession } from '@/features/auth';
 import { listAllProducts, productQueryKeys } from '@/features/products';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -35,6 +35,7 @@ import { PurchaseHistorySection } from './purchase-history-section';
 import { PurchaseInvoicePanel } from './purchase-invoice-panel';
 import { SupplierFormModal } from './supplier-form-modal';
 import { SupplierListSection } from './supplier-list-section';
+import { PURCHASE_STATUS_LABELS, SUPPLIER_STATUS_LABELS, SUPPLIERS_CLEAR, SUPPLIERS_LIST_DEFAULTS } from './suppliers-list-state';
 import {
   blankLine,
   cents,
@@ -51,6 +52,10 @@ export function SuppliersPurchasesView() {
    */
   const session = useSession();
   const isAdmin = session.data?.actor.type === 'admin';
+  const canEdit = useCanEdit();
+  const list = useListState(SUPPLIERS_LIST_DEFAULTS);
+  const { values, page } = list;
+  const tab = values.tab === 'suppliers' ? 'suppliers' : 'purchases';
   const { branchId: selectedBranchId } = usePageBranch();
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
   const branchId = isAdmin ? selectedBranchId : undefined;
@@ -66,31 +71,28 @@ export function SuppliersPurchasesView() {
   const [lines, setLines] = useState<DraftLine[]>([blankLine(1)]);
   const [idempotencyKey, setIdempotencyKey] = useState(createUuid);
   const [correctionOf, setCorrectionOf] = useState<number>();
-  const [supplierPage, setSupplierPage] = useState(1);
-  const [supplierSearch, setSupplierSearch] = useState('');
-  const [supplierStatus, setSupplierStatus] = useState('');
-  const [page, setPage] = useState(1);
-  const [historySupplier, setHistorySupplier] = useState('');
-  const [historyProduct, setHistoryProduct] = useState('');
-  const [status, setStatus] = useState('');
   const [cancelling, setCancelling] = useState<Purchase | null>(null);
   const [reason, setReason] = useState('');
   const [successMessage, setSuccessMessage] = useState<string>();
   const [purchasePanelOpen, setPurchasePanelOpen] = useState(false);
 
   const branchScope = branchId === undefined ? {} : { branchId };
-  const trimmedSupplierSearch = supplierSearch.trim();
+  const search = values.q.trim();
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const supplierStatus = tab === 'suppliers' && values.status in SUPPLIER_STATUS_LABELS ? values.status : '';
   const supplierParams = {
     ...branchScope,
-    ...(trimmedSupplierSearch ? { search: trimmedSupplierSearch } : {}),
+    ...(tab === 'suppliers' && search ? { search } : {}),
     ...(supplierStatus ? { isActive: supplierStatus === 'active' } : {}),
-    page: supplierPage,
-    pageSize: 20,
+    ...(tab === 'suppliers' && (values.sort === 'name' || values.sort === 'createdAt') && dir ? { orderBy: values.sort as 'name' | 'createdAt', orderDir: dir } : {}),
+    page: tab === 'suppliers' ? page : 1,
+    pageSize: LIST_PAGE_SIZE,
   };
   const suppliers = useQuery({
     queryKey: supplierQueryKeys.suppliers(supplierParams),
     queryFn: () => listSuppliers(supplierParams),
-    enabled: scopeReady,
+    enabled: scopeReady && tab === 'suppliers',
+    placeholderData: (previous) => previous,
   });
   const allSuppliers = useQuery({
     queryKey: supplierQueryKeys.suppliers({ ...branchScope, options: true }),
@@ -98,29 +100,30 @@ export function SuppliersPurchasesView() {
     enabled: scopeReady,
   });
   const activeProductParams = { ...(branchId === undefined ? {} : { branchId }), isActive: true };
-  const historyProductParams = branchId === undefined ? {} : { branchId };
   const activeProducts = useQuery({
     queryKey: productQueryKeys.list(activeProductParams),
     queryFn: () => listAllProducts(activeProductParams),
     enabled: scopeReady,
   });
-  const historyProducts = useQuery({
-    queryKey: productQueryKeys.list(historyProductParams),
-    queryFn: () => listAllProducts(historyProductParams),
-    enabled: scopeReady,
-  });
+  const purchaseStatus = tab === 'purchases' && values.status in PURCHASE_STATUS_LABELS ? values.status : '';
+  const purchaseSort = ['id', 'purchaseDate', 'total', 'supplierName'].includes(values.sort) && dir
+    ? { orderBy: values.sort as 'id' | 'purchaseDate' | 'total' | 'supplierName', orderDir: dir } : {};
   const historyParams = {
     ...(branchId === undefined ? {} : { branchId }),
-    ...(historySupplier ? { supplierId: Number(historySupplier) } : {}),
-    ...(historyProduct ? { productId: Number(historyProduct) } : {}),
-    ...(status ? { status } : {}),
-    page,
-    pageSize: 20,
+    ...(tab === 'purchases' && search ? { search } : {}),
+    ...(/^\d+$/.test(values.supplier) ? { supplierId: Number(values.supplier) } : {}),
+    ...(purchaseStatus ? { status: purchaseStatus } : {}),
+    ...(values.from ? { from: values.from } : {}),
+    ...(values.to ? { to: values.to } : {}),
+    ...(tab === 'purchases' ? purchaseSort : {}),
+    page: tab === 'purchases' ? page : 1,
+    pageSize: LIST_PAGE_SIZE,
   };
   const purchases = useQuery({
     queryKey: supplierQueryKeys.purchases(historyParams),
     queryFn: () => listPurchases(historyParams),
-    enabled: scopeReady,
+    enabled: scopeReady && tab === 'purchases',
+    placeholderData: (previous) => previous,
   });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: supplierQueryKeys.all });
@@ -161,9 +164,18 @@ export function SuppliersPurchasesView() {
   const [scopeBranchId, setScopeBranchId] = useState(selectedBranchId);
   if (scopeBranchId !== selectedBranchId) {
     setScopeBranchId(selectedBranchId);
-    clearSupplier(); resetDraft(); setPurchasePanelOpen(false); setHistorySupplier(''); setHistoryProduct(''); setStatus('');
-    setPage(1); setSupplierPage(1); setSupplierSearch(''); setSupplierStatus(''); setConfirmingToggle(null); setCancelling(null); setReason('');
+    clearSupplier(); resetDraft(); setPurchasePanelOpen(false); setConfirmingToggle(null); setCancelling(null); setReason('');
   }
+  // Supplier ids and page numbers belong to the previous branch's lists.
+  const listBranch = useRef(selectedBranchId);
+  useEffect(() => {
+    if (listBranch.current === selectedBranchId) return;
+    listBranch.current = selectedBranchId;
+    if (values.supplier || page > 1) list.set({ supplier: '' });
+  }, [selectedBranchId, values.supplier, page, list]);
+  const changeTab = (next: 'purchases' | 'suppliers') => {
+    if (next !== tab) list.set({ ...SUPPLIERS_CLEAR, tab: next });
+  };
   const updateLine = (key: number, changes: Partial<DraftLine>) => {
     if (commandPending) return;
     setIdempotencyKey(createUuid());
@@ -261,7 +273,7 @@ export function SuppliersPurchasesView() {
       <PageHeader
         title="الموردون والمشتريات"
         description="ترحيل مشتريات مدفوعة بالكامل إلى المخزون مع سجل غير قابل للتعديل."
-        actions={scopeReady ? (
+        actions={scopeReady && canEdit ? (
           <>
             <Button variant="secondary" disabled={commandPending} onClick={openNewSupplier}>
               <Plus className="size-4" aria-hidden />
@@ -277,7 +289,7 @@ export function SuppliersPurchasesView() {
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
       {!scopeReady ? (
-        <Card className="shadow-card">
+        <Card>
           {isAdmin
             ? <BranchRequired what="الموردين والمشتريات" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
@@ -300,21 +312,36 @@ export function SuppliersPurchasesView() {
             />
           ) : null}
 
-          <SupplierListSection
-            suppliers={suppliers}
-            supplierPage={supplierPage}
-            setSupplierPage={setSupplierPage}
-            supplierSearch={supplierSearch}
-            setSupplierSearch={(value) => { setSupplierSearch(value); setSupplierPage(1); }}
-            supplierStatus={supplierStatus}
-            setSupplierStatus={(value) => { setSupplierStatus(value); setSupplierPage(1); }}
-            branchScope={branchScope}
-            commandPending={commandPending}
-            toggleSupplier={toggleSupplier}
-            openNewSupplier={openNewSupplier}
-            onEdit={(supplier) => { setSupplierFormOpen(true); setEditing(supplier); setSupplierName(supplier.name); setPhone(supplier.phone ?? ''); setNotes(supplier.notes ?? ''); }}
-            onToggle={(supplier) => supplier.isActive ? setConfirmingToggle(supplier) : toggleSupplier.mutate(supplier)}
-          />
+          <div role="tablist" aria-label="الموردون والمشتريات" className="scroll-thin flex gap-1 overflow-x-auto border-b border-line">
+            {([['purchases', 'المشتريات', PackageCheck], ['suppliers', 'الموردون', Truck]] as const).map(([key, label, Icon]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                disabled={commandPending}
+                onClick={() => changeTab(key)}
+                className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium disabled:opacity-50 ${tab === key ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink'}`}
+              >
+                <Icon className="size-4" aria-hidden />{label}
+              </button>
+            ))}
+          </div>
+
+          {tab === 'suppliers' ? (
+            <SupplierListSection
+              list={list}
+              suppliers={suppliers}
+              commandPending={commandPending}
+              canEdit={canEdit}
+              toggleSupplier={toggleSupplier}
+              confirmingToggle={confirmingToggle}
+              setConfirmingToggle={setConfirmingToggle}
+              openNewSupplier={openNewSupplier}
+              onEdit={(supplier) => { setSupplierFormOpen(true); setEditing(supplier); setSupplierName(supplier.name); setPhone(supplier.phone ?? ''); setNotes(supplier.notes ?? ''); }}
+              onShowPurchases={(supplier) => list.set({ ...SUPPLIERS_CLEAR, tab: 'purchases', supplier: String(supplier.id) })}
+            />
+          ) : null}
 
           {purchasePanelOpen ? (
             <PurchaseInvoicePanel
@@ -343,31 +370,23 @@ export function SuppliersPurchasesView() {
             />
           ) : null}
 
-          <PurchaseHistorySection
-            printFilters={historyParams}
-            historySupplier={historySupplier}
-            setHistorySupplier={setHistorySupplier}
-            historyProduct={historyProduct}
-            setHistoryProduct={setHistoryProduct}
-            status={status}
-            setStatus={setStatus}
-            setPage={setPage}
-            allSuppliers={allSuppliers}
-            historyProducts={historyProducts}
-            purchases={purchases}
-            page={page}
-            commandPending={commandPending}
-            openCancellation={openCancellation}
-            beginCorrection={beginCorrection}
-            confirmingToggle={confirmingToggle}
-            toggleSupplier={toggleSupplier}
-            setConfirmingToggle={setConfirmingToggle}
-            cancelling={cancelling}
-            reason={reason}
-            setReason={setReason}
-            cancel={cancel}
-            closeCancellation={closeCancellation}
-          />
+          {tab === 'purchases' ? (
+            <PurchaseHistorySection
+              list={list}
+              printFilters={historyParams}
+              allSuppliers={allSuppliers}
+              purchases={purchases}
+              commandPending={commandPending}
+              canEdit={canEdit}
+              openCancellation={openCancellation}
+              beginCorrection={beginCorrection}
+              cancelling={cancelling}
+              reason={reason}
+              setReason={setReason}
+              cancel={cancel}
+              closeCancellation={closeCancellation}
+            />
+          ) : null}
         </>
       )}
     </section>

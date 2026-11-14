@@ -1,36 +1,63 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { History, Link2, Package, Plus, Search } from 'lucide-react';
-import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import {
+  Ban,
+  Barcode,
+  CalendarClock,
+  CircleCheck,
+  CircleDot,
+  FlaskConical,
+  History,
+  Link2,
+  ListFilter,
+  Package,
+  PackageX,
+  Pencil,
+  Plus,
+  Printer,
+  Scale,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   ConfirmDialog,
   DataTable,
-  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
   Input,
   Label,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
   Modal,
   PageHeader,
-  RowActions,
-  SectionHeading,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
   Select,
+  SmartPagination,
+  TableSkeleton,
   TD,
   TH,
   THead,
   TR,
+  useListState,
 } from '@capella/ui';
 
 import { BranchRequired } from '@/components/shell/branch-picker';
 import { usePageBranch } from '@/hooks/use-branches';
-import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
+import { FieldError, LoadError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 
 import { useCanEdit, useSession } from '@/features/auth';
@@ -46,11 +73,12 @@ import {
   createProduct,
   generateProductBarcode,
   getProductActivationPrice,
-  listAllProducts,
   listProducts,
   listStockMovements,
   updateProduct,
   type Product,
+  type MovementOrderBy,
+  type ProductOrderBy,
   type StockMovementReason,
 } from '../api/products-api';
 import { productQueryKeys } from '../query-keys';
@@ -59,10 +87,11 @@ import { BatchPicker } from './batch-picker';
 import type { BatchSelection } from '@capella/contracts';
 import { ProductLabelSheet } from './product-label-sheet';
 
-const reasonLabels: Record<string, string> = {
+const reasonLabels: Record<StockMovementReason, string> = {
   opening_stock: 'رصيد افتتاحي', count_correction: 'تصحيح جرد', wastage: 'هالك',
   damage: 'تالف', sale: 'بيع', purchase: 'شراء', purchase_cancellation: 'إلغاء شراء', refund: 'مرتجع', void: 'إلغاء بيع',
 };
+const REASONS = Object.keys(reasonLabels) as StockMovementReason[];
 const sourceLabels: Record<string, string> = {
   adjustment: 'تسوية يدوية', sale: 'فاتورة بيع', purchase: 'فاتورة شراء',
   purchase_cancellation: 'إلغاء شراء', refund: 'مرتجع', void: 'إلغاء',
@@ -71,6 +100,37 @@ const errorText = (value: unknown) => value instanceof ApiError ? value.message 
 const cairoDate = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo',
 }).format(new Date(value));
+
+type Tab = 'products' | 'history' | 'links';
+const TABS: readonly Tab[] = ['products', 'history', 'links'];
+/**
+ * The page's address (D5). Both lists share the search box, sort and page; changing
+ * tab clears them because each tab searches and sorts different things.
+ */
+const LIST_DEFAULTS: Readonly<Record<
+  'tab' | 'q' | 'status' | 'stock' | 'sort' | 'dir' | 'reason' | 'from' | 'to',
+  string
+>> = { tab: 'products', q: '', status: '', stock: '', sort: '', dir: '', reason: '', from: '', to: '' };
+type ListKey = keyof typeof LIST_DEFAULTS;
+const FILTER_KEYS: readonly ListKey[] = ['status', 'stock', 'reason', 'from', 'to'];
+const CLEAR_ALL: Partial<Record<ListKey, string>> = { q: '', status: '', stock: '', reason: '', from: '', to: '' };
+const PRODUCT_ORDER: readonly ProductOrderBy[] = ['name', 'barcode', 'price', 'cost', 'quantity'];
+const MOVEMENT_ORDER: readonly MovementOrderBy[] = ['createdAt', 'product', 'reason', 'source', 'actor'];
+const STATUS_LABELS: Record<string, string> = { active: 'نشط', inactive: 'موقوف', awaiting: 'بانتظار أول مخزون' };
+const STOCK_LABELS: Record<string, string> = { low: 'منخفض', out: 'نفد' };
+
+function Paging({ page, total, totalPages, onPage }: { page: number; total: number | undefined; totalPages: number; onPage: (page: number) => void }) {
+  return (
+    <SmartPagination
+      page={page}
+      totalPages={totalPages}
+      onPage={onPage}
+      {...(total === undefined ? {} : {
+        summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+      })}
+    />
+  );
+}
 
 export function ProductStockView() {
   const queryClient = useQueryClient();
@@ -82,8 +142,10 @@ export function ProductStockView() {
   const isAdmin = session.data?.actor.type === 'admin';
   // Reception browses and prints labels only.
   const canEdit = useCanEdit();
-  const [selectedTab, setSelectedTab] = useState<'products' | 'history' | 'links'>('products');
-  const tab = !isAdmin && selectedTab === 'links' ? 'products' : selectedTab;
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const requestedTab: Tab = (TABS as readonly string[]).includes(values.tab) ? values.tab as Tab : 'products';
+  const tab: Tab = !isAdmin && requestedTab === 'links' ? 'products' : requestedTab;
   const tabs = [
     { id: 'products' as const, label: 'المنتجات', icon: Package },
     { id: 'history' as const, label: 'سجل المخزون', icon: History },
@@ -93,10 +155,6 @@ export function ProductStockView() {
   const [createOpen, setCreateOpen] = useState(false);
   const branchId = isAdmin ? selectedBranchId : undefined;
   const scopeReady = session.isSuccess && (!isAdmin || selectedBranchId !== undefined);
-  const [search, setSearch] = useState('');
-  const [lowStock, setLowStock] = useState(false);
-  const [productStatus, setProductStatus] = useState('');
-  const [productPage, setProductPage] = useState(1);
   const [editing, setEditing] = useState<Product | null>(null);
   const [confirmingToggle, setConfirmingToggle] = useState<Product | null>(null);
   const [name, setName] = useState('');
@@ -121,9 +179,6 @@ export function ProductStockView() {
   const [counted, setCounted] = useState('');
   const [reason, setReason] = useState<'count_correction' | 'wastage' | 'damage'>('count_correction');
   const [note, setNote] = useState('');
-  const [movementProductId, setMovementProductId] = useState<number>();
-  const [movementReason, setMovementReason] = useState<'' | StockMovementReason>('');
-  const [movementPage, setMovementPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState<string>();
 
   // Open forms and product/batch picks belong to the previous branch: drop them on a branch switch.
@@ -133,31 +188,57 @@ export function ProductStockView() {
     setEditing(null); setCreateOpen(false); setConfirmingToggle(null); setAdjusting(null);
     setManagingBatches(null);
     setLabelling(null);
-    setMovementProductId(undefined); setMovementReason(''); setProductStatus('');
-    setMovementPage(1); setProductPage(1);
   }
+  // A page number from the previous branch's list means nothing in the next one.
+  const pageBranch = useRef(selectedBranchId);
+  useEffect(() => {
+    if (pageBranch.current === selectedBranchId) return;
+    pageBranch.current = selectedBranchId;
+    if (page > 1) list.setPage(1);
+  }, [selectedBranchId, page, list]);
+
+  const search = values.q.trim();
+  const status = values.status in STATUS_LABELS ? values.status : '';
+  const stock = values.stock in STOCK_LABELS ? values.stock : '';
+  const chosenDir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const productOrder = (PRODUCT_ORDER as readonly string[]).includes(values.sort) ? values.sort as ProductOrderBy : undefined;
+  const productSort: ColumnSort | null = productOrder && chosenDir ? { key: productOrder, direction: chosenDir } : null;
+  const movementSort: ColumnSort | null = (MOVEMENT_ORDER as readonly string[]).includes(values.sort) && chosenDir ? { key: values.sort, direction: chosenDir } : null;
+  const movementReason = (REASONS as readonly string[]).includes(values.reason) ? values.reason as StockMovementReason : '';
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+
   const productParams = {
     ...(branchId === undefined ? {} : { branchId }),
-    ...(search.trim() ? { search: search.trim() } : {}),
-    ...(lowStock ? { lowStock: true } : {}),
-    ...(productStatus === 'awaiting' ? { awaitingFirstStock: true }
-      : productStatus ? { isActive: productStatus === 'active' } : {}),
-    page: productPage,
-    pageSize: 20,
+    ...(search ? { search } : {}),
+    ...(stock === 'low' ? { lowStock: true } : stock === 'out' ? { outOfStock: true } : {}),
+    ...(status === 'awaiting' ? { awaitingFirstStock: true }
+      : status ? { isActive: status === 'active' } : {}),
+    ...(productSort ? { orderBy: productSort.key as ProductOrderBy, orderDir: productSort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
   };
   const movementParams = {
     ...(branchId === undefined ? {} : { branchId }),
-    ...(movementProductId === undefined ? {} : { productId: movementProductId }),
+    ...(search ? { search } : {}),
     ...(movementReason ? { reason: movementReason } : {}),
-    page: movementPage, pageSize: 20,
+    ...(values.from ? { from: values.from } : {}),
+    ...(values.to ? { to: values.to } : {}),
+    ...(movementSort ? { orderBy: movementSort.key as MovementOrderBy, orderDir: movementSort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
   };
-  const products = useQuery({ queryKey: productQueryKeys.list(productParams), queryFn: () => listProducts(productParams), enabled: scopeReady && tab === 'products' });
-  const catalogProducts = useQuery({
-    queryKey: productQueryKeys.list({ ...(branchId === undefined ? {} : { branchId }), catalog: true }),
-    queryFn: () => listAllProducts(branchId === undefined ? {} : { branchId }),
-    enabled: scopeReady && tab === 'history',
+  const products = useQuery({
+    queryKey: productQueryKeys.list(productParams),
+    queryFn: () => listProducts(productParams),
+    enabled: scopeReady && tab === 'products',
+    placeholderData: (previous) => previous,
   });
-  const movements = useQuery({ queryKey: productQueryKeys.movements(movementParams), queryFn: () => listStockMovements(movementParams), enabled: scopeReady && tab === 'history' });
+  const movements = useQuery({
+    queryKey: productQueryKeys.movements(movementParams),
+    queryFn: () => listStockMovements(movementParams),
+    enabled: scopeReady && tab === 'history',
+    placeholderData: (previous) => previous,
+  });
   /** Which products are tied to another branch; the badge is the Admin's view. */
   const linkedProducts = useQuery({
     queryKey: ['sync-linked', branchId],
@@ -290,15 +371,17 @@ export function ProductStockView() {
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
-      <div role="tablist" aria-label="المنتجات والمخزون" className="flex gap-1 overflow-x-auto border-b border-line">
+      <div role="tablist" aria-label="المنتجات والمخزون" className="scroll-thin flex gap-1 overflow-x-auto border-b border-line">
         {tabs.map((item, index) => (
           <button key={item.id} id={`stock-tab-${item.id}`} type="button" role="tab"
             aria-selected={tab === item.id} aria-controls={`stock-panel-${item.id}`} tabIndex={tab === item.id ? 0 : -1}
             disabled={commandPending}
-            className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium disabled:opacity-50 ${tab === item.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'}`}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium disabled:opacity-50 ${tab === item.id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink'}`}
             onClick={() => {
+              if (item.id === tab) return;
               clearProductForm(); setConfirmingToggle(null); setAdjusting(null); setManagingBatches(null); setLabelling(null); setActivating(null);
-              setSelectedTab(item.id);
+              // Each tab searches, filters and sorts different things, so it starts clean.
+              list.set({ ...CLEAR_ALL, sort: '', dir: '', tab: item.id });
             }}
             onKeyDown={(event) => {
               const nextIndex = event.key === 'ArrowLeft' ? (index + 1) % tabs.length
@@ -319,7 +402,7 @@ export function ProductStockView() {
       </div> : null}
 
       {tab === 'links' ? null : !scopeReady ? (
-        <Card className="shadow-card">
+        <Card>
           {isAdmin
             ? <BranchRequired what="المخزون" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
@@ -461,121 +544,144 @@ export function ProductStockView() {
             </Modal>
           ) : null}
 
-          <Card className="overflow-hidden shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 p-3 sm:p-4">
-              <div className="flex flex-1 flex-wrap items-center gap-2">
-                <div className="relative w-full max-w-xs">
-                  <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted" aria-hidden />
-                  <Input aria-label="بحث في المنتجات" placeholder="بحث" className="ps-9" value={search} onChange={(event) => { setSearch(event.target.value); setProductPage(1); }} />
-                </div>
-                <Select
-                  aria-label="تصفية حسب حالة المنتج"
-                  className="w-auto min-w-40 max-w-full"
-                  value={productStatus}
-                  onChange={(event) => { setProductStatus(event.target.value); setProductPage(1); }}
-                >
-                  <option value="">كل الحالات</option>
-                  <option value="active">نشط</option>
-                  <option value="inactive">موقوف</option>
-                  <option value="awaiting">بانتظار أول مخزون</option>
-                </Select>
-              </div>
-              <Button
-                variant={lowStock ? 'primary' : 'secondary'}
-                size="sm"
-                aria-pressed={lowStock}
-                aria-label="عرض المنتجات منخفضة المخزون فقط"
-                onClick={() => { setLowStock((value) => !value); setProductPage(1); }}
-              >
-                المخزون المنخفض
-              </Button>
-            </div>
-
-            {products.isPending ? <LoadingState label="جارٍ تحميل المنتجات…" className="py-16" />
-              : products.isError ? <EmptyState title="تعذر تحميل المنتجات" action={<Button onClick={() => void products.refetch()}>إعادة المحاولة</Button>} />
-                : products.data?.meta.total === 0 ? (
-                  <EmptyState
-                    title={lowStock || search.trim() || productStatus ? 'لا توجد منتجات مطابقة' : 'لا توجد منتجات'}
-                    description={
-                      lowStock ? 'لا يوجد منتج تحت حد المخزون المنخفض.'
-                        : search.trim() ? 'جرّب بحثًا آخر.'
-                          : productStatus ? 'جرّب تصفية أخرى.'
-                            : canEdit ? 'أضف أول منتج لهذا الفرع.' : undefined
-                    }
-                    action={
-                      canEdit && !lowStock && !search.trim() && !productStatus ? (
-                        <Button size="sm" disabled={commandPending} onClick={() => setCreateOpen(true)}>
-                          <Plus className="size-4" aria-hidden />
-                          إضافة أول منتج
-                        </Button>
-                      ) : undefined
-                    }
+          {(() => {
+            const filters: FilterDef[] = [
+              {
+                kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+                options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+                value: status, onChange: (value) => list.set({ status: value }),
+              },
+              {
+                kind: 'select', key: 'stock', label: 'المخزون', icon: PackageX, allLabel: 'كل الأرصدة',
+                options: Object.entries(STOCK_LABELS).map(([value, label]) => ({ value, label })),
+                value: stock, onChange: (value) => list.set({ stock: value }),
+              },
+            ];
+            const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+            const clearAll = () => list.set(CLEAR_ALL);
+            const quickViews = [
+              { key: 'low', label: 'مخزون منخفض', active: stock === 'low', onToggle: () => list.set({ stock: stock === 'low' ? '' : 'low' }) },
+              { key: 'out', label: 'نفد', active: stock === 'out', onToggle: () => list.set({ stock: stock === 'out' ? '' : 'out' }) },
+              { key: 'awaiting', label: 'بانتظار أول مخزون', active: status === 'awaiting', onToggle: () => list.set({ status: status === 'awaiting' ? '' : 'awaiting' }) },
+            ];
+            const items = products.data?.items ?? [];
+            const total = products.data?.meta.total;
+            const openProduct = (product: Product) => { if (canEdit) beginEdit(product); else setManagingBatches(product); };
+            const menu = (product: Product): RowMenuItem[] => {
+              const toggleItem: RowMenuItem[] = !canEdit ? [] : product.awaitingFirstStock
+                // Activation needs a price, so it opens a dialog instead of toggling directly.
+                ? (isAdmin ? [{ label: 'تفعيل', icon: CircleCheck, separated: true, disabled: commandPending, onSelect: () => { setActivationPrice(null); setActivating(product); } }] : [])
+                : [product.isActive
+                  ? { label: 'إيقاف', icon: Ban, tone: 'danger', separated: true, disabled: commandPending, onSelect: () => setConfirmingToggle(product) }
+                  : { label: 'تفعيل', icon: CircleCheck, separated: true, disabled: commandPending, onSelect: () => toggle.mutate(product) }];
+              return [
+                ...(canEdit ? [{ label: 'تعديل', icon: Pencil, disabled: commandPending, onSelect: () => beginEdit(product) }] : []),
+                ...(isAdmin ? [{ label: 'تسوية المخزون', icon: Scale, disabled: commandPending, onSelect: () => { setCreateOpen(false); setEditing(null); setAdjustmentBatches(undefined); setAdjustmentExpiry(''); setAdjusting(product); } }] : []),
+                { label: 'دفعات الصلاحية', icon: CalendarClock, onSelect: () => setManagingBatches(product) },
+                ...(product.barcode
+                  ? [{ label: 'طباعة ملصق', icon: Printer, disabled: commandPending || labelJob !== null, onSelect: () => { setLabelCopies('1'); setLabelling(product); } }]
+                  : canEdit ? [{ label: 'توليد باركود', icon: Barcode, disabled: commandPending, onSelect: () => generate.mutate(product) }] : []),
+                ...(isAdmin ? [{ label: 'ربط كمستهلك', icon: FlaskConical, href: `/consumables?productId=${product.id}&branchId=${product.branchId}` }] : []),
+                ...toggleItem,
+              ];
+            };
+            const badges = (product: Product) => (
+              <>
+                {product.awaitingFirstStock ? <Badge variant="warning">بانتظار أول مخزون</Badge> : null}
+                {!product.isActive && !product.awaitingFirstStock ? <Badge variant="neutral">موقوف</Badge> : null}
+                {linkedIds.has(product.id) ? <Badge variant="brand">مرتبط</Badge> : null}
+                {product.quantity <= 0 ? <Badge variant="danger">نفد</Badge>
+                  : product.quantity <= product.lowStockThreshold ? <Badge variant="warning">منخفض</Badge> : null}
+              </>
+            );
+            return (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <ListToolbar
+                    search={<SearchInput shortcut label="بحث في المنتجات" placeholder="اسم المنتج أو امسح الباركود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+                    filter={<FilterMenu filters={filters} onReset={() => list.reset(FILTER_KEYS)} {...(total === undefined ? {} : { resultCount: total })} />}
+                    count={total}
+                    noun="منتج"
                   />
-                )
-                  : (
-                    <>
-                    <DataTable>
-                      <THead>
-                        <TH>المنتج</TH>
-                        <TH>الباركود</TH>
-                        <TH numeric>السعر</TH>
-                        <TH numeric>التكلفة</TH>
-                        {canEdit ? <TH numeric>عمولة البائع %</TH> : null}
-                        <TH numeric>الرصيد</TH>
-                        <TH pinned>الإجراءات</TH>
-                      </THead>
-                      <tbody>
-                        {products.data.items.map((product) => (
-                          <TR key={product.id}>
-                            <TD>
-                              <span className="flex flex-wrap items-center gap-2">
-                                <span className="font-medium">{product.name}</span>
-                                {product.awaitingFirstStock ? (
-                                  <Badge variant="warning">بانتظار أول مخزون</Badge>
-                                ) : null}
-                                {linkedIds.has(product.id) ? (
-                                  <Badge variant="neutral">مرتبط</Badge>
-                                ) : null}
-                                {product.quantity <= product.lowStockThreshold ? (
-                                  <Badge variant="danger">منخفض</Badge>
-                                ) : null}
-                              </span>
-                            </TD>
-                            <TD className="tabular text-muted">{product.barcode ?? '—'}</TD>
-                            <TD numeric>{product.sellingPrice}</TD>
-                            <TD numeric className="text-muted">{product.lastPurchaseCost}</TD>
-                            {canEdit ? <TD numeric className="text-muted">{product.commissionPercent ?? '0.00'}%</TD> : null}
-                            <TD numeric className="font-medium">{product.quantity}</TD>
-                            <TD pinned>
-                              <RowActions>
-                                {isAdmin ? <Link className="rounded-control px-2.5 py-1.5 text-sm font-medium hover:bg-surface" href={`/consumables?productId=${product.id}&branchId=${product.branchId}`}>ربط كمستهلك</Link> : null}
-                                {isAdmin ? <Button size="sm" disabled={commandPending} onClick={() => { setCreateOpen(false); setEditing(null); setAdjustmentBatches(undefined); setAdjustmentExpiry(''); setAdjusting(product); }}>تسوية</Button> : null}
-                                {product.barcode
-                                  ? <Button variant="ghost" size="sm" disabled={commandPending || labelJob !== null} onClick={() => { setLabelCopies('1'); setLabelling(product); }}>طباعة ملصق</Button>
-                                  : canEdit ? <Button variant="ghost" size="sm" disabled={commandPending} onClick={() => generate.mutate(product)}>توليد باركود</Button> : null}
-                                <Button variant="ghost" size="sm" onClick={() => setManagingBatches(product)}>دفعات الصلاحية</Button>
-                                {canEdit ? <Button variant="ghost" size="sm" disabled={commandPending} onClick={() => beginEdit(product)}>تعديل</Button> : null}
-                                {!canEdit ? null : product.awaitingFirstStock ? (isAdmin ? (
-                                  // Activation needs a price, so it opens a dialog
-                                  // instead of toggling the state directly.
-                                  <Button variant="ghost" size="sm" disabled={commandPending} onClick={() => { setActivationPrice(null); setActivating(product); }}>
-                                    تفعيل
-                                  </Button>
-                                ) : null) : (
-                                  <Button variant="ghost" size="sm" disabled={commandPending} onClick={() => product.isActive ? setConfirmingToggle(product) : toggle.mutate(product)}>
-                                    {product.isActive ? 'إيقاف' : 'تفعيل'}
-                                  </Button>
-                                )}
-                              </RowActions>
-                            </TD>
-                          </TR>
+                  <QuickViews views={quickViews} />
+                  <FilterTags tags={tags} onClearAll={clearAll} />
+                </div>
+                {products.isError ? <LoadError message="تعذر تحميل المنتجات." onRetry={() => void products.refetch()} /> : null}
+                <Card className="overflow-hidden">
+                  {products.isPending ? (
+                    <TableSkeleton columns={6} label="جارٍ تحميل المنتجات…" />
+                  ) : items.length === 0 ? (
+                    products.isError ? null : tags.length ? (
+                      <ListEmpty variant="filtered" title="لا توجد منتجات مطابقة" onClear={clearAll} />
+                    ) : (
+                      <ListEmpty
+                        variant="empty"
+                        icon={Package}
+                        title="لا توجد منتجات بعد"
+                        {...(canEdit ? {
+                          description: 'أضف أول منتج لهذا الفرع.',
+                          action: <Button size="sm" disabled={commandPending} onClick={() => setCreateOpen(true)}><Plus className="size-4" aria-hidden />إضافة أول منتج</Button>,
+                        } : {})}
+                      />
+                    )
+                  ) : (
+                    <div aria-busy={products.isFetching} className={products.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                      <DataTable className="hidden lg:block">
+                        <THead>
+                          <TH sortKey="name" sort={productSort} onSort={onSort} firstDirection="asc">المنتج</TH>
+                          <TH sortKey="barcode" sort={productSort} onSort={onSort} firstDirection="asc">الباركود</TH>
+                          <TH numeric sortKey="price" sort={productSort} onSort={onSort}>السعر</TH>
+                          <TH numeric sortKey="cost" sort={productSort} onSort={onSort}>التكلفة</TH>
+                          {canEdit ? <TH numeric>عمولة البائع</TH> : null}
+                          <TH numeric sortKey="quantity" sort={productSort} onSort={onSort}>الرصيد</TH>
+                          <TH><span className="sr-only">إجراءات</span></TH>
+                        </THead>
+                        <tbody>
+                          {items.map((product) => (
+                            <TR key={product.id} className="cursor-pointer" onClick={() => openProduct(product)}>
+                              <TD>
+                                <span className="flex flex-wrap items-center gap-2">
+                                  <span className="font-medium">{product.name}</span>
+                                  {badges(product)}
+                                </span>
+                              </TD>
+                              <TD className="tabular text-muted" dir="ltr">{product.barcode ?? '—'}</TD>
+                              <TD numeric>{product.sellingPrice}</TD>
+                              <TD numeric className="text-muted">{product.lastPurchaseCost}</TD>
+                              {canEdit ? <TD numeric className="text-muted">{product.commissionPercent ?? '0.00'}%</TD> : null}
+                              <TD numeric className="font-semibold">{product.quantity}</TD>
+                              <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                                <RowMenu items={menu(product)} label={`إجراءات ${product.name}`} />
+                              </TD>
+                            </TR>
+                          ))}
+                        </tbody>
+                      </DataTable>
+                      <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                        {items.map((product) => (
+                          <RowCard
+                            key={product.id}
+                            onSelect={() => openProduct(product)}
+                            title={product.name}
+                            badge={<span className="flex gap-1">{badges(product)}</span>}
+                            meta={(
+                              <>
+                                <p className="text-ink tabular">{product.sellingPrice} ج.م{canEdit ? <span className="text-muted"> · تكلفة {product.lastPurchaseCost}</span> : null}</p>
+                                {product.barcode ? <p className="text-xs text-muted tabular" dir="ltr">{product.barcode}</p> : null}
+                              </>
+                            )}
+                            aside={<p className="text-sm font-semibold tabular">{product.quantity} <span className="text-xs font-normal text-muted">بالمخزون</span></p>}
+                            actions={<RowMenu items={menu(product)} label={`إجراءات ${product.name}`} />}
+                          />
                         ))}
-                      </tbody>
-                    </DataTable>
-                    <Pagination summary={<>صفحة <span className="tabular">{productPage}</span></>} previousDisabled={productPage <= 1} nextDisabled={productPage >= (products.data?.meta.totalPages ?? 1)} onPrevious={() => setProductPage((page) => page - 1)} onNext={() => setProductPage((page) => page + 1)} page={productPage} totalPages={products.data?.meta.totalPages} onPage={setProductPage} persistenceKey="pos:products:list" resultSetKey={JSON.stringify({ branchId, search: search.trim(), lowStock, status: productStatus })} />
-                    </>
+                      </ul>
+                      <Paging page={page} total={total} totalPages={products.data?.meta.totalPages ?? 0} onPage={list.setPage} />
+                    </div>
                   )}
-          </Card>
+                </Card>
+              </div>
+            );
+          })()}
 
           {toggle.isError ? <FieldError>{errorText(toggle.error)}</FieldError> : null}
           {generate.isError ? <FieldError>{errorText(generate.error)}</FieldError> : null}
@@ -622,88 +728,106 @@ export function ProductStockView() {
           </div>
 
           <div role="tabpanel" id="stock-panel-history" aria-labelledby="stock-tab-history" hidden={tab !== 'history'}>
-          {tab === 'history' ? <Card className="overflow-hidden shadow-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/70 p-3 sm:p-4">
-              <SectionHeading title="سجل حركات المخزون" />
-              <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  aria-label="تصفية الحركات حسب المنتج"
-                  className="w-auto min-w-48 max-w-full"
-                  value={movementProductId ?? ''}
-                  onChange={(event) => { setMovementProductId(event.target.value ? Number(event.target.value) : undefined); setMovementPage(1); }}
-                >
-                  <option value="">كل المنتجات</option>
-                  {(catalogProducts.data?.items ?? products.data?.items ?? []).map((product) => <option key={product.id} value={product.id}>{product.name}</option>)}
-                </Select>
-                <Select
-                  aria-label="تصفية الحركات حسب السبب"
-                  className="w-auto min-w-48 max-w-full"
-                  value={movementReason}
-                  onChange={(event) => {
-                    setMovementReason(event.target.value as '' | StockMovementReason);
-                    setMovementPage(1);
-                  }}
-                >
-                  <option value="">كل الأسباب</option>
-                  {Object.entries(reasonLabels).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            {movements.isError ? <EmptyState title="تعذر تحميل الحركات" action={<Button onClick={() => void movements.refetch()}>إعادة المحاولة</Button>} />
-              : movements.isPending ? <LoadingState label="جارٍ تحميل حركات المخزون…" className="py-16" />
-                : movements.data?.items.length ? (
-                  <>
-                    <DataTable>
-                      <THead>
-                        <TH>المنتج</TH>
-                        <TH>السبب</TH>
-                        <TH numeric>التغيير/الرصيد</TH>
-                        <TH>المصدر</TH>
-                        <TH>المنفذ</TH>
-                        <TH>الوقت</TH>
-                      </THead>
-                      <tbody>
-                        {movements.data.items.map((movement) => (
-                          <TR key={movement.id}>
-                            <TD className="font-medium">{movement.productName}{movement.batches?.map((batch) => <p key={batch.batchId} className="text-xs text-muted">دفعة #{batch.batchId} × {Number(batch.quantity)} · صلاحية {batch.expiryDate ?? 'غير محددة'}</p>)}</TD>
-                            <TD>
-                              {reasonLabels[movement.reason] ?? movement.reason}
-                              {movement.note ? <span className="block text-xs text-muted">{movement.note}</span> : null}
-                            </TD>
-                            <TD numeric className="whitespace-nowrap">
-                              <span>{movement.quantityDelta > 0 ? '+' : ''}{movement.quantityDelta} → {movement.balanceAfter}</span>
-                            </TD>
-                            <TD className="text-muted">
-                              {sourceLabels[movement.sourceType] ?? movement.sourceType}{movement.sourceId ? ` #${movement.sourceId}` : ''}
-                            </TD>
-                            <TD className="text-muted">{movement.actingUsername}</TD>
-                            <TD className="whitespace-nowrap text-muted">{cairoDate(movement.createdAt)}</TD>
-                          </TR>
-                        ))}
-                      </tbody>
-                    </DataTable>
-                    <Pagination
-                      summary={<>صفحة <span className="tabular">{movementPage}</span></>}
-                      previousDisabled={movementPage <= 1}
-                      nextDisabled={movementPage >= (movements.data.totalPages || 1)}
-                      onPrevious={() => setMovementPage((page) => page - 1)}
-                      onNext={() => setMovementPage((page) => page + 1)}
-                      page={movementPage}
-                      totalPages={movements.data.totalPages}
-                      onPage={setMovementPage}
-                      persistenceKey="pos:products:movements"
-                      resultSetKey={JSON.stringify({ branchId, productId: movementProductId ?? null, reason: movementReason })}
-                    />
-                  </>
-                ) : (
-                  <EmptyState
-                    title={movementProductId !== undefined || movementReason ? 'لا توجد حركات مطابقة' : 'لا توجد حركات بعد'}
+          {tab === 'history' ? (() => {
+            const filters: FilterDef[] = [
+              {
+                kind: 'date-range', key: 'date', label: 'التاريخ', allLabel: 'كل التواريخ',
+                from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+              },
+              {
+                kind: 'select', key: 'reason', label: 'السبب', icon: ListFilter, allLabel: 'كل الأسباب',
+                options: REASONS.map((value) => ({ value, label: reasonLabels[value] })),
+                value: movementReason, onChange: (value) => list.set({ reason: value }),
+              },
+            ];
+            const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+            const clearAll = () => list.set(CLEAR_ALL);
+            const items = movements.data?.items ?? [];
+            const total = movements.data?.meta.total;
+            const delta = (value: number) => (
+              <span className={value > 0 ? 'text-success' : value < 0 ? 'text-danger' : 'text-muted'}>{value > 0 ? '+' : ''}{value}</span>
+            );
+            return (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <ListToolbar
+                    search={<SearchInput shortcut label="بحث في سجل المخزون" placeholder="اسم المنتج" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+                    filter={<FilterMenu filters={filters} onReset={() => list.reset(FILTER_KEYS)} {...(total === undefined ? {} : { resultCount: total })} />}
+                    count={total}
+                    noun="حركة"
                   />
-                )}
-          </Card> : null}
+                  <QuickViews views={[
+                    { key: 'adjustments', label: 'تصحيح جرد', active: movementReason === 'count_correction', onToggle: () => list.set({ reason: movementReason === 'count_correction' ? '' : 'count_correction' }) },
+                    { key: 'wastage', label: 'هالك', active: movementReason === 'wastage', onToggle: () => list.set({ reason: movementReason === 'wastage' ? '' : 'wastage' }) },
+                    { key: 'purchases', label: 'شراء', active: movementReason === 'purchase', onToggle: () => list.set({ reason: movementReason === 'purchase' ? '' : 'purchase' }) },
+                  ]} />
+                  <FilterTags tags={tags} onClearAll={clearAll} />
+                </div>
+                {movements.isError ? <LoadError message="تعذر تحميل حركات المخزون." onRetry={() => void movements.refetch()} /> : null}
+                <Card className="overflow-hidden">
+                  {movements.isPending ? (
+                    <TableSkeleton columns={6} label="جارٍ تحميل حركات المخزون…" />
+                  ) : items.length === 0 ? (
+                    movements.isError ? null : tags.length ? (
+                      <ListEmpty variant="filtered" title="لا توجد حركات مطابقة" onClear={clearAll} />
+                    ) : (
+                      <ListEmpty variant="empty" icon={History} title="لا توجد حركات بعد" description="كل بيع وشراء وتسوية يغيّر المخزون يُسجَّل هنا." />
+                    )
+                  ) : (
+                    <div aria-busy={movements.isFetching} className={movements.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                      <DataTable className="hidden lg:block">
+                        <THead>
+                          <TH sortKey="createdAt" sort={movementSort} onSort={onSort}>الوقت</TH>
+                          <TH sortKey="product" sort={movementSort} onSort={onSort} firstDirection="asc">المنتج</TH>
+                          <TH sortKey="reason" sort={movementSort} onSort={onSort} firstDirection="asc">السبب</TH>
+                          <TH numeric>التغيير</TH>
+                          <TH numeric>الرصيد بعد</TH>
+                          <TH sortKey="source" sort={movementSort} onSort={onSort} firstDirection="asc">المصدر</TH>
+                          <TH sortKey="actor" sort={movementSort} onSort={onSort} firstDirection="asc">المنفذ</TH>
+                        </THead>
+                        <tbody>
+                          {items.map((movement) => (
+                            <TR key={movement.id}>
+                              <TD className="whitespace-nowrap text-muted tabular">{cairoDate(movement.createdAt)}</TD>
+                              <TD className="font-medium">
+                                {movement.productName}
+                                {movement.batches?.map((batch) => <p key={batch.batchId} className="text-xs font-normal text-muted tabular">دفعة #{batch.batchId} × {Number(batch.quantity)} · صلاحية {batch.expiryDate ?? 'غير محددة'}</p>)}
+                              </TD>
+                              <TD>
+                                {reasonLabels[movement.reason as StockMovementReason] ?? movement.reason}
+                                {movement.note ? <span className="block text-xs text-muted">{movement.note}</span> : null}
+                              </TD>
+                              <TD numeric className="font-semibold">{delta(movement.quantityDelta)}</TD>
+                              <TD numeric>{movement.balanceAfter}</TD>
+                              <TD className="text-muted">{sourceLabels[movement.sourceType] ?? movement.sourceType}{movement.sourceId ? <span className="tabular"> #{movement.sourceId}</span> : null}</TD>
+                              <TD className="text-muted">{movement.actingUsername}</TD>
+                            </TR>
+                          ))}
+                        </tbody>
+                      </DataTable>
+                      <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                        {items.map((movement) => (
+                          <RowCard
+                            key={movement.id}
+                            title={movement.productName}
+                            badge={<Badge variant="neutral">{reasonLabels[movement.reason as StockMovementReason] ?? movement.reason}</Badge>}
+                            meta={(
+                              <>
+                                <p className="text-xs text-muted tabular">{cairoDate(movement.createdAt)} · {movement.actingUsername}</p>
+                                <p className="text-xs text-muted">{sourceLabels[movement.sourceType] ?? movement.sourceType}{movement.sourceId ? ` #${movement.sourceId}` : ''}{movement.note ? ` · ${movement.note}` : ''}</p>
+                              </>
+                            )}
+                            aside={<p className="text-sm font-semibold tabular">{delta(movement.quantityDelta)} <span className="text-xs font-normal text-muted">← {movement.balanceAfter}</span></p>}
+                          />
+                        ))}
+                      </ul>
+                      <Paging page={page} total={total} totalPages={movements.data?.meta.totalPages ?? 0} onPage={list.setPage} />
+                    </div>
+                  )}
+                </Card>
+              </div>
+            );
+          })() : null}
           </div>
         </>
       )}

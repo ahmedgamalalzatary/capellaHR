@@ -45,6 +45,10 @@ export const listStockTransfers = (params: {
   productId?: number;
   from?: string;
   to?: string;
+  search?: string;
+  direction?: 'sent' | 'received';
+  orderBy?: 'transferDate' | 'totalCost';
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 } = {}) => api.getPage<StockTransfer>(`/erp/stock-transfers${query(params)}`);

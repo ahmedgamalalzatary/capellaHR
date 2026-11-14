@@ -18,7 +18,7 @@ export type ExpenseCorrectionOutcome = CorrectionResult | 'invalid-target' | 'al
 export interface ExpenseRepository {
   create(input: ExpenseWrite): Promise<ExpenseWriteOutcome>;
   findById(id: number): Promise<ExpenseRecord | null>;
-  list(branchId: number, query: ListExpensesQuery): Promise<{ items: ExpenseRecord[]; total: number }>;
+  list(branchId: number, query: ListExpensesQuery): Promise<{ items: ExpenseRecord[]; total: number; netTotal?: string }>;
   correct(id: number, input: ExpenseCorrectionWrite): Promise<ExpenseCorrectionOutcome>;
 }
 
@@ -52,9 +52,11 @@ export const createExpenseService = ({ repository, resolveBranchContext }: {
       if (!record || record.branchId !== scope.branchId) return fail('EXPENSE_NOT_FOUND');
       return record;
     },
-    async list(actor: ErpAccountIdentity, query: ListExpensesQuery): Promise<{ items: ExpenseRecord[]; total: number }> {
+    async list(actor: ErpAccountIdentity, query: ListExpensesQuery): Promise<{ items: ExpenseRecord[]; total: number; summary?: { netTotal: string } }> {
       const scope = await context(actor, query.branchId);
-      return repository.list(scope.branchId, query);
+      const { items, total, netTotal = '0' } = await repository.list(scope.branchId, query);
+      // Money totals are the admin's view; a cashier sees the lines only.
+      return actor.role === 'admin' ? { items, total, summary: { netTotal: Number(netTotal).toFixed(2) } } : { items, total };
     },
     async correct(actor: ErpAccountIdentity, id: number, input: CorrectExpenseInput): Promise<CorrectionResult> {
       const scope = await context(actor, input.branchId);

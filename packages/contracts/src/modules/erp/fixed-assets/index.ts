@@ -43,6 +43,10 @@ export const fixedAssetIdParamsSchema = z.object({ id: coercedMysqlIntSchema }).
 export const fixedAssetBranchQuerySchema = z.object(branchScope).strict();
 export const listFixedAssetsQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
+  /** `none` finds the lines nobody rated yet. */
+  condition: z.enum(['good', 'needs_repair', 'broken', 'none']).optional(),
+  orderBy: z.enum(['name', 'location', 'quantity', 'unitPrice', 'total', 'purchasedOn', 'createdAt']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,

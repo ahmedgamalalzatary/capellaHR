@@ -51,6 +51,14 @@ export const cashierSessionListQuerySchema = z.object({
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   branchId: coercedMysqlIntSchema.optional(),
+  /** The shift number, or who opened it. */
+  search: z.string().trim().min(1).max(255).optional(),
+  /** Cairo calendar days the shift opened on, inclusive. */
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  state: z.enum(['open', 'closed', 'auto_closed']).optional(),
+  /** Opening time; newest first by default. */
+  orderDir: z.enum(['asc', 'desc']).optional(),
 }).strict();
 
 /** Every method is always present, so a till reads as a full set of drawers. */

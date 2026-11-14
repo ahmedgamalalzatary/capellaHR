@@ -19,6 +19,12 @@ export const commissionListQuerySchema = z.object({
   month: payrollMonthSchema,
   branchId: coercedMysqlIntSchema.optional(),
   employeeId: coercedMysqlIntSchema.optional(),
+  /** Employee name, or the exact employee code. */
+  search: z.string().trim().min(1).max(255).optional(),
+  /** Only employees with money still to pay out this month. */
+  hasAvailable: z.preprocess((value) => value === 'true' ? true : value === 'false' ? false : value, z.boolean()).optional(),
+  orderBy: z.enum(['code', 'name', 'earned', 'net', 'paid', 'available']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict();

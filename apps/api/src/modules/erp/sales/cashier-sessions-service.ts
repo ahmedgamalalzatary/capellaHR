@@ -110,6 +110,11 @@ export interface CashierSessionListQueryInput {
   page: number;
   pageSize: number;
   branchId?: number | undefined;
+  search?: string | undefined;
+  from?: string | undefined;
+  to?: string | undefined;
+  state?: 'open' | 'closed' | 'auto_closed' | undefined;
+  orderDir?: 'asc' | 'desc' | undefined;
 }
 
 export interface CashierSessionRepository {
@@ -119,6 +124,11 @@ export interface CashierSessionRepository {
     openedByAccountId: number | undefined;
     page: number;
     pageSize: number;
+    search?: string | undefined;
+    from?: string | undefined;
+    to?: string | undefined;
+    state?: 'open' | 'closed' | 'auto_closed' | undefined;
+    orderDir?: 'asc' | 'desc' | undefined;
   }): Promise<{ items: CashierSessionMoneyRecord[]; total: number }>;
   findMoneyById(sessionId: number): Promise<CashierSessionMoneyRecord | null>;
   readReportAccounting(input: {
@@ -264,6 +274,11 @@ export const createCashierSessionService = (dependencies: {
         openedByAccountId: actor.role === 'cashier' ? actor.accountId : undefined,
         page: query.page,
         pageSize: query.pageSize,
+        search: query.search,
+        from: query.from,
+        to: query.to,
+        state: query.state,
+        orderDir: query.orderDir,
       });
       return { items: items.map(withDuration), total, page: query.page, pageSize: query.pageSize };
     },

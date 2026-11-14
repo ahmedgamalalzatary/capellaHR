@@ -1,6 +1,6 @@
 import { type createDatabase } from '@capella/database';
 import { accounts, authSessions, branches } from '@capella/database/schema';
-import { and, asc, count, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { writeAudit } from '../audit/index.js';
 import type { CashierAccountRepository, PublicCashierAccount } from './cashier-accounts-service.js';
@@ -144,14 +144,26 @@ export const createDrizzleCashierAccountRepository = (
     });
   },
     async listCashiers(query) {
+      const where = and(
+        branchCashier,
+        query.search === undefined ? undefined : sql`locate(${query.search}, ${accounts.username}) > 0`,
+        query.branchId === undefined ? undefined : eq(accounts.branchId, query.branchId),
+        query.role === undefined ? undefined : eq(accounts.role, query.role),
+        query.active === undefined ? undefined : eq(accounts.active, query.active),
+      );
+      const direction = query.orderDir === 'desc' ? desc : asc;
+      const order = query.orderBy === 'username' ? [direction(accounts.username)]
+        : query.orderBy === 'role' ? [direction(accounts.role), asc(branches.name)]
+          : query.orderBy === 'branch' ? [direction(branches.name), asc(accounts.role)]
+            : [asc(accounts.branchId), asc(accounts.role)];
       const [items, totals] = await Promise.all([
         database.select({
           id: accounts.id, username: accounts.username, role: accounts.role,
           branchId: accounts.branchId, branchName: branches.name, active: accounts.active,
         }).from(accounts).innerJoin(branches, eq(branches.id, accounts.branchId))
-          .where(branchCashier).orderBy(asc(accounts.branchId), asc(accounts.role))
+          .where(where).orderBy(...order, asc(accounts.id))
           .limit(query.pageSize).offset((query.page - 1) * query.pageSize),
-        database.select({ total: count() }).from(accounts).where(branchCashier),
+        database.select({ total: count() }).from(accounts).where(where),
       ]);
       const publicItems = items.flatMap((row) => {
         const account = toPublic(row);

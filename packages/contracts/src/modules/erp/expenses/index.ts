@@ -41,6 +41,8 @@ export const listExpensesQuerySchema = z.object({
   fromDate: cairoDateSchema.optional(),
   toDate: cairoDateSchema.optional(),
   status: z.enum(['active', 'corrected']).optional(),
+  orderBy: z.enum(['expenseDate', 'createdAt', 'name', 'amount', 'actor']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,

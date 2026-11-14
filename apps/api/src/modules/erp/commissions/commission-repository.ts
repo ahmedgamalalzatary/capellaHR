@@ -24,6 +24,8 @@ import { CASHIER_SESSION_MAX_DURATION_MS } from '../sales/index.js';
 import { availableCommission, canPayCommission, carriedCommissionDebt } from './commission-domain.js';
 import type { CommissionRepository, CreatePayoutInput } from './commission-service.js';
 
+const zeroTotals = () => ({ earned: 0n, net: 0n, paid: 0n, available: 0n });
+
 type Database = ReturnType<typeof createDatabase>;
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 
@@ -304,19 +306,44 @@ export const createDrizzleCommissionRepository = (
             ? []
             : [eq(commissionLedgerEntries.employeeId, query.employeeId)]),
         ))).map(({ employeeId }) => employeeId).filter((id): id is number => id !== null))];
-      if (ids.length === 0) return { items: [], total: 0 };
+      if (ids.length === 0) return { items: [], total: 0, totals: zeroTotals() };
       const ordered = await database.select({ id: employees.id }).from(employees)
         .where(inArray(employees.id, ids)).orderBy(asc(employees.employeeCode));
-      const pageIds = ordered.slice(
-        (query.page - 1) * query.pageSize,
-        query.page * query.pageSize,
-      );
-      const items: CommissionSummary[] = [];
-      for (const { id } of pageIds) {
+      // A branch pays a handful of people a month, so every summary is worked out and
+      // the search, money filters, sort and totals run over the whole month at once.
+      let all: CommissionSummary[] = [];
+      for (const { id } of ordered) {
         const result = await summarize(id, query.month, branchId);
-        if (result) items.push(result.summary);
+        if (result) all.push(result.summary);
       }
-      return { items, total: ordered.length };
+      const term = query.search?.trim();
+      if (term) {
+        all = all.filter((summary) => /^\d+$/.test(term)
+          ? String(summary.employeeCode) === term
+          : summary.employeeName.includes(term));
+      }
+      if (query.hasAvailable) all = all.filter((summary) => toCents(summary.availableAmount) > 0n);
+      if (query.orderBy) {
+        const key = query.orderBy;
+        const sign = query.orderDir === 'desc' ? -1 : 1;
+        const money = { earned: 'earnedAmount', net: 'netAmount', paid: 'paidAmount', available: 'availableAmount' } as const;
+        all.sort((a, b) => {
+          if (key === 'code') return (a.employeeCode - b.employeeCode) * sign;
+          if (key === 'name') return a.employeeName.localeCompare(b.employeeName, 'ar') * sign;
+          const left = toCents(a[money[key]]);
+          const right = toCents(b[money[key]]);
+          return (left === right ? 0 : left > right ? 1 : -1) * sign;
+        });
+      }
+      const totals = zeroTotals();
+      for (const summary of all) {
+        totals.earned += toCents(summary.earnedAmount);
+        totals.net += toCents(summary.netAmount);
+        totals.paid += toCents(summary.paidAmount);
+        totals.available += toCents(summary.availableAmount);
+      }
+      const items = all.slice((query.page - 1) * query.pageSize, query.page * query.pageSize);
+      return { items, total: all.length, totals };
     },
     async detail(branchId, employeeId, month) {
       const result = await summarize(employeeId, month, branchId);

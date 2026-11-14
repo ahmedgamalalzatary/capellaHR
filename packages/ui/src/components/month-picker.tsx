@@ -77,7 +77,7 @@ export function MonthPicker({
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className="min-w-44 justify-between px-3 font-normal"
+        className="min-w-44 justify-between px-3 font-normal lg:h-11"
       >
         <span className={value ? '' : 'text-muted'}>{value ? formatMonthValue(value) : placeholder}</span>
         <span aria-hidden className="text-muted">▾</span>

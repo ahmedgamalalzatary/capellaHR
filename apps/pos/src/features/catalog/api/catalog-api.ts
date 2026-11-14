@@ -59,6 +59,8 @@ export interface ListCategoriesParams extends BranchScoped {
   search?: string;
   type?: ErpCategoryType;
   isActive?: boolean;
+  orderBy?: 'name' | 'type';
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }
@@ -86,6 +88,8 @@ export interface ListServicesParams extends BranchScoped {
   search?: string;
   categoryId?: number;
   isActive?: boolean;
+  orderBy?: 'name' | 'category' | 'price' | 'commission';
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }

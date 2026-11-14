@@ -34,7 +34,7 @@ const meta = (query: { page: number; pageSize: number }, total: number) => ({ pa
 export const createErpExpensesRouter = (service: ExpenseService) => {
   const router = Router();
   router.post('/', async (req, res) => { try { res.status(201).json({ data: await service.create(actorFrom(res), createExpenseSchema.parse(req.body)) }); } catch (cause) { handle(cause, res); } });
-  router.get('/', async (req, res) => { try { const query = listExpensesQuerySchema.parse(req.query); const result = await service.list(actorFrom(res), query); res.json({ data: result.items, meta: meta(query, result.total) }); } catch (cause) { handle(cause, res); } });
+  router.get('/', async (req, res) => { try { const query = listExpensesQuerySchema.parse(req.query); const result = await service.list(actorFrom(res), query); res.json({ data: result.items, meta: { ...meta(query, result.total), ...('summary' in result ? { summary: result.summary } : {}) } }); } catch (cause) { handle(cause, res); } });
   router.get('/:id', async (req, res) => { try { const { id } = expenseIdParamsSchema.parse(req.params); const { branchId } = expenseBranchQuerySchema.parse(req.query); res.json({ data: await service.get(actorFrom(res), id, branchId) }); } catch (cause) { handle(cause, res); } });
   router.post('/:id/corrections', async (req, res) => { try { const { id } = expenseIdParamsSchema.parse(req.params); res.status(201).json({ data: await service.correct(actorFrom(res), id, correctExpenseSchema.parse(req.body)) }); } catch (cause) { handle(cause, res); } });
   return router;

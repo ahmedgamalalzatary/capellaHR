@@ -1,6 +1,6 @@
 import { type createDatabase } from '@capella/database';
 import { erpCategories } from '@capella/database/schema';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import type { CategoryRecord, CategoryRepository } from './categories-service.js';
@@ -75,7 +75,11 @@ export const createDrizzleCategoryRepository = (
     const where = and(...filters);
 
     const rows = await database.select().from(erpCategories).where(where)
-      .orderBy(asc(erpCategories.name), asc(erpCategories.id))
+      .orderBy(
+        (query.orderDir === 'desc' ? desc : asc)(query.orderBy === 'type' ? erpCategories.type : erpCategories.name),
+        asc(erpCategories.name),
+        asc(erpCategories.id),
+      )
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(erpCategories).where(where);
     return { items: rows.map(toRecord), total: totals[0]?.value ?? 0 };

@@ -14,7 +14,8 @@ import {
   invoices,
   serviceQueueEntries,
 } from '@capella/database/schema';
-import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { nextDay, startOfCairoDate } from '../cairo-calendar.js';
 import { alias } from 'drizzle-orm/mysql-core';
 
 import { signedMoney } from './sale-repository-money.js';
@@ -364,17 +365,29 @@ export const createDrizzleCashierSessionRepository = (
       ...(input.openedByAccountId === undefined
         ? []
         : [eq(cashierSessions.openedByAccountId, input.openedByAccountId)]),
+      input.from === undefined ? undefined : gte(cashierSessions.openedAt, startOfCairoDate(input.from)),
+      input.to === undefined ? undefined : lt(cashierSessions.openedAt, startOfCairoDate(nextDay(input.to))),
+      input.state === 'open' ? isNull(cashierSessions.closedAt)
+        : input.state === 'closed' ? and(isNotNull(cashierSessions.closedAt), isNull(cashierSessions.autoClosedAt))
+          : input.state === 'auto_closed' ? isNotNull(cashierSessions.autoClosedAt) : undefined,
+      input.search === undefined ? undefined : or(
+        /^\d{1,9}$/.test(input.search) ? eq(cashierSessions.id, Number(input.search)) : undefined,
+        sql`locate(${input.search}, ${openedAccounts.username}) > 0`,
+      ),
     );
+    const direction = input.orderDir === 'asc' ? asc : desc;
     const rows = await database.select(sessionFields).from(cashierSessions)
       .innerJoin(branches, eq(branches.id, cashierSessions.branchId))
       .innerJoin(openedAccounts, eq(openedAccounts.id, cashierSessions.openedByAccountId))
       .leftJoin(closedAccounts, eq(closedAccounts.id, cashierSessions.closedByAccountId))
       .where(scope)
-      // Newest first: the shift a Cashier just closed is the one they look for.
-      .orderBy(desc(cashierSessions.openedAt), desc(cashierSessions.id))
+      // Newest first by default: the shift a Cashier just closed is the one they look for.
+      .orderBy(direction(cashierSessions.openedAt), direction(cashierSessions.id))
       .limit(input.pageSize).offset((input.page - 1) * input.pageSize);
     const [counted] = await database.select({ total: sql<number>`count(*)` })
-      .from(cashierSessions).where(scope);
+      .from(cashierSessions)
+      .innerJoin(openedAccounts, eq(openedAccounts.id, cashierSessions.openedByAccountId))
+      .where(scope);
     const money = await moneyBySession(database, rows);
     return { items: withMoney(rows, money), total: Number(counted?.total ?? 0) };
   },

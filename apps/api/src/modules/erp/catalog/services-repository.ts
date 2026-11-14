@@ -1,6 +1,6 @@
 import { type createDatabase } from '@capella/database';
 import { erpCategories, erpServiceCommissionOverrides, erpServices } from '@capella/database/schema';
-import { and, asc, count, eq, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, sql } from 'drizzle-orm';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import { CATALOG_AUDIT_MODULE, markCategoryReferenced } from './categories-repository.js';
@@ -121,7 +121,16 @@ export const createDrizzleServiceRepository = (
     }).from(erpServices)
       .innerJoin(erpCategories, eq(erpServices.categoryId, erpCategories.id))
       .where(where)
-      .orderBy(asc(erpServices.name), asc(erpServices.id))
+      .orderBy(
+        (query.orderDir === 'desc' ? desc : asc)({
+          name: erpServices.name,
+          category: erpCategories.name,
+          price: erpServices.price,
+          commission: erpServices.commissionPercent,
+        }[query.orderBy ?? 'name']),
+        asc(erpServices.name),
+        asc(erpServices.id),
+      )
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(erpServices)
       .innerJoin(erpCategories, eq(erpServices.categoryId, erpCategories.id))

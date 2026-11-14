@@ -1,32 +1,46 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { Armchair, CircleDot, Pencil, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   Badge,
   Button,
   Card,
-  CardContent,
+  type ColumnSort,
   ConfirmDialog,
   DataTable,
-  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
   Input,
   Label,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
   Modal,
   PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
   Select,
+  SmartPagination,
+  TableSkeleton,
   TD,
   TH,
   THead,
+  TotalsStrip,
   TR,
+  useListState,
 } from '@capella/ui';
 
 import { BranchRequired } from '@/components/shell/branch-picker';
 import { usePageBranch } from '@/hooks/use-branches';
-import { Pagination } from '@/components/data/pagination';
-import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
+import { FieldError, LoadError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -37,6 +51,7 @@ import {
   listFixedAssets,
   updateFixedAsset,
   type FixedAsset,
+  type FixedAssetOrderBy,
 } from '../api/fixed-assets-api';
 import { fixedAssetQueryKeys } from '../query-keys';
 
@@ -64,6 +79,11 @@ const totalValue = (asset: FixedAsset) => {
   return `${cents / BigInt(100)}.${String(cents % BigInt(100)).padStart(2, '0')}`;
 };
 
+const formatDay = (day: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+/** The list's address (D5). Empty sort is the default: the newest line first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'condition' | 'sort' | 'dir', string>> = { q: '', condition: '', sort: '', dir: '' };
+const ORDER_KEYS: readonly FixedAssetOrderBy[] = ['name', 'location', 'quantity', 'unitPrice', 'total', 'purchasedOn'];
+
 const emptyForm = {
   name: '', quantity: '', unitPrice: '', location: '', note: '', purchasedOn: '',
   condition: '' as '' | keyof typeof conditionLabels,
@@ -83,21 +103,28 @@ export function FixedAssetsView() {
   const [editing, setEditing] = useState<FixedAsset | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [deleting, setDeleting] = useState<FixedAsset | null>(null);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const condition = values.condition in conditionLabels || values.condition === 'none' ? values.condition : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [successMessage, setSuccessMessage] = useState<string>();
 
   const scopeReady = branchId !== undefined;
   const params = {
     ...(branchId === undefined ? {} : { branchId }),
-    ...(search.trim() ? { search: search.trim() } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(condition ? { condition: condition as 'good' | 'needs_repair' | 'broken' | 'none' } : {}),
+    ...(sort ? { orderBy: sort.key as FixedAssetOrderBy, orderDir: sort.direction } : {}),
     page,
-    pageSize: 20,
+    pageSize: LIST_PAGE_SIZE,
   };
   const assets = useQuery({
     queryKey: fixedAssetQueryKeys.list(params),
     queryFn: () => listFixedAssets(params),
     enabled: scopeReady,
+    placeholderData: (previous) => previous,
   });
   const refresh = () => client.invalidateQueries({ queryKey: fixedAssetQueryKeys.all });
 
@@ -109,9 +136,14 @@ export function FixedAssetsView() {
     setScopeBranchId(branchId);
     setEditing(null); setCreateOpen(false); setForm(emptyForm);
     setDeleting(null);
-    setSearch('');
-    setPage(1);
   }
+  // A page number from the previous branch's list means nothing in the next one.
+  const pageBranch = useRef(branchId);
+  useEffect(() => {
+    if (pageBranch.current === branchId) return;
+    pageBranch.current = branchId;
+    if (page > 1) list.setPage(1);
+  }, [branchId, page, list]);
   /** An untouched field is left out entirely, so it stays unwritten rather than becoming a zero. */
   const payload = () => ({
     ...(branchId === undefined ? {} : { branchId }),
@@ -170,12 +202,12 @@ export function FixedAssetsView() {
       <PageHeader
         title="الأصول الثابتة"
         description="سجل ما يملكه الفرع من كراسي وأجهزة ومعدات. سجل للاطلاع فقط، لا يؤثر على المبيعات أو المخزون."
-        actions={<Button disabled={!scopeReady} onClick={openCreate}>إضافة أصل</Button>}
+        actions={<Button disabled={!scopeReady} onClick={openCreate}><Plus className="size-4" aria-hidden />أصل جديد</Button>}
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
       {!scopeReady ? (
-        <Card className="shadow-card">
+        <Card>
           <BranchRequired what="الأصول الثابتة" />
         </Card>
       ) : (
@@ -280,22 +312,6 @@ export function FixedAssetsView() {
             </Modal>
           ) : null}
 
-          <Card className="shadow-card">
-            <CardContent className="space-y-4 p-4 sm:p-5">
-              <div className="space-y-1.5">
-                <Label htmlFor="asset-search">بحث</Label>
-                <Input
-                  id="asset-search"
-                  aria-label="بحث"
-                  className="max-w-sm"
-                  placeholder="بالاسم أو المكان أو الملاحظة"
-                  value={search}
-                  onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-                />
-              </div>
-            </CardContent>
-          </Card>
-
           {deleting ? (
             <ConfirmDialog
               title={`حذف ${deleting.name}`}
@@ -308,65 +324,131 @@ export function FixedAssetsView() {
             />
           ) : null}
 
-          <Card className="overflow-hidden shadow-card">
-            {assets.isPending ? <LoadingState label="جارٍ تحميل الأصول…" className="py-16" />
-              : assets.isError ? <EmptyState title="تعذر تحميل الأصول" action={<Button onClick={() => void assets.refetch()}>إعادة المحاولة</Button>} />
-                : !assets.data?.items.length ? <EmptyState title="لا توجد أصول مسجلة" />
-                  : (
-                    <>
-                      <DataTable>
+          {(() => {
+            const filters: FilterDef[] = [{
+              kind: 'select', key: 'condition', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+              options: [...Object.entries(conditionLabels).map(([value, label]) => ({ value, label })), { value: 'none', label: 'غير محددة' }],
+              value: condition, onChange: (value) => list.set({ condition: value }),
+            }];
+            const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+            const clearAll = () => list.set({ q: '', condition: '' });
+            const items = assets.data?.items ?? [];
+            const total = assets.data?.meta.total;
+            const menu = (asset: FixedAsset): RowMenuItem[] => [
+              { label: 'تعديل', icon: Pencil, disabled: commandPending, onSelect: () => beginEdit(asset) },
+              { label: 'حذف', icon: Trash2, tone: 'danger', separated: true, disabled: commandPending, onSelect: () => { remove.reset(); setDeleting(asset); } },
+            ];
+            const conditionBadge = (asset: FixedAsset) => asset.condition
+              ? <Badge variant={conditionTones[asset.condition]}>{conditionLabels[asset.condition]}</Badge>
+              : <span className="text-muted">—</span>;
+            return (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <ListToolbar
+                    search={<SearchInput shortcut label="بحث في الأصول" placeholder="الاسم أو المكان أو الملاحظة" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+                    filter={<FilterMenu filters={filters} onReset={() => list.set({ condition: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+                    count={total}
+                    noun="أصل"
+                  />
+                  <QuickViews views={[
+                    { key: 'repair', label: 'تحتاج صيانة', active: condition === 'needs_repair', onToggle: () => list.set({ condition: condition === 'needs_repair' ? '' : 'needs_repair' }) },
+                    { key: 'broken', label: 'تالفة', active: condition === 'broken', onToggle: () => list.set({ condition: condition === 'broken' ? '' : 'broken' }) },
+                  ]} />
+                  <FilterTags tags={tags} onClearAll={clearAll} />
+                </div>
+                {assets.data?.meta.summary ? (
+                  <TotalsStrip items={[
+                    { label: 'عدد الأصول', value: total ?? 0 },
+                    { label: 'القيمة الإجمالية', value: `${assets.data.meta.summary.totalValue} ج.م` },
+                  ]} />
+                ) : null}
+                {assets.isError ? <LoadError message="تعذر تحميل الأصول." onRetry={() => void assets.refetch()} /> : null}
+                <Card className="overflow-hidden">
+                  {assets.isPending ? (
+                    <TableSkeleton columns={6} label="جارٍ تحميل الأصول…" />
+                  ) : items.length === 0 ? (
+                    assets.isError ? null : tags.length ? (
+                      <ListEmpty variant="filtered" title="لا توجد أصول مطابقة" onClear={clearAll} />
+                    ) : (
+                      <ListEmpty
+                        variant="empty"
+                        icon={Armchair}
+                        title="لا توجد أصول مسجلة"
+                        description="سجّل كراسي الفرع وأجهزته ومعداته لتعرف ما يملكه وحالته."
+                        action={<Button size="sm" onClick={openCreate}><Plus className="size-4" aria-hidden />إضافة أول أصل</Button>}
+                      />
+                    )
+                  ) : (
+                    <div aria-busy={assets.isFetching} className={assets.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                      <DataTable className="hidden lg:block">
                         <THead>
-                          <TH>الأصل</TH>
-                          <TH>المكان</TH>
-                          <TH numeric>الكمية</TH>
-                          <TH numeric>سعر القطعة</TH>
-                          <TH numeric>الإجمالي</TH>
+                          <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الأصل</TH>
+                          <TH sortKey="location" sort={sort} onSort={onSort} firstDirection="asc">المكان</TH>
+                          <TH numeric sortKey="quantity" sort={sort} onSort={onSort}>الكمية</TH>
+                          <TH numeric sortKey="unitPrice" sort={sort} onSort={onSort}>سعر القطعة</TH>
+                          <TH numeric sortKey="total" sort={sort} onSort={onSort}>الإجمالي</TH>
+                          <TH sortKey="purchasedOn" sort={sort} onSort={onSort}>تاريخ الشراء</TH>
                           <TH>الحالة</TH>
-                          <TH>الإجراء</TH>
+                          <TH><span className="sr-only">إجراءات</span></TH>
                         </THead>
                         <tbody>
-                          {assets.data.items.map((asset) => {
-                            const total = totalValue(asset);
+                          {items.map((asset) => {
+                            const value = totalValue(asset);
                             return (
-                              <TR key={asset.id}>
+                              <TR key={asset.id} className="cursor-pointer" onClick={() => beginEdit(asset)}>
                                 <TD className="font-medium">
                                   {asset.name}
-                                  {asset.note ? <span className="block text-xs text-muted">{asset.note}</span> : null}
-                                  {asset.purchasedOn ? <span className="tabular block text-xs text-muted">شُري في {asset.purchasedOn}</span> : null}
+                                  {asset.note ? <span className="block max-w-64 truncate text-xs font-normal text-muted">{asset.note}</span> : null}
                                 </TD>
                                 <TD className="text-muted">{asset.location || '—'}</TD>
-                                <TD numeric className="tabular">{asset.quantity ?? '—'}</TD>
-                                <TD numeric className="tabular whitespace-nowrap">{asset.unitPrice === null ? '—' : `${asset.unitPrice} ج.م`}</TD>
-                                <TD numeric className="tabular whitespace-nowrap font-medium">{total === null ? '—' : `${total} ج.م`}</TD>
-                                <TD>
-                                  {asset.condition
-                                    ? <Badge variant={conditionTones[asset.condition]}>{conditionLabels[asset.condition]}</Badge>
-                                    : <span className="text-muted">—</span>}
-                                </TD>
-                                <TD>
-                                  <div className="flex gap-1">
-                                    <Button size="sm" variant="ghost" disabled={commandPending} onClick={() => beginEdit(asset)}>تعديل</Button>
-                                    <Button size="sm" variant="ghost" disabled={commandPending} onClick={() => { remove.reset(); setDeleting(asset); }}>حذف</Button>
-                                  </div>
+                                <TD numeric>{asset.quantity ?? '—'}</TD>
+                                <TD numeric className="whitespace-nowrap">{asset.unitPrice === null ? '—' : `${asset.unitPrice} ج.م`}</TD>
+                                <TD numeric className="whitespace-nowrap font-semibold">{value === null ? '—' : `${value} ج.م`}</TD>
+                                <TD className="tabular text-muted">{asset.purchasedOn ? formatDay(asset.purchasedOn) : '—'}</TD>
+                                <TD>{conditionBadge(asset)}</TD>
+                                <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                                  <RowMenu items={menu(asset)} label={`إجراءات ${asset.name}`} />
                                 </TD>
                               </TR>
                             );
                           })}
                         </tbody>
                       </DataTable>
-                      <Pagination
-                        summary={<>صفحة <span className="tabular">{page}</span></>}
-                        previousDisabled={page <= 1}
-                        nextDisabled={page >= (assets.data.meta.totalPages || 1)}
-                        onPrevious={() => setPage((value) => value - 1)}
-                        onNext={() => setPage((value) => value + 1)}
+                      <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                        {items.map((asset) => {
+                          const value = totalValue(asset);
+                          return (
+                            <RowCard
+                              key={asset.id}
+                              onSelect={() => beginEdit(asset)}
+                              title={asset.name}
+                              badge={asset.condition ? conditionBadge(asset) : null}
+                              meta={(
+                                <>
+                                  <p className="text-xs text-muted tabular">{[asset.location, asset.quantity === null ? null : `${asset.quantity} قطعة`, asset.purchasedOn ? formatDay(asset.purchasedOn) : null].filter(Boolean).join(' · ') || '—'}</p>
+                                  {asset.note ? <p className="truncate text-xs text-muted">{asset.note}</p> : null}
+                                </>
+                              )}
+                              {...(value === null ? {} : { aside: <p className="text-sm font-semibold tabular">{value} ج.م</p> })}
+                              actions={<RowMenu items={menu(asset)} label={`إجراءات ${asset.name}`} />}
+                            />
+                          );
+                        })}
+                      </ul>
+                      <SmartPagination
                         page={page}
-                        totalPages={assets.data.meta.totalPages}
-                        onPage={setPage}
+                        totalPages={assets.data?.meta.totalPages ?? 0}
+                        onPage={list.setPage}
+                        {...(total === undefined ? {} : {
+                          summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+                        })}
                       />
-                    </>
+                    </div>
                   )}
-          </Card>
+                </Card>
+              </div>
+            );
+          })()}
         </>
       )}
     </section>

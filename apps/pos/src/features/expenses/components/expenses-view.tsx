@@ -1,33 +1,48 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { CircleDot, FilePenLine, Plus, Wallet } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 
 import {
   Badge,
   Button,
+  cairoToday,
   Card,
-  CardContent,
+  type ColumnSort,
   DataTable,
-  EmptyState,
+  datePresets,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
   Input,
   Label,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
   Modal,
   PageHeader,
-  SectionHeading,
-  Select,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
   TD,
   TH,
   THead,
+  TotalsStrip,
   TR,
+  useListState,
 } from '@capella/ui';
 
 import { BranchRequired } from '@/components/shell/branch-picker';
 import { usePageBranch } from '@/hooks/use-branches';
-import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
+import { FieldError, LoadError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 import { useSession } from '@/features/auth';
 import { ApiError } from '@/lib/api/client';
@@ -35,7 +50,7 @@ import { notifyError, notifySuccess } from '@/lib/notify';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { useFormDraft } from '@/lib/form-draft';
 
-import { correctExpense, createExpense, listExpenses, type Expense } from '../api/expenses-api';
+import { correctExpense, createExpense, listExpenses, type Expense, type ExpenseOrderBy } from '../api/expenses-api';
 import { expenseQueryKeys } from '../query-keys';
 
 const errorText = (error: unknown) => error instanceof ApiError ? error.message : 'تعذر تنفيذ العملية. حاول مرة أخرى.';
@@ -43,6 +58,10 @@ const todayInCairo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/
 const recordingTime = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', timeStyle: 'short' });
 const expenseNameLabel = (name: string) => name === 'advance' ? 'سلفة' : name;
 const kindLabel = (expense: Expense) => expense.kind === 'reversal' ? 'قيد عكسي' : expense.status === 'corrected' ? 'تم تصحيحه' : expense.supersedesId ? 'بديل تصحيح' : 'مصروف';
+const formatDay = (day: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
+/** The list's address (D5). Empty sort is the default: newest expense date first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'from' | 'to' | 'status' | 'sort' | 'dir', string>> = { q: '', from: '', to: '', status: '', sort: '', dir: '' };
+const ORDER_KEYS: readonly ExpenseOrderBy[] = ['expenseDate', 'createdAt', 'name', 'amount', 'actor'];
 const kindTone = (expense: Expense) => expense.kind === 'reversal'
   ? 'warning' as const
   : expense.status === 'corrected'
@@ -60,15 +79,29 @@ export function ExpensesView() {
   const { branchId } = usePageBranch();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState(''); const [expenseDate, setExpenseDate] = useState(todayInCairo()); const [description, setDescription] = useState('');
-  const [search, setSearch] = useState(''); const [fromDate, setFromDate] = useState(''); const [toDate, setToDate] = useState(''); const [status, setStatus] = useState<'' | 'active' | 'corrected'>(''); const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const status: '' | 'active' | 'corrected' = values.status === 'active' || values.status === 'corrected' ? values.status : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [correcting, setCorrecting] = useState<Expense | null>(null); const [reason, setReason] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
   /** An admin works one chosen branch at a time; a cashier waits only for the session to resolve. */
   const scopeReady = isAdmin ? branchId !== undefined : Boolean(actor);
   const branchScope = branchId === undefined ? {} : { branchId };
-  const params = { ...branchScope, ...(search.trim() ? { search: search.trim() } : {}), ...(fromDate ? { fromDate } : {}), ...(toDate ? { toDate } : {}), ...(status ? { status } : {}), page, pageSize: 20 };
-  const expenses = useQuery({ queryKey: expenseQueryKeys.list(params), queryFn: () => listExpenses(params), enabled: scopeReady });
+  const params = {
+    ...branchScope,
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(values.from ? { fromDate: values.from } : {}),
+    ...(values.to ? { toDate: values.to } : {}),
+    ...(status ? { status } : {}),
+    ...(sort ? { orderBy: sort.key as ExpenseOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
+  const expenses = useQuery({ queryKey: expenseQueryKeys.list(params), queryFn: () => listExpenses(params), enabled: scopeReady, placeholderData: (previous) => previous });
   const refresh = () => invalidateErpCaches(client, 'expense');
   const create = useMutation({ mutationFn: () => createExpense({ ...branchScope, name: name.trim(), amount, expenseDate, description }), onSuccess: async () => { setName(''); setAmount(''); setDescription(''); setCreateOpen(false); setSuccessMessage('تم تسجيل المصروف.'); notifySuccess('تم تسجيل المصروف.'); await refresh(); }, onError: (error: unknown) => notifyError(error) });
   const correction = useMutation({ mutationFn: () => correctExpense(correcting!.id, { ...branchScope, name: name.trim(), amount, expenseDate, description, reason }), onSuccess: async () => { setCorrecting(null); setReason(''); setName(''); setAmount(''); setDescription(''); setSuccessMessage('تم تصحيح المصروف.'); notifySuccess('تم تصحيح المصروف.'); await refresh(); }, onError: (error: unknown) => notifyError(error) });
@@ -78,9 +111,14 @@ export function ExpensesView() {
   if (scopeBranchId !== branchId) {
     setScopeBranchId(branchId);
     setCorrecting(null); setCreateOpen(false); setName(''); setAmount(''); setExpenseDate(todayInCairo()); setDescription(''); setReason('');
-    setSearch('');
-    setPage(1);
   }
+  // A page number from the previous branch's list means nothing in the next one.
+  const pageBranch = useRef(branchId);
+  useEffect(() => {
+    if (pageBranch.current === branchId) return;
+    pageBranch.current = branchId;
+    if (page > 1) list.setPage(1);
+  }, [branchId, page, list]);
   const beginCorrection = (expense: Expense) => { create.reset(); correction.reset(); setCreateOpen(false); setCorrecting(expense); setName(expenseNameLabel(expense.name)); setAmount(expense.amount); setExpenseDate(expense.expenseDate); setDescription(expense.description); setReason(''); };
   const openCreate = () => { create.reset(); correction.reset(); setCorrecting(null); setReason(''); setCreateOpen(true); };
   /** Only a new expense is remembered; a correction is started from a stored row. */
@@ -105,12 +143,12 @@ export function ExpensesView() {
       <PageHeader
         title="المصروفات"
         description="سجل مصروفات الفروع وتصحيحها دون تغيير أو حذف التاريخ الأصلي."
-        actions={<Button disabled={!scopeReady} onClick={openCreate}>تسجيل مصروف جديد</Button>}
+        actions={<Button disabled={!scopeReady} onClick={openCreate}><Plus className="size-4" aria-hidden />مصروف جديد</Button>}
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
       {!scopeReady ? (
-        <Card className="shadow-card">
+        <Card>
           {isAdmin
             ? <BranchRequired what="المصروفات" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
@@ -200,93 +238,140 @@ export function ExpensesView() {
             </Modal>
           ) : null}
 
-          <Card className="shadow-card">
-            <CardContent className="space-y-4 p-4 sm:p-5">
-              <SectionHeading title="تصفية السجل" />
-              <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-                <div className="space-y-1.5">
-                  <Label htmlFor="expense-search">بحث بالاسم أو الوصف</Label>
-                  <Input id="expense-search" aria-label="بحث بالاسم أو الوصف" value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} />
+          {(() => {
+            const filters: FilterDef[] = [
+              {
+                kind: 'date-range', key: 'date', label: 'تاريخ المصروف', allLabel: 'كل التواريخ',
+                from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+              },
+              {
+                kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+                options: [{ value: 'active', label: 'نشط' }, { value: 'corrected', label: 'تم تصحيحه' }],
+                value: status, onChange: (value) => list.set({ status: value }),
+              },
+            ];
+            const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+            const clearAll = () => list.set({ q: '', from: '', to: '', status: '' });
+            const presets = datePresets(cairoToday());
+            const view = (key: 'today' | 'month') => {
+              const preset = presets.find((entry) => entry.key === key)!;
+              const active = values.from === preset.from && values.to === preset.to;
+              return { key, label: preset.label, active, onToggle: () => list.set(active ? { from: '', to: '' } : { from: preset.from, to: preset.to }) };
+            };
+            const items = expenses.data?.items ?? [];
+            const total = expenses.data?.meta.total;
+            const summary = expenses.data?.meta.summary;
+            const menu = (expense: Expense): RowMenuItem[] => expense.kind === 'expense' && expense.status === 'active'
+              ? [{ label: 'تصحيح', icon: FilePenLine, disabled: commandPending, onSelect: () => beginCorrection(expense) }]
+              : [];
+            const amount = (expense: Expense) => (
+              <span className={expense.kind === 'reversal' ? 'text-danger' : undefined}>{expense.kind === 'reversal' ? '-' : ''}{expense.amount} ج.م</span>
+            );
+            const reference = (expense: Expense) => expense.reversalOfId ? `يعكس #${expense.reversalOfId}` : expense.supersedesId ? `بديل #${expense.supersedesId}` : null;
+            return (
+              <div className="space-y-4">
+                <div className="space-y-3">
+                  <ListToolbar
+                    search={<SearchInput shortcut label="بحث في المصروفات" placeholder="اسم المصروف أو وصفه" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+                    filter={<FilterMenu filters={filters} onReset={() => list.set({ from: '', to: '', status: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+                    count={total}
+                    noun="قيد"
+                  />
+                  <QuickViews views={[
+                    view('today'),
+                    view('month'),
+                    { key: 'corrected', label: 'المصححة', active: status === 'corrected', onToggle: () => list.set({ status: status === 'corrected' ? '' : 'corrected' }) },
+                  ]} />
+                  <FilterTags tags={tags} onClearAll={clearAll} />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="expense-from">من تاريخ</Label>
-                  <Input id="expense-from" aria-label="من تاريخ" type="date" value={fromDate} onChange={(event) => { setFromDate(event.target.value); setPage(1); }} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="expense-to">إلى تاريخ</Label>
-                  <Input id="expense-to" aria-label="إلى تاريخ" type="date" value={toDate} onChange={(event) => { setToDate(event.target.value); setPage(1); }} />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="expense-status">الحالة</Label>
-                  <Select id="expense-status" value={status} onChange={(event) => { setStatus(event.target.value as typeof status); setPage(1); }}>
-                    <option value="">كل الحالات</option>
-                    <option value="active">نشط</option>
-                    <option value="corrected">تم تصحيحه</option>
-                  </Select>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="overflow-hidden shadow-card">
-            {expenses.isPending ? <LoadingState label="جارٍ تحميل المصروفات…" className="py-16" />
-              : expenses.isError ? <EmptyState title="تعذر تحميل المصروفات" action={<Button onClick={() => void expenses.refetch()}>إعادة المحاولة</Button>} />
-                : !expenses.data?.items.length ? <EmptyState title="لا توجد مصروفات" />
-                  : (
-                    <>
-                      <DataTable>
+                {isAdmin && summary ? (
+                  <TotalsStrip items={[
+                    { label: 'عدد القيود', value: total ?? 0 },
+                    { label: 'صافي المصروفات', value: `${summary.netTotal} ج.م`, tone: 'danger' },
+                  ]} />
+                ) : null}
+                {expenses.isError ? <LoadError message="تعذر تحميل المصروفات." onRetry={() => void expenses.refetch()} /> : null}
+                <Card className="overflow-hidden">
+                  {expenses.isPending ? (
+                    <TableSkeleton columns={6} label="جارٍ تحميل المصروفات…" />
+                  ) : items.length === 0 ? (
+                    expenses.isError ? null : tags.length ? (
+                      <ListEmpty variant="filtered" title="لا توجد مصروفات مطابقة" onClear={clearAll} />
+                    ) : (
+                      <ListEmpty
+                        variant="empty"
+                        icon={Wallet}
+                        title="لا توجد مصروفات بعد"
+                        description="كل مصروف يُسجَّل من الدرج يظهر هنا، والتصحيح يبقي الأصل في السجل."
+                        action={<Button size="sm" onClick={openCreate}><Plus className="size-4" aria-hidden />تسجيل أول مصروف</Button>}
+                      />
+                    )
+                  ) : (
+                    <div aria-busy={expenses.isFetching} className={expenses.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                      <DataTable className="hidden lg:block">
                         <THead>
-                          <TH>التاريخ</TH>
-                          <TH>وقت التسجيل</TH>
-                          <TH>المصروف</TH>
+                          <TH sortKey="expenseDate" sort={sort} onSort={onSort}>التاريخ</TH>
+                          <TH sortKey="createdAt" sort={sort} onSort={onSort}>وقت التسجيل</TH>
+                          <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">المصروف</TH>
                           <TH>الوصف</TH>
-                          <TH numeric>المبلغ</TH>
-                          <TH>الحالة والمنفذ</TH>
-                          <TH>الإجراء</TH>
+                          <TH numeric sortKey="amount" sort={sort} onSort={onSort}>المبلغ</TH>
+                          <TH>الحالة</TH>
+                          <TH sortKey="actor" sort={sort} onSort={onSort} firstDirection="asc">المنفذ</TH>
+                          <TH><span className="sr-only">إجراءات</span></TH>
                         </THead>
                         <tbody>
-                          {expenses.data.items.map((expense) => (
+                          {items.map((expense) => (
                             <TR key={expense.id}>
-                              <TD className="tabular whitespace-nowrap text-muted">{expense.expenseDate}</TD>
-                              <TD className="tabular whitespace-nowrap text-muted">
-                                <time dateTime={expense.createdAt}>{recordingTime.format(new Date(expense.createdAt))}</time>
-                              </TD>
+                              <TD className="tabular whitespace-nowrap">{formatDay(expense.expenseDate)}</TD>
+                              <TD className="tabular whitespace-nowrap text-muted"><time dateTime={expense.createdAt}>{recordingTime.format(new Date(expense.createdAt))}</time></TD>
                               <TD className="font-medium">{expenseNameLabel(expense.name)}</TD>
                               <TD>
-                                {expense.description}
+                                <span className="block max-w-72 truncate">{expense.description || '—'}</span>
                                 {expense.correctionReason ? <span className="block text-xs text-muted">السبب: {expense.correctionReason}</span> : null}
                               </TD>
-                              <TD numeric className="whitespace-nowrap font-medium">
-                                <span>{expense.kind === 'reversal' ? '-' : ''}{expense.amount}</span> ج.م
-                              </TD>
+                              <TD numeric className="whitespace-nowrap font-semibold">{amount(expense)}</TD>
                               <TD>
                                 <Badge variant={kindTone(expense)}>{kindLabel(expense)}</Badge>
-                                <span className="mt-1 block text-xs text-muted">
-                                  {expense.actingUsername}{expense.reversalOfId ? ` · يعكس #${expense.reversalOfId}` : expense.supersedesId ? ` · بديل #${expense.supersedesId}` : ''}
-                                </span>
+                                {reference(expense) ? <span className="mt-1 block text-xs text-muted tabular">{reference(expense)}</span> : null}
                               </TD>
-                              <TD>
-                                {expense.kind === 'expense' && expense.status === 'active' ? (
-                                  <Button size="sm" variant="ghost" disabled={commandPending} onClick={() => beginCorrection(expense)}>تصحيح</Button>
-                                ) : null}
-                              </TD>
+                              <TD className="text-muted">{expense.actingUsername}</TD>
+                              <TD className="w-12 text-end">{menu(expense).length ? <RowMenu items={menu(expense)} label={`إجراءات المصروف ${expense.id}`} /> : null}</TD>
                             </TR>
                           ))}
                         </tbody>
                       </DataTable>
-                      <Pagination
-                        summary={<>صفحة <span className="tabular">{page}</span></>}
-                        previousDisabled={page <= 1}
-                        nextDisabled={page >= (expenses.data.meta.totalPages || 1)}
-                        onPrevious={() => setPage((value) => value - 1)}
-                        onNext={() => setPage((value) => value + 1)}
+                      <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                        {items.map((expense) => (
+                          <RowCard
+                            key={expense.id}
+                            title={expenseNameLabel(expense.name)}
+                            badge={<Badge variant={kindTone(expense)}>{kindLabel(expense)}</Badge>}
+                            meta={(
+                              <>
+                                <p className="text-xs text-muted tabular">{formatDay(expense.expenseDate)} · {recordingTime.format(new Date(expense.createdAt))} · {expense.actingUsername}</p>
+                                {expense.description ? <p className="truncate text-xs text-muted">{expense.description}</p> : null}
+                                {reference(expense) ? <p className="text-xs text-muted tabular">{reference(expense)}</p> : null}
+                              </>
+                            )}
+                            aside={<p className="text-sm font-semibold tabular">{amount(expense)}</p>}
+                            {...(menu(expense).length ? { actions: <RowMenu items={menu(expense)} label={`إجراءات المصروف ${expense.id}`} /> } : {})}
+                          />
+                        ))}
+                      </ul>
+                      <SmartPagination
                         page={page}
-                        totalPages={expenses.data.meta.totalPages}
-                        onPage={setPage}
+                        totalPages={expenses.data?.meta.totalPages ?? 0}
+                        onPage={list.setPage}
+                        {...(total === undefined ? {} : {
+                          summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+                        })}
                       />
-                    </>
+                    </div>
                   )}
-          </Card>
+                </Card>
+              </div>
+            );
+          })()}
         </>
       )}
     </section>

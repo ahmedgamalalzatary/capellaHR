@@ -6,21 +6,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 
-import { Badge, Button, buttonVariants, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, EmptyState, Label, PageHeader, Select } from '@capella/ui';
+import { Badge, Button, buttonVariants, Card, CardContent, CardHeader, CardTitle, ConfirmDialog, EmptyState, PageHeader } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError, Notice } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 
 import {
   closeCashierSession,
   getCashierSessionSummary,
   getCurrentCashierSession,
-  listCashierSessionBranches,
   openCashierSession,
   recoveryCloseCashierSession,
 } from '../api/cashier-sessions-api';
@@ -67,16 +66,11 @@ export function CashierSessionView() {
   const actor = authQuery.data?.actor;
   const isAdmin = actor?.type === 'admin';
   const isCashier = actor?.type === 'cashier';
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
+  // The admin follows the branch picked in the top bar, like on every other page.
+  const { branchId: selectedBranchId } = usePageBranch();
   const [confirmClose, setConfirmClose] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [recoveryOpen, setRecoveryOpen] = useState(false);
-
-  const branchesQuery = useQuery({
-    queryKey: cashierSessionQueryKeys.branches,
-    queryFn: () => fetchAllPages((page) => listCashierSessionBranches(page)),
-    enabled: isAdmin,
-  });
 
   const currentKey = cashierSessionQueryKeys.current(isAdmin ? selectedBranchId : undefined);
   const currentQuery = useQuery({
@@ -155,53 +149,20 @@ export function CashierSessionView() {
     && session.openedByAccountId === actor.accountId;
 
   return (
-    <section className="mx-auto w-full max-w-3xl space-y-6">
+    <section className="space-y-6">
       <PageHeader
         title="وردية الكاشير"
         description="فتح الوردية ومتابعة مالكها وإغلاقها بأمان."
       />
 
-      {isAdmin ? (
-        <Card className="shadow-card">
-          <CardContent className="space-y-1.5 p-4 sm:p-5">
-            <Label htmlFor="cashier-session-branch">الفرع</Label>
-            <Select
-              id="cashier-session-branch"
-              className="max-w-sm"
-              value={selectedBranchId ?? ''}
-              disabled={branchesQuery.isPending || branchesQuery.isError}
-              onChange={(event) => {
-                setSelectedBranchId(event.target.value ? Number(event.target.value) : undefined);
-                setConfirmOpen(false);
-                openMutation.reset();
-                closeMutation.reset();
-                recoveryMutation.reset();
-              }}
-            >
-              <option value="">اختر الفرع</option>
-              {(branchesQuery.data ?? []).map((branch) => (
-                <option key={branch.id} value={branch.id}>{branch.name}</option>
-              ))}
-            </Select>
-            {branchesQuery.isError ? (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <FieldError>{errorMessage(branchesQuery.error)}</FieldError>
-                <Button variant="ghost" size="sm" onClick={() => void branchesQuery.refetch()}>
-                  إعادة المحاولة
-                </Button>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
+      <div className="max-w-3xl">
       {!isAdmin && !isCashier ? (
         <Card className="shadow-card">
           <LoadingState label="جارٍ تحميل بيانات الحساب…" />
         </Card>
       ) : isAdmin && selectedBranchId === undefined ? (
-        <Card className="shadow-card">
-          <EmptyState title="اختر فرعًا لعرض وردية الكاشير" />
+        <Card>
+          <BranchRequired what="وردية الكاشير" />
         </Card>
       ) : currentQuery.isPending ? (
         <Card className="shadow-card">
@@ -292,6 +253,7 @@ export function CashierSessionView() {
           ) : null}
         </Card>
       )}
+      </div>
 
       {isAdmin && selectedBranchId === undefined ? null : (
         <ShiftHistoryView

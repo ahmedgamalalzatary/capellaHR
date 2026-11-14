@@ -1,6 +1,7 @@
 import {
   saveCashierAccountSchema,
   type BranchAccountRole,
+  type ListCashierAccountsInput,
   type SaveCashierAccountInput,
 } from '@capella/contracts';
 
@@ -41,7 +42,7 @@ export interface CashierAccountRepository {
     | { kind: 'branch_has_account' }
     | { kind: 'not_found' }
   >;
-  listCashiers(query: { page: number; pageSize: number }): Promise<{
+  listCashiers(query: ListCashierAccountsInput): Promise<{
     items: PublicCashierAccount[];
     total: number;
   }>;
@@ -128,7 +129,7 @@ export const createCashierAccountsService = (dependencies: {
         updatedAt: timestamp,
       });
     },
-    list(query: { page: number; pageSize: number }) {
+    list(query: ListCashierAccountsInput) {
       return dependencies.accounts.listCashiers(query);
     },
     async setActive(accountId: number, active: boolean) {

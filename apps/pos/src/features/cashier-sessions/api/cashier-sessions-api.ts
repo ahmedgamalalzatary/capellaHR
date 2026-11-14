@@ -42,9 +42,24 @@ export function recoveryCloseCashierSession(
   );
 }
 
-export function listCashierSessions(params: { branchId?: number; page?: number } = {}) {
-  const query = new URLSearchParams({ page: String(params.page ?? 1), pageSize: '10' });
-  if (params.branchId !== undefined) query.set('branchId', String(params.branchId));
+export type ShiftState = 'open' | 'closed' | 'auto_closed';
+export interface ListCashierSessionsParams {
+  branchId?: number;
+  search?: string;
+  from?: string;
+  to?: string;
+  state?: ShiftState;
+  orderDir?: 'asc' | 'desc';
+  page?: number;
+  pageSize?: number;
+}
+
+export function listCashierSessions(params: ListCashierSessionsParams = {}) {
+  const query = new URLSearchParams({ page: String(params.page ?? 1), pageSize: String(params.pageSize ?? 20) });
+  for (const key of ['branchId', 'search', 'from', 'to', 'state', 'orderDir'] as const) {
+    const value = params[key];
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
   return api.getPage<CashierSessionSummary>(`/erp/cashier-sessions?${query.toString()}`);
 }
 

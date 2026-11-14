@@ -1,19 +1,39 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import Link from 'next/link';
-import { useState } from 'react';
+import { CircleDot, FileText, History, ScrollText } from 'lucide-react';
+import { useRouter } from 'next/navigation';
 
-import { Badge, Button, Card, CardContent, EmptyState } from '@capella/ui';
+import {
+  Badge,
+  Card,
+  type ColumnSort,
+  DataTable,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  SearchInput,
+  SectionHeading,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
-import { BranchRequired } from '@/components/shell/branch-picker';
-import { usePageBranch } from '@/hooks/use-branches';
-import { Pagination } from '@/components/data/pagination';
-import { LoadingState } from '@/components/feedback/loading-state';
-import { Notice } from '@/components/feedback/notice';
+import { LoadError } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
 
-import { listCashierSessions } from '../api/cashier-sessions-api';
+import { listCashierSessions, type CashierSessionSummary, type ShiftState } from '../api/cashier-sessions-api';
 import { cashierSessionQueryKeys } from '../query-keys';
 import { formatShiftDuration, formatShiftMoney } from './shift-money';
 
@@ -21,123 +41,154 @@ const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
 
+/** The history's address (D5): search, dates, state, sort and page. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'from' | 'to' | 'state' | 'dir', string>> = { q: '', from: '', to: '', state: '', dir: '' };
+const STATE_LABELS: Record<ShiftState, string> = { open: 'مفتوحة', closed: 'مغلقة', auto_closed: 'أُغلقت تلقائيًا' };
+
+function StateBadge({ shift }: { shift: CashierSessionSummary }) {
+  if (shift.closedAt === null) return <Badge variant="success">مفتوحة</Badge>;
+  if (shift.autoClosedAt) return <Badge variant="warning">أُغلقت تلقائيًا</Badge>;
+  return <Badge variant="neutral">مغلقة</Badge>;
+}
+
 /**
  * Past shifts for a till. A Cashier sees only the shifts they opened themselves;
- * the API enforces that, so this screen never has to.
- *
- * `branchId` is passed when the surrounding screen already asks the Admin which
- * branch they mean, so the two never ask twice.
+ * the API enforces that, so this screen never has to. An Admin sees the shifts of
+ * the branch picked in the top bar (`branchId`).
  */
-export function ShiftHistoryView({ branchId: fixedBranchId }: { branchId?: number } = {}) {
+export function ShiftHistoryView({ branchId }: { branchId?: number } = {}) {
+  const router = useRouter();
   const actor = useSession().data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId: ownBranchId } = usePageBranch();
-  const branchId = fixedBranchId ?? ownBranchId;
-  const [page, setPage] = useState(1);
-  const [pageBranchId, setPageBranchId] = useState(branchId);
-  if (pageBranchId !== branchId) {
-    setPageBranchId(branchId);
-    setPage(1);
-  }
-
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const state = values.state in STATE_LABELS ? values.state as ShiftState : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = dir ? { key: 'openedAt', direction: dir } : null;
+  const params = {
+    ...(branchId === undefined ? {} : { branchId }),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(values.from ? { from: values.from } : {}),
+    ...(values.to ? { to: values.to } : {}),
+    ...(state ? { state } : {}),
+    ...(dir ? { orderDir: dir } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const shifts = useQuery({
-    queryKey: cashierSessionQueryKeys.list(isAdmin ? branchId : undefined, page),
-    queryFn: () => listCashierSessions({ ...(branchId ? { branchId } : {}), page }),
+    queryKey: cashierSessionQueryKeys.list(params),
+    queryFn: () => listCashierSessions(params),
     enabled: Boolean(actor) && (!isAdmin || branchId !== undefined),
+    placeholderData: (previous) => previous,
   });
 
+  const filters: FilterDef[] = [
+    {
+      kind: 'date-range', key: 'date', label: 'تاريخ الفتح', allLabel: 'كل التواريخ',
+      from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+    },
+    {
+      kind: 'select', key: 'state', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: Object.entries(STATE_LABELS).map(([value, label]) => ({ value, label })),
+      value: state, onChange: (value) => list.set({ state: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', from: '', to: '', state: '' });
+  const items = shifts.data?.items ?? [];
+  const total = shifts.data?.meta.total;
+  const open = (shift: CashierSessionSummary) => router.push(`/cashier-sessions/${shift.id}`);
+  const menu = (shift: CashierSessionSummary) => [
+    { label: 'تفاصيل الوردية', icon: ScrollText, href: `/cashier-sessions/${shift.id}` },
+    ...(shift.closedAt ? [{ label: 'تقرير نهاية الوردية', icon: FileText, href: `/cashier-sessions/${shift.id}/report` }] : []),
+  ];
+
   return (
-    <section className="space-y-4">
-      <h2 className="text-base font-semibold text-ink">سجل الورديات</h2>
-
-
-      {isAdmin && branchId === undefined ? (
-        <Card className="shadow-card"><BranchRequired what="سجل الورديات" /></Card>
-      ) : null}
-      {shifts.isPending && (!isAdmin || branchId !== undefined) ? (
-        <LoadingState label="جارٍ تحميل الورديات…" align="start" className="p-0" />
-      ) : null}
-      {shifts.isError ? (
-        <Notice tone="danger" role="alert">
-          <p>تعذر تحميل الورديات.</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={() => void shifts.refetch()}>
-            إعادة المحاولة
-          </Button>
-        </Notice>
-      ) : null}
-      {shifts.data?.items.length === 0 ? (
-        <Card className="shadow-card">
-          <EmptyState
-            title="لا توجد ورديات سابقة"
-            description="ستظهر كل وردية هنا بعد إغلاقها."
-          />
-        </Card>
-      ) : null}
-
-      <ul className="space-y-2">
-        {shifts.data?.items.map((shift) => (
-          <li key={shift.id}>
-            <Card className="shadow-card transition-shadow hover:shadow-raised">
-              <CardContent className="grid gap-2 p-4 sm:grid-cols-[1fr_auto] sm:items-center sm:p-5">
-                <div className="min-w-0 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      className="font-semibold text-ink underline underline-offset-4"
-                      href={`/cashier-sessions/${shift.id}`}
-                    >
-                      تفاصيل الوردية {shift.id}
-                    </Link>
-                    {shift.closedAt ? (
-                      <Link
-                        className="text-sm font-medium text-ink underline underline-offset-4"
-                        href={`/cashier-sessions/${shift.id}/report`}
-                      >
-                        تقرير نهاية الوردية
-                      </Link>
-                    ) : null}
-                    {shift.closedAt === null ? <Badge variant="success">مفتوحة</Badge> : null}
-                    {shift.autoClosedAt ? <Badge variant="warning">أُغلقت تلقائيًا</Badge> : null}
-                  </div>
-                  <p className="truncate text-sm text-ink">
-                    {shift.openedByUsername} · <span className="tabular">{shift.saleCount}</span> مبيعات
-                    · <span className="tabular">{formatShiftDuration(shift.durationMinutes)}</span>
-                  </p>
-                  <time className="block text-sm text-muted" dateTime={shift.openedAt}>
-                    {formatCairoDateTime(shift.openedAt)}
-                  </time>
-                </div>
-                <div className="space-y-1 sm:text-start">
-                  <p className="tabular text-sm text-danger">مصروفات: {formatShiftMoney(shift.expenses)}</p>
-                  <strong className="block tabular text-lg font-semibold text-ink">
-                    الصافي: {formatShiftMoney(shift.net)}
-                  </strong>
-                </div>
-              </CardContent>
-            </Card>
-          </li>
-        ))}
-      </ul>
-
-      {shifts.data && shifts.data.meta.totalPages > 1 ? (
-        <Card className="overflow-hidden shadow-card">
-          <Pagination
-            summary={(
-              <>
-                صفحة <span className="tabular">{page}</span> من{' '}
-                <span className="tabular">{shifts.data.meta.totalPages}</span>
-              </>
-            )}
-            previousDisabled={page <= 1}
-            nextDisabled={page >= shifts.data.meta.totalPages}
-            className="border-t-0"
-            onPrevious={() => setPage((value) => value - 1)}
-            onNext={() => setPage((value) => value + 1)}
-            page={page}
-            totalPages={shifts.data.meta.totalPages}
-            onPage={setPage}
-          />
-        </Card>
-      ) : null}
+    <section className="space-y-4" aria-labelledby="shift-history-title">
+      <SectionHeading id="shift-history-title" title="سجل الورديات" />
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput label="بحث في الورديات" placeholder={isAdmin ? 'رقم الوردية أو الكاشير' : 'رقم الوردية'} value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ from: '', to: '', state: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="وردية"
+        />
+        <QuickViews views={[
+          { key: 'auto', label: 'أُغلقت تلقائيًا', active: state === 'auto_closed', onToggle: () => list.set({ state: state === 'auto_closed' ? '' : 'auto_closed' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+      {shifts.isError ? <LoadError message="تعذر تحميل الورديات." onRetry={() => void shifts.refetch()} /> : null}
+      <Card className="overflow-hidden">
+        {shifts.isPending ? (
+          <TableSkeleton columns={7} label="جارٍ تحميل الورديات…" />
+        ) : items.length === 0 ? (
+          shifts.isError ? null : tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد ورديات مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={History} title="لا توجد ورديات سابقة" description="ستظهر كل وردية هنا بعد فتحها." />
+          )
+        ) : (
+          <div aria-busy={shifts.isFetching} className={shifts.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH>الوردية</TH>
+                <TH sortKey="openedAt" sort={sort} onSort={(next) => list.set({ dir: next ? next.direction : '' })}>وقت الفتح</TH>
+                <TH>الكاشير</TH>
+                <TH numeric>المدة</TH>
+                <TH numeric>المبيعات</TH>
+                <TH numeric>المصروفات</TH>
+                <TH numeric>الصافي</TH>
+                <TH>الحالة</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
+              <tbody>
+                {items.map((shift) => (
+                  <TR key={shift.id} className="cursor-pointer" onClick={() => open(shift)}>
+                    <TD className="tabular font-medium">#{shift.id}</TD>
+                    <TD className="tabular whitespace-nowrap text-muted"><time dateTime={shift.openedAt}>{formatCairoDateTime(shift.openedAt)}</time></TD>
+                    <TD>{shift.openedByUsername}</TD>
+                    <TD numeric className="text-muted">{formatShiftDuration(shift.durationMinutes)}</TD>
+                    <TD numeric>{shift.saleCount}</TD>
+                    <TD numeric className="text-danger">{formatShiftMoney(shift.expenses)}</TD>
+                    <TD numeric className="font-semibold">{formatShiftMoney(shift.net)}</TD>
+                    <TD><StateBadge shift={shift} /></TD>
+                    <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                      <RowMenu items={menu(shift)} label={`إجراءات الوردية ${shift.id}`} />
+                    </TD>
+                  </TR>
+                ))}
+              </tbody>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((shift) => (
+                <RowCard
+                  key={shift.id}
+                  href={`/cashier-sessions/${shift.id}`}
+                  title={<>الوردية <span className="tabular">#{shift.id}</span> · {shift.openedByUsername}</>}
+                  badge={<StateBadge shift={shift} />}
+                  meta={(
+                    <>
+                      <p className="text-xs text-muted tabular">{formatCairoDateTime(shift.openedAt)} · {formatShiftDuration(shift.durationMinutes)}</p>
+                      <p className="text-xs text-muted tabular">{shift.saleCount} مبيعات · مصروفات {formatShiftMoney(shift.expenses)}</p>
+                    </>
+                  )}
+                  aside={<p className="text-sm font-semibold tabular">{formatShiftMoney(shift.net)}</p>}
+                  actions={<RowMenu items={menu(shift)} label={`إجراءات الوردية ${shift.id}`} />}
+                />
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={shifts.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
+          </div>
+        )}
+      </Card>
     </section>
   );
 }

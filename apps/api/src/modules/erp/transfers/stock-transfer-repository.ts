@@ -14,7 +14,7 @@ import {
   invoiceLines,
 } from '@capella/database/schema';
 import type { BatchAllocation } from '@capella/contracts';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import type { SaleTransaction } from '../sales/index.js';
@@ -463,11 +463,24 @@ export const createDrizzleStockTransferRepository = (
     const filters = [eq(erpStockTransfers.status, 'posted' as const)];
     if (query.from) filters.push(gte(erpStockTransfers.transferDate, query.from));
     if (query.to) filters.push(lte(erpStockTransfers.transferDate, query.to));
-    // Either side of the move counts as the branch's own transfer.
+    // Either side of the move counts as the branch's own transfer, unless a
+    // direction narrows it to what the branch sent or what it received.
     if (query.branchId !== undefined) {
+      filters.push(query.direction === 'sent' ? eq(erpStockTransfers.sourceBranchId, query.branchId)
+        : query.direction === 'received' ? eq(erpStockTransfers.destinationBranchId, query.branchId)
+          : or(
+            eq(erpStockTransfers.sourceBranchId, query.branchId),
+            eq(erpStockTransfers.destinationBranchId, query.branchId),
+          )!);
+    }
+    if (query.search) {
+      const term = query.search;
       filters.push(or(
-        eq(erpStockTransfers.sourceBranchId, query.branchId),
-        eq(erpStockTransfers.destinationBranchId, query.branchId),
+        inArray(erpStockTransfers.invoiceId, database.select({ id: invoices.id }).from(invoices)
+          .where(sql`locate(${term}, ${invoices.invoiceNumber}) > 0`)),
+        sql`locate(${term}, ${erpStockTransfers.note}) > 0`,
+        inArray(erpStockTransfers.id, database.select({ id: erpStockTransferLines.transferId }).from(erpStockTransferLines)
+          .where(sql`locate(${term}, ${erpStockTransferLines.productNameSnapshot}) > 0`)),
       )!);
     }
     if (query.productId !== undefined) {
@@ -483,7 +496,10 @@ export const createDrizzleStockTransferRepository = (
     const where = and(...filters);
     const [rows, totals] = await Promise.all([
       database.select({ id: erpStockTransfers.id }).from(erpStockTransfers).where(where)
-        .orderBy(desc(erpStockTransfers.id))
+        .orderBy(
+          (query.orderDir === 'asc' ? asc : desc)(query.orderBy === 'totalCost' ? erpStockTransfers.totalCost : erpStockTransfers.transferDate),
+          desc(erpStockTransfers.id),
+        )
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize),
       database.select({ total: count() }).from(erpStockTransfers).where(where),
     ]);

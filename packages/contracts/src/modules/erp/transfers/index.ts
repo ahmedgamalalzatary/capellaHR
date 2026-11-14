@@ -54,6 +54,12 @@ export const listStockTransfersQuerySchema = z.object({
   productId: coercedMysqlIntSchema.optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),
+  /** Invoice number, note or product name. */
+  search: z.string().trim().min(1).max(255).optional(),
+  /** Relative to `branchId`: what it sent or what it received. */
+  direction: z.enum(['sent', 'received']).optional(),
+  orderBy: z.enum(['transferDate', 'totalCost']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict().superRefine((value, context) => {

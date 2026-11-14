@@ -37,7 +37,7 @@ export type FixedAssetWrite = Omit<CreateFixedAssetInput, 'branchId'> & {
 export interface FixedAssetRepository {
   create(input: FixedAssetWrite): Promise<FixedAssetRecord>;
   findById(id: number): Promise<FixedAssetRecord | null>;
-  list(branchId: number, query: ListFixedAssetsQuery): Promise<{ items: FixedAssetRecord[]; total: number }>;
+  list(branchId: number, query: ListFixedAssetsQuery): Promise<{ items: FixedAssetRecord[]; total: number; totalValue?: string }>;
   update(id: number, input: FixedAssetWrite): Promise<FixedAssetRecord | null>;
   remove(id: number, scope: { branchId: number; actingAccountId: number }): Promise<boolean>;
 }

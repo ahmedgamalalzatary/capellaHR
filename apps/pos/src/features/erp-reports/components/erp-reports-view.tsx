@@ -1,8 +1,8 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText, Printer, RotateCcw, Trash2 } from 'lucide-react';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { Building2, CalendarClock, Download, FileText, Printer, RotateCcw, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 
 import {
   erpTabReportTypes,
@@ -11,14 +11,38 @@ import {
   type ReportFilters,
   type ReportType,
 } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, ConfirmDialog, DataTable, EmptyState, Input, Label, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  PageHeader,
+  SearchInput,
+  SectionHeading,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TotalsStrip,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
-import { listCashierSessionBranches } from '@/features/cashier-sessions';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
-import { fetchAllPages } from '@/lib/api/fetch-all';
+import { FieldError, LoadError } from '@/components/feedback/notice';
+import { useBranches } from '@/hooks/use-branches';
 import { notifyError, notifySuccess } from '@/lib/notify';
 
 import {
@@ -35,27 +59,10 @@ import { erpReportQueryKeys } from '../query-keys';
 import { PrintSheet, type PrintableReport } from './print-sheet';
 
 type ErpTabReportType = (typeof erpTabReportTypes)[number];
-const REPORT_TAB_STORAGE_KEY = 'capella:erp-reports:active-tab';
-const REPORT_TAB_CHANGE_EVENT = 'capella:erp-reports:active-tab-change';
 
 const isErpTabReportType = (value: string | null): value is ErpTabReportType => (
   value !== null && (erpTabReportTypes as readonly string[]).includes(value)
 );
-
-const storedReportTab = (): ErpTabReportType => {
-  const stored = sessionStorage.getItem(REPORT_TAB_STORAGE_KEY);
-  return isErpTabReportType(stored) ? stored : 'erp-sales';
-};
-
-const subscribeToReportTab = (onChange: () => void) => {
-  window.addEventListener(REPORT_TAB_CHANGE_EVENT, onChange);
-  return () => window.removeEventListener(REPORT_TAB_CHANGE_EVENT, onChange);
-};
-
-const selectStoredReportTab = (reportType: ErpTabReportType) => {
-  sessionStorage.setItem(REPORT_TAB_STORAGE_KEY, reportType);
-  window.dispatchEvent(new Event(REPORT_TAB_CHANGE_EVENT));
-};
 
 const tabLabels: Record<ErpTabReportType, string> = {
   'erp-sales': 'تقرير المبيعات',
@@ -339,38 +346,74 @@ function ExportHistory({ reportType }: { reportType: ErpTabReportType }) {
   );
 }
 
+const REPORT_GROUPS = [
+  ['مبيعات', ['erp-sales', 'erp-payment-methods', 'erp-services', 'erp-products', 'erp-employees', 'erp-commissions', 'erp-discounts']],
+  ['عكس وقيود', ['erp-refunds', 'erp-voids', 'erp-expenses', 'erp-purchases', 'erp-transfers']],
+  ['مخزون وأرباح', ['erp-stock', 'erp-expiry-data', 'erp-profit', 'erp-client-history', 'erp-receivables']],
+  ['أرضية الصالون', ['erp-service-queue', 'erp-service-completions', 'erp-consumable-usage', 'erp-consumable-ledger', 'erp-service-exceptions']],
+  ['الحجوزات', ['erp-bookings']],
+] as const satisfies ReadonlyArray<readonly [string, readonly ErpTabReportType[]]>;
+
+const EXPIRY_LABELS: Record<NonNullable<ReportFilters['expiryStatus']>, string> = {
+  expired: 'منتهية', soon: 'تنتهي خلال 30 يوماً', unknown: 'غير محددة', valid: 'سارية',
+};
+
+const monthDates = initialDates();
+/**
+ * The report's address (D5): which report, its search and filters, and the page.
+ * Reports read across branches, so the branch is a filter here (all branches by
+ * default) and never the top-bar pick. Dates open on this month.
+ */
+const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | 'source' | 'dest' | 'expiry', string>> = {
+  type: 'erp-sales',
+  q: '',
+  from: monthDates.dateFrom,
+  to: monthDates.dateTo,
+  branch: '',
+  source: '',
+  dest: '',
+  expiry: '',
+};
+
 export function ErpReportsView() {
   const queryClient = useQueryClient();
-  const dates = useMemo(() => initialDates(), []);
-  const reportType = useSyncExternalStore<ErpTabReportType>(
-    subscribeToReportTab,
-    storedReportTab,
-    () => 'erp-sales' as ErpTabReportType,
-  );
-  // The picker is a draft like every other filter: the shared admin branch (and the
-  // report) change together on apply, and the report opens on the shared branch.
-  const { branchId: sharedBranchId, setBranchId: setSharedBranchId } = useAdminBranch();
-  const [branchInput, setBranchInput] = useState(sharedBranchId);
-  const [sourceBranchInput, setSourceBranchInput] = useState<number>();
-  const [destinationBranchInput, setDestinationBranchInput] = useState<number>();
-  const [dateFromInput, setDateFromInput] = useState(reportType === 'erp-expiry-data' ? '' : dates.dateFrom);
-  const [dateToInput, setDateToInput] = useState(reportType === 'erp-expiry-data' ? '' : dates.dateTo);
-  const [expiryStatus, setExpiryStatus] = useState<NonNullable<ReportFilters['expiryStatus']> | ''>('');
-  const [searchInput, setSearchInput] = useState('');
-  const [filters, setFilters] = useState<ReportFilters>({
-    ...(reportType === 'erp-transfers' || sharedBranchId === undefined ? {} : { branchId: sharedBranchId }),
-    ...(reportType === 'erp-expiry-data' ? {} : { dateFrom: dates.dateFrom, dateTo: dates.dateTo }),
-  });
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const reportType: ErpTabReportType = isErpTabReportType(values.type) ? values.type : 'erp-sales';
+  const isTransfers = reportType === 'erp-transfers';
+  const isExpiry = reportType === 'erp-expiry-data';
+  const idOf = (value: string) => (/^\d+$/.test(value) ? Number(value) : undefined);
+  const branchId = idOf(values.branch);
+  const sourceBranchId = idOf(values.source);
+  const destinationBranchId = idOf(values.dest);
+  const expiryStatus = values.expiry in EXPIRY_LABELS ? values.expiry as NonNullable<ReportFilters['expiryStatus']> : undefined;
+  const filters: ReportFilters = {
+    ...(isExpiry && expiryStatus ? { expiryStatus } : {}),
+    ...(isTransfers
+      ? {
+        ...(sourceBranchId === undefined ? {} : { sourceBranchId }),
+        ...(destinationBranchId === undefined ? {} : { destinationBranchId }),
+      }
+      : branchId === undefined ? {} : { branchId }),
+    // Expiry data is a snapshot of the shelf, not a period.
+    ...(!isExpiry && values.from ? { dateFrom: values.from } : {}),
+    ...(!isExpiry && values.to ? { dateTo: values.to } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+  };
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string | number>>(new Set());
-  const branches = useQuery({
-    queryKey: ['erp-reports', 'branches'],
-    queryFn: () => fetchAllPages((branchPage) => listCashierSessionBranches(branchPage)),
-  });
-  const params = { ...filters, page, pageSize: 20 };
+  // A selection belongs to the rows it was made on: new filters start a new one.
+  const selectionScope = JSON.stringify({ reportType, filters, page });
+  const [selectedFor, setSelectedFor] = useState(selectionScope);
+  if (selectedFor !== selectionScope) {
+    setSelectedFor(selectionScope);
+    if (selectedIds.size) setSelectedIds(new Set());
+  }
+  const branches = useBranches();
+  const params = { ...filters, page, pageSize: LIST_PAGE_SIZE };
   const report = useQuery({
     queryKey: erpReportQueryKeys.view(reportType, params),
     queryFn: () => viewErpReport(reportType, params),
+    placeholderData: (previous) => previous,
   });
   const exportInput: CreateReportExportInput = {
     reportType, filters, selection: selectedIds.size
@@ -401,49 +444,46 @@ export function ErpReportsView() {
     },
     onError: (error: unknown) => notifyError(error, 'تعذر تصدير Excel.'),
   });
-  const applyFilters = () => {
-    if (dateFromInput && dateToInput && dateFromInput > dateToInput) return;
-    if (reportType !== 'erp-transfers') setSharedBranchId(branchInput);
-    setFilters({
-      ...(reportType === 'erp-expiry-data' && expiryStatus ? { expiryStatus } : {}),
-      ...(reportType === 'erp-transfers'
-        ? {
-          ...(sourceBranchInput === undefined ? {} : { sourceBranchId: sourceBranchInput }),
-          ...(destinationBranchInput === undefined ? {} : { destinationBranchId: destinationBranchInput }),
-        }
-        : branchInput === undefined ? {} : { branchId: branchInput }),
-      ...(dateFromInput ? { dateFrom: dateFromInput } : {}),
-      ...(dateToInput ? { dateTo: dateToInput } : {}),
-      ...(searchInput.trim() ? { search: searchInput.trim() } : {}),
+  const switchReport = (next: ErpTabReportType) => {
+    if (next === reportType) return;
+    list.set({
+      type: next,
+      expiry: '',
+      // Transfers read two branches; every other report reads one.
+      ...(next === 'erp-transfers' ? { branch: '' } : { source: '', dest: '' }),
+      // The expiry snapshot has no period; the others go back to this month.
+      ...(next === 'erp-expiry-data' ? { from: '', to: '' } : isExpiry ? { from: LIST_DEFAULTS.from, to: LIST_DEFAULTS.to } : {}),
     });
-    setPage(1);
-    setSelectedIds(new Set());
   };
-  const switchReportTab = (nextType: ErpTabReportType) => {
-    selectStoredReportTab(nextType);
-    setExpiryStatus('');
-    const nextFilters = { ...filters };
-    delete nextFilters.expiryStatus;
-    if (nextType === 'erp-transfers') delete nextFilters.branchId;
-    else {
-      delete nextFilters.sourceBranchId;
-      delete nextFilters.destinationBranchId;
-    }
-    if (nextType === 'erp-expiry-data') {
-      setDateFromInput('');
-      setDateToInput('');
-      delete nextFilters.dateFrom;
-      delete nextFilters.dateTo;
-    } else if (reportType === 'erp-expiry-data') {
-      setDateFromInput(dates.dateFrom);
-      setDateToInput(dates.dateTo);
-      nextFilters.dateFrom = dates.dateFrom;
-      nextFilters.dateTo = dates.dateTo;
-    }
-    setFilters(nextFilters);
-    setPage(1);
-    setSelectedIds(new Set());
-  };
+  const branchOptions = (branches.data ?? []).map((branch) => ({ value: String(branch.id), label: branch.name }));
+  const branchState = { disabled: !branches.isSuccess, disabledHint: branches.isError ? 'تعذر التحميل' : 'جارٍ التحميل…' };
+  const filterDefs: FilterDef[] = [
+    ...(isExpiry ? [] : [{
+      kind: 'date-range' as const, key: 'date', label: 'الفترة', allLabel: 'كل الفترات',
+      from: values.from, to: values.to, onChange: (from: string, to: string) => list.set({ from, to }),
+    }]),
+    ...(isTransfers ? [
+      {
+        kind: 'select' as const, key: 'source', label: 'من فرع', icon: Building2, allLabel: 'كل الفروع',
+        options: branchOptions, value: values.source, onChange: (value: string) => list.set({ source: value }), ...branchState,
+      },
+      {
+        kind: 'select' as const, key: 'dest', label: 'إلى فرع', icon: Building2, allLabel: 'كل الفروع',
+        options: branchOptions, value: values.dest, onChange: (value: string) => list.set({ dest: value }), ...branchState,
+      },
+    ] : [{
+      kind: 'select' as const, key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branchOptions, value: values.branch, onChange: (value: string) => list.set({ branch: value }), ...branchState,
+    }]),
+    ...(isExpiry ? [{
+      kind: 'select' as const, key: 'expiry', label: 'حالة الصلاحية', icon: CalendarClock, allLabel: 'كل الحالات',
+      options: Object.entries(EXPIRY_LABELS).map(([value, label]) => ({ value, label })),
+      value: values.expiry, onChange: (value: string) => list.set({ expiry: value }),
+    }] : []),
+  ];
+  const tags = filterTags(filterDefs, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const resetFilters = () => list.set({ branch: '', source: '', dest: '', expiry: '', ...(isExpiry ? {} : { from: '', to: '' }) });
+  const clearAll = () => list.set({ q: '', branch: '', source: '', dest: '', expiry: '', ...(isExpiry ? {} : { from: '', to: '' }) });
   const snapshot = report.data?.snapshot;
   const meta = report.data?.meta;
   const toggleSelected = (id: string | number) => setSelectedIds((current) => {
@@ -452,177 +492,99 @@ export function ErpReportsView() {
     else next.add(id);
     return next;
   });
+  const exportBusy = createExport.isPending || exportExcel.isPending;
 
   return (
-    <section className="space-y-6">
+    <section className="space-y-5">
       <PageHeader
         title="التقارير والتصدير"
         description="عرض التقارير المالية والتشغيلية وتصدير PDF وExcel."
+        actions={(
+          <>
+            <Button variant="secondary" disabled={exportBusy || report.isPending || report.isError} onClick={() => exportExcel.mutate(exportInput)}>
+              <Download className="size-4" aria-hidden />
+              {exportExcel.isPending ? 'جارٍ تجهيز Excel…' : selectedIds.size ? `Excel المحدد (${selectedIds.size})` : 'تصدير Excel'}
+            </Button>
+            <Button disabled={exportBusy} onClick={() => createExport.mutate()}>
+              <FileText className="size-4" aria-hidden />
+              {createExport.isPending ? 'جارٍ وضع التصدير…' : selectedIds.size ? `PDF المحدد (${selectedIds.size})` : 'تصدير PDF'}
+            </Button>
+          </>
+        )}
       />
 
-      <div role="group" aria-label="أنواع تقارير ERP" className="space-y-3">
-        {([
-          ['مبيعات', ['erp-sales', 'erp-payment-methods', 'erp-services', 'erp-products', 'erp-employees', 'erp-commissions', 'erp-discounts']],
-          ['عكس وقيود', ['erp-refunds', 'erp-voids', 'erp-expenses', 'erp-purchases', 'erp-transfers']],
-          ['مخزون وأرباح', ['erp-stock', 'erp-expiry-data', 'erp-profit', 'erp-client-history', 'erp-receivables']],
-          ['أرضية الصالون', ['erp-service-queue', 'erp-service-completions', 'erp-consumable-usage', 'erp-consumable-ledger', 'erp-service-exceptions']],
-          ['الحجوزات', ['erp-bookings']],
-        ] as const).map(([group, types]) => (
-          <fieldset key={group} className="space-y-1.5">
-            <legend className="text-xs font-medium text-muted">{group}</legend>
-            <div className="flex flex-wrap gap-1.5">
-              {types.map((type) => (
-                <Button
-                  key={type}
-                  size="sm"
-                  variant={type === reportType ? 'primary' : 'secondary'}
-                  aria-pressed={type === reportType}
-                  onClick={() => switchReportTab(type)}
-                >
-                  {tabLabels[type]}
-                </Button>
-              ))}
-            </div>
-          </fieldset>
-        ))}
-      </div>
-
-      <Card className="shadow-card">
-        <CardContent className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-3 xl:grid-cols-5 xl:items-end">
-          {reportType === 'erp-transfers' ? (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="report-source-branch">من فرع</Label>
-                <Select
-                  id="report-source-branch"
-                  aria-label="من فرع"
-                  value={sourceBranchInput ?? ''}
-                  onChange={(event) => {
-                    const sourceBranchId = event.target.value ? Number(event.target.value) : undefined;
-                    setSourceBranchInput(sourceBranchId);
-                  }}
-                >
-                  <option value="">كل الفروع</option>
-                  {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="report-destination-branch">إلى فرع</Label>
-                <Select
-                  id="report-destination-branch"
-                  aria-label="إلى فرع"
-                  value={destinationBranchInput ?? ''}
-                  onChange={(event) => {
-                    const destinationBranchId = event.target.value ? Number(event.target.value) : undefined;
-                    setDestinationBranchInput(destinationBranchId);
-                  }}
-                >
-                  <option value="">كل الفروع</option>
-                  {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </Select>
-              </div>
-            </>
-          ) : (
-            <div className="space-y-1.5">
-              <Label htmlFor="report-branch">الفرع</Label>
-              <Select
-                id="report-branch"
-                aria-label="الفرع"
-                className="max-w-sm"
-                value={branchInput ?? ''}
-                onChange={(event) => {
-                  const branchId = event.target.value ? Number(event.target.value) : undefined;
-                  setBranchInput(branchId);
-                }}
-              >
-                <option value="">كل الفروع</option>
-                {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-              </Select>
-            </div>
-          )}
-          {reportType === 'erp-expiry-data' ? <div className="space-y-1.5"><Label htmlFor="expiry-status">حالة الصلاحية</Label>
-            <Select id="expiry-status" value={expiryStatus} onChange={(event) => setExpiryStatus(event.target.value as typeof expiryStatus)}>
-              <option value="">كل الحالات</option><option value="expired">منتهية</option><option value="soon">تنتهي خلال 30 يوماً</option><option value="unknown">غير محددة</option><option value="valid">سارية</option>
-            </Select></div> : null}
-          <div className="space-y-1.5">
-            <Label htmlFor="report-from">من تاريخ</Label>
-            <Input id="report-from" aria-label="من تاريخ" type="date" value={dateFromInput} onChange={(event) => {
-              setDateFromInput(event.target.value);
-            }} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="report-to">إلى تاريخ</Label>
-            <Input id="report-to" aria-label="إلى تاريخ" type="date" value={dateToInput} onChange={(event) => {
-              setDateToInput(event.target.value);
-            }} />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="report-search">بحث</Label>
-            <Input id="report-search" aria-label="بحث" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} />
-          </div>
-          <Button onClick={applyFilters}>تطبيق الفلاتر</Button>
-        </CardContent>
-      </Card>
-
       <div className="space-y-3">
-        <SectionHeading
-          title={tabLabels[reportType]}
-          actions={(
-            <>
-              <Button size="sm" disabled={createExport.isPending || exportExcel.isPending} onClick={() => createExport.mutate()}>
-                <Download className="size-4" aria-hidden />
-                {createExport.isPending
-                  ? 'جارٍ وضع التصدير في الانتظار…'
-                  : selectedIds.size ? `تصدير المحدد (${selectedIds.size})` : 'تصدير PDF'}
-              </Button>
-              <Button
-                size="sm"
-                variant="secondary"
-                disabled={createExport.isPending || exportExcel.isPending || report.isPending || report.isError}
-                onClick={() => exportExcel.mutate(exportInput)}
-              >
-                <Download className="size-4" aria-hidden />
-                {exportExcel.isPending ? 'جارٍ تجهيز Excel…'
-                  : selectedIds.size ? `تصدير Excel المحدد (${selectedIds.size})` : 'تصدير Excel'}
-              </Button>
-            </>
+        <ListToolbar
+          leading={(
+            <Select
+              aria-label="نوع التقرير"
+              className="min-w-0 flex-1 basis-56 font-medium sm:max-w-72"
+              value={reportType}
+              onChange={(event) => { if (isErpTabReportType(event.target.value)) switchReport(event.target.value); }}
+            >
+              {REPORT_GROUPS.map(([group, types]) => (
+                <optgroup key={group} label={group}>
+                  {types.map((type) => <option key={type} value={type}>{tabLabels[type]}</option>)}
+                </optgroup>
+              ))}
+            </Select>
           )}
+          search={<SearchInput label="بحث في التقرير" placeholder="بحث في التقرير" value={values.q} onChange={(q) => list.set({ q })} className="basis-56" />}
+          filter={<FilterMenu filters={filterDefs} onReset={resetFilters} {...(meta ? { resultCount: meta.total } : {})} />}
+          count={meta?.total}
+          noun="سجل"
         />
-        {createExport.isError ? <FieldError>{errorMessage(createExport.error)}</FieldError> : null}
-        {exportExcel.isError ? <FieldError>{errorMessage(exportExcel.error)}</FieldError> : null}
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+      {createExport.isError ? <FieldError>{errorMessage(createExport.error)}</FieldError> : null}
+      {exportExcel.isError ? <FieldError>{errorMessage(exportExcel.error)}</FieldError> : null}
 
-        <Card className="overflow-hidden shadow-card">
-          {report.isPending ? <LoadingState label="جارٍ تحميل التقرير…" className="py-16" />
-            : report.isError ? <EmptyState title="تعذر تحميل التقرير" description={errorMessage(report.error)} action={<Button onClick={() => void report.refetch()}>إعادة المحاولة</Button>} />
-              : !snapshot?.rows.length ? <EmptyState title="لا توجد سجلات مطابقة" />
-                : (() => {
-                  const columns = screenColumns(reportType, snapshot.columns);
-                  return (
-                  <DataTable>
-                    <THead>
-                      <TH>تحديد</TH>
-                      {columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
-                    </THead>
-                    <tbody>
-                      {snapshot.rows.map((row, index) => {
-                        const combined = row.rowType === 'مجمع' || (
-                          typeof row.id === 'string' && row.id.startsWith('combined:')
-                        );
-                        const rowId = combined
-                          ? null
-                          : typeof row.id === 'string' || typeof row.id === 'number'
-                            ? row.id
-                            : null;
-                        return <TR
+      {snapshot && Object.keys(snapshot.summary).length ? (
+        <TotalsStrip items={Object.entries(snapshot.summary).map(([key, value]) => ({ label: summaryLabels[key] ?? key, value: displayCell(value) }))} />
+      ) : null}
+      {report.isError ? <LoadError message={errorMessage(report.error)} onRetry={() => void report.refetch()} /> : null}
+
+      <Card className="overflow-hidden">
+        {report.isPending ? <TableSkeleton columns={6} label="جارٍ تحميل التقرير…" />
+          : !snapshot?.rows.length ? (
+            report.isError ? null : tags.length ? (
+              <ListEmpty variant="filtered" title="لا توجد سجلات مطابقة" onClear={clearAll} />
+            ) : (
+              <ListEmpty variant="empty" icon={FileText} title="لا توجد سجلات في هذه الفترة" description="غيّر الفترة أو الفرع لعرض سجلات أخرى." />
+            )
+          ) : (() => {
+            const columns = screenColumns(reportType, snapshot.columns);
+            return (
+              // Report columns differ per report, so the table scrolls sideways on
+              // phones instead of turning into cards.
+              <div aria-busy={report.isFetching} className={report.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                <DataTable>
+                  <THead>
+                    <TH><span className="sr-only">تحديد</span></TH>
+                    {columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
+                  </THead>
+                  <tbody>
+                    {snapshot.rows.map((row, index) => {
+                      const combined = row.rowType === 'مجمع' || (
+                        typeof row.id === 'string' && row.id.startsWith('combined:')
+                      );
+                      const rowId = combined
+                        ? null
+                        : typeof row.id === 'string' || typeof row.id === 'number'
+                          ? row.id
+                          : null;
+                      return (
+                        <TR
                           key={String(row.id ?? index)}
                           className={combined
-                            ? 'report-combined-row bg-black text-white hover:bg-black [print-color-adjust:exact] print-color-adjust-exact'
-                            : undefined}
+                            ? 'report-combined-row bg-brand font-semibold text-paper hover:bg-brand [print-color-adjust:exact]'
+                            : rowId !== null && selectedIds.has(rowId) ? 'bg-gold-soft/60' : undefined}
                         >
-                          <TD>
+                          <TD className="w-10">
                             {rowId !== null ? (
                               <input
                                 type="checkbox"
+                                className="size-4 accent-brand"
                                 aria-label={`تحديد الصف ${rowId}`}
                                 checked={selectedIds.has(rowId)}
                                 onChange={() => toggleSelected(rowId)}
@@ -636,45 +598,23 @@ export function ErpReportsView() {
                                 : displayCell(row[column.key] ?? null)}
                             </TD>
                           ))}
-                        </TR>;
-                      })}
-                    </tbody>
-                    <tfoot data-testid="report-totals">
-                      {Object.entries(snapshot.summary).map(([key, value]) => (
-                        <tr key={key} className="border-t border-line bg-surface/60 font-semibold">
-                          <td className="px-3 py-2" colSpan={Math.max(1, columns.length)}>
-                            {summaryLabels[key] ?? key}
-                          </td>
-                          <td className="tabular whitespace-nowrap px-3 py-2">{displayCell(value)}</td>
-                        </tr>
-                      ))}
-                    </tfoot>
-                  </DataTable>
-                  );
-                })()}
-          {meta && meta.totalPages > 1 ? (
-            <Pagination
-              summary={(
-                <>
-                  صفحة <span className="tabular">{meta.page}</span> من <span className="tabular">{meta.totalPages}</span>
-                  {' — '}
-                  <span className="tabular">{meta.total}</span> سجل
-                </>
-              )}
-              previousDisabled={page <= 1}
-              nextDisabled={page >= meta.totalPages}
-              onPrevious={() => setPage((value) => value - 1)}
-              onNext={() => setPage((value) => value + 1)}
-              page={page}
-              totalPages={meta.totalPages}
-              onPage={setPage}
-              persistenceKey={`pos:reports:${reportType}`}
-              resultSetKey={JSON.stringify({ reportType, filters })}
-            />
-          ) : null}
-        </Card>
-
-      </div>
+                        </TR>
+                      );
+                    })}
+                  </tbody>
+                </DataTable>
+                <SmartPagination
+                  page={page}
+                  totalPages={meta?.totalPages ?? 0}
+                  onPage={list.setPage}
+                  {...(meta ? {
+                    summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, meta.total)} من {meta.total}</span>,
+                  } : {})}
+                />
+              </div>
+            );
+          })()}
+      </Card>
 
       <ExportHistory key={reportType} reportType={reportType} />
     </section>

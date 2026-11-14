@@ -4,15 +4,24 @@ import { api } from '@/lib/api/client';
 
 export type CashierAccount = PublicCashierAccount;
 
+export type CashierAccountOrderBy = 'username' | 'branch' | 'role';
+
 export interface ListCashierAccountsParams {
+  search?: string;
+  branchId?: number;
+  role?: 'cashier' | 'reception';
+  active?: boolean;
+  orderBy?: CashierAccountOrderBy;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }
 
 export function listCashierAccounts(params: ListCashierAccountsParams = {}) {
   const query = new URLSearchParams();
-  if (params.page !== undefined) query.set('page', String(params.page));
-  if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== '') query.set(key, String(value));
+  }
   const suffix = query.size > 0 ? `?${query.toString()}` : '';
   return api.getPage<CashierAccount>(`/auth/cashier-accounts${suffix}`);
 }

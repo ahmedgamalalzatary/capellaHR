@@ -41,7 +41,7 @@ const meta = (query: { page: number; pageSize: number }, total: number) => ({
 export const createErpFixedAssetsRouter = (service: FixedAssetService) => {
   const router = Router();
   router.post('/', async (req, res) => { try { res.status(201).json({ data: await service.create(actorFrom(res), createFixedAssetSchema.parse(req.body)) }); } catch (cause) { handle(cause, res); } });
-  router.get('/', async (req, res) => { try { const query = listFixedAssetsQuerySchema.parse(req.query); const result = await service.list(actorFrom(res), query); res.json({ data: result.items, meta: meta(query, result.total) }); } catch (cause) { handle(cause, res); } });
+  router.get('/', async (req, res) => { try { const query = listFixedAssetsQuerySchema.parse(req.query); const result = await service.list(actorFrom(res), query); res.json({ data: result.items, meta: { ...meta(query, result.total), summary: { totalValue: result.totalValue ?? '0.00' } } }); } catch (cause) { handle(cause, res); } });
   router.get('/:id', async (req, res) => { try { const { id } = fixedAssetIdParamsSchema.parse(req.params); const { branchId } = fixedAssetBranchQuerySchema.parse(req.query); res.json({ data: await service.get(actorFrom(res), id, branchId) }); } catch (cause) { handle(cause, res); } });
   // PUT, not PATCH: an edit rewrites the whole line, so a field left out of the
   // body is a field the admin cleared rather than one to leave as it was.

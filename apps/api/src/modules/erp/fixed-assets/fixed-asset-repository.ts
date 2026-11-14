@@ -1,6 +1,6 @@
 import type { createDatabase } from '@capella/database';
 import { accounts, erpFixedAssets } from '@capella/database/schema';
-import { and, count, desc, eq, like, or } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, like, or, sql } from 'drizzle-orm';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import type { FixedAssetRecord, FixedAssetRepository, FixedAssetWrite } from './fixed-asset-service.js';
@@ -69,12 +69,28 @@ export const createDrizzleFixedAssetRepository = (
       const pattern = `%${escapeLike(query.search)}%`;
       filters.push(or(like(erpFixedAssets.name, pattern), like(erpFixedAssets.location, pattern), like(erpFixedAssets.note, pattern))!);
     }
+    if (query.condition === 'none') filters.push(isNull(erpFixedAssets.condition));
+    else if (query.condition) filters.push(eq(erpFixedAssets.condition, query.condition));
     const where = and(...filters);
+    const lineTotal = sql`${erpFixedAssets.quantity} * ${erpFixedAssets.unitPrice}`;
+    const orderColumn = {
+      name: erpFixedAssets.name,
+      location: erpFixedAssets.location,
+      quantity: erpFixedAssets.quantity,
+      unitPrice: erpFixedAssets.unitPrice,
+      total: lineTotal,
+      purchasedOn: erpFixedAssets.purchasedOn,
+      createdAt: erpFixedAssets.createdAt,
+    }[query.orderBy ?? 'createdAt'];
+    const direction = query.orderBy === undefined || query.orderDir === 'desc' ? desc : asc;
     const items = await joined(database).where(where)
-      .orderBy(desc(erpFixedAssets.id))
+      .orderBy(direction(orderColumn), desc(erpFixedAssets.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize) as FixedAssetRecord[];
-    const totals = await database.select({ value: count() }).from(erpFixedAssets).where(where);
-    return { items, total: totals[0]?.value ?? 0 };
+    const totals = await database.select({
+      value: count(),
+      totalValue: sql<string>`coalesce(sum(${lineTotal}), 0)`,
+    }).from(erpFixedAssets).where(where);
+    return { items, total: totals[0]?.value ?? 0, totalValue: Number(totals[0]?.totalValue ?? 0).toFixed(2) };
   },
   async update(id, input) {
     return database.transaction(async (tx) => {

@@ -1,6 +1,6 @@
 import type { CreateFixedAssetInput, FixedAssetCondition, UpdateFixedAssetInput } from '@capella/contracts';
 
-import { api } from '@/lib/api/client';
+import { api, type PageMeta } from '@/lib/api/client';
 
 /** A line of the branch's fixed-assets register; only the name is ever certain. */
 export type FixedAsset = {
@@ -18,7 +18,8 @@ export type FixedAsset = {
   createdAt: string;
   updatedAt: string;
 };
-export type ListFixedAssetParams = { branchId?: number; search?: string; page?: number; pageSize?: number };
+export type FixedAssetOrderBy = 'name' | 'location' | 'quantity' | 'unitPrice' | 'total' | 'purchasedOn' | 'createdAt';
+export type ListFixedAssetParams = { branchId?: number; search?: string; condition?: FixedAssetCondition | 'none'; orderBy?: FixedAssetOrderBy; orderDir?: 'asc' | 'desc'; page?: number; pageSize?: number };
 
 const query = (params: Record<string, string | number | undefined>) => {
   const value = new URLSearchParams();
@@ -27,7 +28,7 @@ const query = (params: Record<string, string | number | undefined>) => {
   return serialized ? `?${serialized}` : '';
 };
 
-export const listFixedAssets = (params: ListFixedAssetParams = {}) => api.getPage<FixedAsset>(`/erp/fixed-assets${query(params)}`);
+export const listFixedAssets = (params: ListFixedAssetParams = {}) => api.getPage<FixedAsset>(`/erp/fixed-assets${query(params)}`) as Promise<{ items: FixedAsset[]; meta: PageMeta & { summary?: { totalValue: string } } }>;
 export const createFixedAsset = (input: CreateFixedAssetInput) => api.post<FixedAsset>('/erp/fixed-assets', input);
 /** A whole-line replacement: whatever the form does not carry is cleared. */
 export const updateFixedAsset = (id: number, input: UpdateFixedAssetInput) => api.put<FixedAsset>(`/erp/fixed-assets/${id}`, input);

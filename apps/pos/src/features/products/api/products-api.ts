@@ -29,7 +29,9 @@ const query = (params: Record<string, string | number | boolean | undefined>) =>
 };
 export const getProductBatches = (id: number, params: { branchId?: number } = {}) => api.get<StockBatch[]>(`/erp/products/${id}/batches${query(params)}`);
 export const updateProductBatchExpiry = (id: number, batchId: number, input: { expiryDate: string | null; branchId?: number }) => api.patch<StockBatch[]>(`/erp/products/${id}/batches/${batchId}`, input);
-export const listProducts = (params: { branchId?: number; search?: string; isActive?: boolean; awaitingFirstStock?: boolean; lowStock?: boolean; page?: number; pageSize?: number } = {}) => api.getPage<Product>(`/erp/products${query(params)}`);
+export type ProductOrderBy = 'name' | 'barcode' | 'price' | 'cost' | 'quantity';
+export type MovementOrderBy = 'createdAt' | 'product' | 'reason' | 'source' | 'actor';
+export const listProducts = (params: { branchId?: number; search?: string; isActive?: boolean; awaitingFirstStock?: boolean; lowStock?: boolean; outOfStock?: boolean; orderBy?: ProductOrderBy; orderDir?: 'asc' | 'desc'; page?: number; pageSize?: number } = {}) => api.getPage<Product>(`/erp/products${query(params)}`);
 export const listAllProducts = async (params: { branchId?: number; search?: string; isActive?: boolean; lowStock?: boolean } = {}) => {
   const pageSize = 100;
   const first = await listProducts({ ...params, page: 1, pageSize });
@@ -60,7 +62,7 @@ export const generateProductBarcode = (id: number, params: { branchId?: number }
   api.post<Product>(`/erp/products/${id}/barcode`, params)
 );
 export type StockMovementReason = NonNullable<ListStockMovementsQuery['reason']>;
-export const listStockMovements = async (params: { branchId?: number; productId?: number; reason?: StockMovementReason; page?: number; pageSize?: number } = {}) => {
+export const listStockMovements = async (params: { branchId?: number; productId?: number; reason?: StockMovementReason; search?: string; from?: string; to?: string; orderBy?: MovementOrderBy; orderDir?: 'asc' | 'desc'; page?: number; pageSize?: number } = {}) => {
   const result = await api.getPage<StockMovement>(`/erp/products/movements${query(params)}`);
   return { ...result, totalPages: result.meta.totalPages };
 };

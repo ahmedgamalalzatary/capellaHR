@@ -1,8 +1,9 @@
 import { type createDatabase } from '@capella/database';
 import { accounts, branches, erpProducts, erpProductStocks, erpStockMovements, erpStockBatches, erpStockBatchBalances, erpStockTransferLines } from '@capella/database/schema';
-import { and, asc, count, desc, eq, gt, inArray, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 import type { StockBatch } from '@capella/contracts';
 
+import { nextDay, startOfCairoDate } from '../cairo-calendar.js';
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import { ProductStockError, type ProductStockRecord, type ProductStockRepository } from './product-stock-service.js';
 
@@ -128,11 +129,20 @@ export const createDrizzleProductStockRepository = (
       filters.push(sql`(locate(${query.search}, ${erpProducts.name}) > 0 or ${erpProducts.barcode} = ${query.search})`);
     }
     if (query.lowStock) filters.push(sql`${erpProductStocks.quantity} <= ${erpProducts.lowStockThreshold}`);
+    if (query.outOfStock) filters.push(lte(erpProductStocks.quantity, 0));
     const where = and(...filters);
+    const orderColumn = {
+      name: erpProducts.name,
+      barcode: erpProducts.barcode,
+      price: erpProducts.sellingPrice,
+      cost: erpProducts.lastPurchaseCost,
+      quantity: erpProductStocks.quantity,
+    }[query.orderBy ?? 'name'];
+    const direction = query.orderDir === 'desc' ? desc : asc;
     const from = database.select(productSelection).from(erpProducts).innerJoin(
       erpProductStocks, and(eq(erpProductStocks.productId, erpProducts.id), eq(erpProductStocks.branchId, erpProducts.branchId)),
     );
-    const items = await from.where(where).orderBy(asc(erpProducts.name), asc(erpProducts.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize) as ProductStockRecord[];
+    const items = await from.where(where).orderBy(direction(orderColumn), asc(erpProducts.name), asc(erpProducts.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize) as ProductStockRecord[];
     const totals = await database.select({ value: count() }).from(erpProducts).innerJoin(
       erpProductStocks, and(eq(erpProductStocks.productId, erpProducts.id), eq(erpProductStocks.branchId, erpProducts.branchId)),
     ).where(where);
@@ -234,7 +244,18 @@ export const createDrizzleProductStockRepository = (
     const filters = [eq(erpStockMovements.branchId, branchId)];
     if (query.productId !== undefined) filters.push(eq(erpStockMovements.productId, query.productId));
     if (query.reason !== undefined) filters.push(eq(erpStockMovements.reason, query.reason));
+    if (query.search) filters.push(sql`locate(${query.search}, ${erpProducts.name}) > 0`);
+    if (query.from) filters.push(gte(erpStockMovements.createdAt, startOfCairoDate(query.from)));
+    if (query.to) filters.push(lt(erpStockMovements.createdAt, startOfCairoDate(nextDay(query.to))));
     const where = and(...filters);
+    const direction = query.orderDir === 'asc' ? asc : desc;
+    const movementOrder = {
+      createdAt: erpStockMovements.createdAt,
+      product: erpProducts.name,
+      reason: erpStockMovements.reason,
+      source: erpStockMovements.sourceType,
+      actor: accounts.username,
+    }[query.orderBy ?? 'createdAt'];
     const items = await database.select({
       id: erpStockMovements.id, productId: erpStockMovements.productId,
       branchId: erpStockMovements.branchId, reason: erpStockMovements.reason,
@@ -246,9 +267,10 @@ export const createDrizzleProductStockRepository = (
     }).from(erpStockMovements)
       .innerJoin(erpProducts, eq(erpProducts.id, erpStockMovements.productId))
       .innerJoin(accounts, eq(accounts.id, erpStockMovements.actingAccountId))
-      .where(where).orderBy(desc(erpStockMovements.createdAt), desc(erpStockMovements.id))
+      .where(where).orderBy(direction(movementOrder), desc(erpStockMovements.createdAt), desc(erpStockMovements.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
-    const totals = await database.select({ value: count() }).from(erpStockMovements).where(where);
+    const totals = await database.select({ value: count() }).from(erpStockMovements)
+      .innerJoin(erpProducts, eq(erpProducts.id, erpStockMovements.productId)).where(where);
     return { items, total: totals[0]?.value ?? 0 };
   },
 });

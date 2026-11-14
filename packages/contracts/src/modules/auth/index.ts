@@ -60,6 +60,13 @@ export type SaveCashierAccountInput = z.infer<typeof saveCashierAccountSchema>;
 export const listCashierAccountsSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
+  /** Username. */
+  search: z.string().trim().min(1).max(255).optional(),
+  branchId: z.coerce.number().int().positive().optional(),
+  role: z.enum(['cashier', 'reception']).optional(),
+  active: z.preprocess((value) => value === 'true' ? true : value === 'false' ? false : value, z.boolean()).optional(),
+  orderBy: z.enum(['username', 'branch', 'role']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
 }).strict();
 
 export const cashierAccountStatusSchema = z.object({

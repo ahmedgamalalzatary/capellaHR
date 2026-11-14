@@ -121,6 +121,10 @@ export const listProductsQuerySchema = z.object({
   isActive: queryBoolean.optional(),
   awaitingFirstStock: queryBoolean.optional(),
   lowStock: queryBoolean.optional(),
+  /** Nothing left on the shelf. */
+  outOfStock: queryBoolean.optional(),
+  orderBy: z.enum(['name', 'barcode', 'price', 'cost', 'quantity']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,
@@ -148,6 +152,14 @@ export const adjustProductStockSchema = z.object({
 export const listStockMovementsQuerySchema = z.object({
   productId: coercedMysqlIntSchema.optional(),
   reason: z.enum(['opening_stock', 'count_correction', 'wastage', 'damage', 'sale', 'purchase', 'purchase_cancellation', 'refund', 'void']).optional(),
+  /** Product name. */
+  search: z.string().trim().min(1).max(255).optional(),
+  /** Cairo calendar days, inclusive. */
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
+  /** Sort column (time by default) and direction (newest first by default). */
+  orderBy: z.enum(['createdAt', 'product', 'reason', 'source', 'actor']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,

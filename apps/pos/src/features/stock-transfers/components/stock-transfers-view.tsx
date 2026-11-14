@@ -4,16 +4,46 @@ import { isBatchSelectionComplete } from '@capella/contracts';
 import { BatchPicker, BatchExpiry } from '@/features/products';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeftRight, Plus, Printer, Trash2 } from 'lucide-react';
+import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Plus, Printer, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, DataTable, EmptyState, Input, Label, Modal, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  cairoToday,
+  type ColumnSort,
+  DataTable,
+  datePresets,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  Input,
+  Label,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
-import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
-import { FieldError } from '@/components/feedback/notice';
+import { FieldError, LoadError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 import { ProductCombobox } from '@/components/form/product-combobox';
+import { BranchRequired } from '@/components/shell/branch-picker';
 import { useSession } from '@/features/auth';
 import {
   cashierSessionQueryKeys,
@@ -21,8 +51,8 @@ import {
   listCashierSessionBranches,
 } from '@/features/cashier-sessions';
 import { listAllProducts } from '@/features/products';
+import { usePageBranch } from '@/hooks/use-branches';
 import { ApiError } from '@/lib/api/client';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 
@@ -35,16 +65,14 @@ const errorMessage = (error: unknown): string | null => {
   return error instanceof ApiError ? error.message : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 };
 
-const columns = [
-  { key: 'date', label: 'التاريخ' },
-  { key: 'from', label: 'من فرع' },
-  { key: 'to', label: 'إلى فرع' },
-  { key: 'total', label: 'التكلفة' },
-  { key: 'invoice', label: 'الفاتورة' },
-  { key: 'items', label: 'المنتجات' },
-] as const;
-
 const TRANSFER_PREVIEW_LIMIT = 2;
+
+/** The list's address (D5): search, date range, direction, sort and page. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'from' | 'to' | 'direction' | 'sort' | 'dir', string>> = {
+  q: '', from: '', to: '', direction: '', sort: '', dir: '',
+};
+const DIRECTION_LABELS: Record<string, string> = { sent: 'مرسلة من الفرع', received: 'مستلمة في الفرع' };
+const formatDay = (day: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date(`${day}T00:00:00Z`));
 
 const toCents = (value: string) => {
   const [whole = '0', fraction = ''] = value.split('.');
@@ -60,7 +88,8 @@ const emptyLine = (): TransferLine => ({
 /**
  * Moving products between branches is internal trade: the sending branch sells
  * to the receiving one at cost, with no seller and no commission. One transfer
- * carries as many products as the operator needs to move.
+ * carries as many products as the operator needs to move. The list shows the
+ * transfers of the page branch (the top-bar pick for an admin, a cashier's own).
  */
 export function StockTransfersView() {
   const queryClient = useQueryClient();
@@ -72,7 +101,10 @@ export function StockTransfersView() {
     enabled: isCashier,
   });
   const cashierBranchId = isCashier ? cashierSession.data?.branchId : undefined;
-  const { branchId: sourceBranchId, setBranchId: setSourceBranchId } = useAdminBranch();
+  const { branchId: pageBranchId, isAdmin } = usePageBranch();
+  const listBranchId = cashierBranchId ?? (isAdmin ? pageBranchId : undefined);
+  /** The form starts from the page branch; picking another sender here leaves the top bar alone. */
+  const [chosenSourceBranchId, setChosenSourceBranchId] = useState<number>();
   const [destinationBranchId, setDestinationBranchId] = useState<number>();
   const [lines, setLines] = useState<TransferLine[]>([emptyLine()]);
   const [note, setNote] = useState('');
@@ -82,20 +114,35 @@ export function StockTransfersView() {
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [formError, setFormError] = useState<string>();
   const [successMessage, setSuccessMessage] = useState<string>();
-  const [page, setPage] = useState(1);
-  const [transferProduct, setTransferProduct] = useState('');
-  const [transferFrom, setTransferFrom] = useState('');
-  const [transferTo, setTransferTo] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [printError, setPrintError] = useState<string | null>(null);
   const [printTransfer, setPrintTransfer] = useState<StockTransfer | null>(null);
   const finishPrinting = useCallback(() => setPrintTransfer(null), []);
-  const effectiveSourceBranchId = cashierBranchId ?? sourceBranchId;
+  const effectiveSourceBranchId = cashierBranchId ?? chosenSourceBranchId ?? pageBranchId;
+  const setSourceBranchId = setChosenSourceBranchId;
   useEffect(() => {
     if (!successMessage) return;
     const timer = window.setTimeout(() => setSuccessMessage(undefined), 4000);
     return () => window.clearTimeout(timer);
   }, [successMessage]);
+
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const search = values.q.trim();
+  const direction: 'sent' | 'received' | '' = values.direction === 'sent' || values.direction === 'received' ? values.direction : '';
+  const sortDir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (values.sort === 'transferDate' || values.sort === 'totalCost') && sortDir ? { key: values.sort, direction: sortDir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+  const listParams = {
+    ...(listBranchId === undefined ? {} : { branchId: listBranchId }),
+    ...(search ? { search } : {}),
+    ...(direction ? { direction } : {}),
+    ...(values.from ? { from: values.from } : {}),
+    ...(values.to ? { to: values.to } : {}),
+    ...(sort ? { orderBy: sort.key as 'transferDate' | 'totalCost', orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
 
   const branches = useQuery({
     queryKey: ['erp-stock-transfers', 'branches'],
@@ -104,42 +151,13 @@ export function StockTransfersView() {
   const products = useQuery({
     queryKey: ['erp-stock-transfers', 'products', effectiveSourceBranchId ?? null],
     queryFn: () => listAllProducts({ branchId: effectiveSourceBranchId!, isActive: true }),
-    enabled: effectiveSourceBranchId !== undefined,
+    enabled: formOpen && effectiveSourceBranchId !== undefined,
   });
   const transfers = useQuery({
-    queryKey: stockTransferQueryKeys.list({
-      page,
-      ...(cashierBranchId === undefined ? {} : { branchId: cashierBranchId }),
-      ...(transferProduct ? { productId: Number(transferProduct) } : {}),
-      ...(transferFrom ? { from: transferFrom } : {}),
-      ...(transferTo ? { to: transferTo } : {}),
-    }),
-    queryFn: () => listStockTransfers({
-      page,
-      ...(cashierBranchId === undefined ? {} : { branchId: cashierBranchId }),
-      ...(transferProduct ? { productId: Number(transferProduct) } : {}),
-      ...(transferFrom ? { from: transferFrom } : {}),
-      ...(transferTo ? { to: transferTo } : {}),
-    }),
-    enabled: actor?.type === 'admin' || cashierBranchId !== undefined,
-  });
-  const historyProducts = useQuery({
-    // Scoped exactly like `transfers` above: admins see every branch, a cashier theirs.
-    // Product lists are per branch (the server refuses an admin list without one), and
-    // each branch has its own product ids, so an admin gets one option per branch.
-    queryKey: ['erp-stock-transfers', 'history-products', cashierBranchId ?? null, branches.data?.map(({ id }) => id) ?? null],
-    queryFn: async () => {
-      if (cashierBranchId !== undefined) {
-        return (await listAllProducts({ branchId: cashierBranchId })).items
-          .map((product) => ({ id: product.id, label: product.name }));
-      }
-      const perBranch = await Promise.all(branches.data!.map(async (branch) => (
-        (await listAllProducts({ branchId: branch.id })).items
-          .map((product) => ({ id: product.id, label: `${product.name} — ${branch.name}` }))
-      )));
-      return perBranch.flat();
-    },
-    enabled: cashierBranchId !== undefined || (actor?.type === 'admin' && branches.isSuccess),
+    queryKey: stockTransferQueryKeys.list(listParams),
+    queryFn: () => listStockTransfers(listParams),
+    enabled: listBranchId !== undefined,
+    placeholderData: (previous) => previous,
   });
 
   const available = products.data?.items ?? [];
@@ -199,7 +217,6 @@ export function StockTransfersView() {
   };
 
   const items = transfers.data?.items ?? [];
-  const meta = transfers.data?.meta;
   const selected = items.find((record) => record.id === selectedId) ?? null;
   const openTransfer = (id: number) => {
     setPrintError(null);
@@ -220,7 +237,7 @@ export function StockTransfersView() {
       <PageHeader
         title="تحويل المنتجات بين الفروع"
         description="تجارة داخلية: تنتقل المنتجات بسعر التكلفة كبيع من الفرع المُرسِل إلى الفرع المستلم، دون بائع ودون عمولة."
-        actions={<Button onClick={() => setFormOpen(true)}>تحويل جديد</Button>}
+        actions={<Button onClick={() => setFormOpen(true)}><Plus className="size-4" aria-hidden />تحويل جديد</Button>}
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
@@ -365,122 +382,150 @@ export function StockTransfersView() {
         </Modal>
       ) : null}
 
-      <div className="space-y-3">
-        <SectionHeading title="التحويلات السابقة" />
-        <Card className="shadow-card">
-          <CardContent className="grid gap-3 p-4 sm:grid-cols-3 sm:p-5">
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-filter-product">تصفية حسب المنتج</Label>
-              <Select
-                id="transfer-filter-product"
-                aria-label="تصفية حسب المنتج"
-                value={transferProduct}
-                onChange={(event) => { setTransferProduct(event.target.value); setPage(1); }}
-              >
-                <option value="">كل المنتجات</option>
-                {(historyProducts.data ?? []).map((product) => (
-                  <option key={product.id} value={product.id}>{product.label}</option>
-                ))}
-              </Select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-filter-from">من تاريخ</Label>
-              <Input
-                id="transfer-filter-from"
-                aria-label="من تاريخ"
-                type="date"
-                value={transferFrom}
-                onChange={(event) => { setTransferFrom(event.target.value); setPage(1); }}
+      {(() => {
+        if (listBranchId === undefined) {
+          return isCashier
+            ? <Card><LoadingState label="جارٍ تحميل الوردية…" className="py-16" /></Card>
+            : <Card><BranchRequired what="تحويلات المنتجات" /></Card>;
+        }
+        const filters: FilterDef[] = [
+          {
+            kind: 'date-range', key: 'date', label: 'التاريخ', allLabel: 'كل التواريخ',
+            from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+          },
+          {
+            kind: 'select', key: 'direction', label: 'الاتجاه', icon: ArrowLeftRight, allLabel: 'المرسلة والمستلمة',
+            options: Object.entries(DIRECTION_LABELS).map(([value, label]) => ({ value, label })),
+            value: direction, onChange: (value) => list.set({ direction: value }),
+          },
+        ];
+        const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+        const clearAll = () => list.set({ q: '', from: '', to: '', direction: '' });
+        const month = datePresets(cairoToday()).find((preset) => preset.key === 'month');
+        const thisMonth = Boolean(month && values.from === month.from && values.to === month.to);
+        const total = transfers.data?.meta.total;
+        const directionBadge = (record: StockTransfer) => (record.sourceBranchId === listBranchId
+          ? <Badge variant="warning"><ArrowUpRight className="size-3.5" aria-hidden />مرسلة</Badge>
+          : <Badge variant="success"><ArrowDownLeft className="size-3.5" aria-hidden />مستلمة</Badge>);
+        const preview = (record: StockTransfer) => {
+          const visible = record.lines.slice(0, TRANSFER_PREVIEW_LIMIT);
+          return { text: visible.map((line) => `${line.productName} × ${line.quantity}`).join('، '), remaining: record.lines.length - visible.length };
+        };
+        return (
+          <div className="space-y-4">
+            <div className="space-y-3">
+              <ListToolbar
+                search={<SearchInput shortcut label="بحث في التحويلات" placeholder="رقم الفاتورة أو المنتج أو الملاحظة" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+                filter={<FilterMenu filters={filters} onReset={() => list.set({ from: '', to: '', direction: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+                count={total}
+                noun="تحويل"
               />
+              <QuickViews views={[
+                { key: 'sent', label: 'المرسلة', active: direction === 'sent', onToggle: () => list.set({ direction: direction === 'sent' ? '' : 'sent' }) },
+                { key: 'received', label: 'المستلمة', active: direction === 'received', onToggle: () => list.set({ direction: direction === 'received' ? '' : 'received' }) },
+                {
+                  key: 'month', label: 'هذا الشهر', active: thisMonth,
+                  onToggle: () => list.set(thisMonth || !month ? { from: '', to: '' } : { from: month.from, to: month.to }),
+                },
+              ]} />
+              <FilterTags tags={tags} onClearAll={clearAll} />
             </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="transfer-filter-to">إلى تاريخ</Label>
-              <Input
-                id="transfer-filter-to"
-                aria-label="إلى تاريخ"
-                type="date"
-                value={transferTo}
-                onChange={(event) => { setTransferTo(event.target.value); setPage(1); }}
-              />
-            </div>
-          </CardContent>
-        </Card>
-        <Card className="overflow-hidden shadow-card">
-          {transfers.isPending ? (
-            <LoadingState label="جارٍ تحميل التحويلات…" className="py-16" />
-          ) : transfers.isError ? (
-            <EmptyState
-              title="تعذر تحميل التحويلات"
-              description={errorMessage(transfers.error) ?? undefined}
-              action={(
-                <Button variant="secondary" size="sm" onClick={() => void transfers.refetch()}>
-                  إعادة المحاولة
-                </Button>
+            {transfers.isError ? <LoadError message={errorMessage(transfers.error) ?? 'تعذر تحميل التحويلات.'} onRetry={() => void transfers.refetch()} /> : null}
+            <Card className="overflow-hidden">
+              {transfers.isPending ? (
+                <TableSkeleton columns={6} label="جارٍ تحميل التحويلات…" />
+              ) : items.length === 0 ? (
+                transfers.isError ? null : tags.length ? (
+                  <ListEmpty variant="filtered" title="لا توجد تحويلات مطابقة" onClear={clearAll} />
+                ) : (
+                  <ListEmpty
+                    variant="empty"
+                    icon={ArrowLeftRight}
+                    title="لا توجد تحويلات بعد"
+                    description="ما يرسله الفرع أو يستلمه من الفروع الأخرى يظهر هنا."
+                    action={<Button size="sm" onClick={() => setFormOpen(true)}><Plus className="size-4" aria-hidden />تحويل جديد</Button>}
+                  />
+                )
+              ) : (
+                <div aria-busy={transfers.isFetching} className={transfers.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+                  <DataTable className="hidden lg:block">
+                    <THead>
+                      <TH sortKey="transferDate" sort={sort} onSort={onSort}>التاريخ</TH>
+                      <TH>الاتجاه</TH>
+                      <TH>من فرع</TH>
+                      <TH>إلى فرع</TH>
+                      <TH>المنتجات</TH>
+                      <TH>الفاتورة</TH>
+                      <TH numeric sortKey="totalCost" sort={sort} onSort={onSort}>التكلفة</TH>
+                    </THead>
+                    <tbody>
+                      {items.map((record) => {
+                        const { text, remaining } = preview(record);
+                        return (
+                          <TR
+                            key={record.id}
+                            className="cursor-pointer"
+                            tabIndex={0}
+                            aria-label={`تفاصيل التحويل ${record.invoiceNumber}`}
+                            onClick={() => openTransfer(record.id)}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                openTransfer(record.id);
+                              }
+                            }}
+                          >
+                            <TD className="tabular">{formatDay(record.transferDate)}</TD>
+                            <TD>{directionBadge(record)}</TD>
+                            <TD>{record.sourceBranchName}</TD>
+                            <TD>{record.destinationBranchName}</TD>
+                            <TD className="max-w-72 text-muted" title={record.lines.map((line) => `${line.productName} × ${line.quantity}`).join('، ')}>
+                              <div className="flex min-w-0 items-center">
+                                <span className="min-w-0 truncate">{text}</span>
+                                {remaining > 0 ? <Badge variant="neutral" className="ms-2 shrink-0">+{remaining} أخرى</Badge> : null}
+                              </div>
+                            </TD>
+                            <TD className="tabular text-muted" dir="ltr">{record.invoiceNumber}</TD>
+                            <TD numeric className="font-semibold">{record.totalCost} ج.م</TD>
+                          </TR>
+                        );
+                      })}
+                    </tbody>
+                  </DataTable>
+                  <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                    {items.map((record) => {
+                      const { text, remaining } = preview(record);
+                      return (
+                        <RowCard
+                          key={record.id}
+                          onSelect={() => openTransfer(record.id)}
+                          title={<>{record.sourceBranchName} ← {record.destinationBranchName}</>}
+                          badge={directionBadge(record)}
+                          meta={(
+                            <>
+                              <p className="text-xs text-muted tabular">{formatDay(record.transferDate)} · <span dir="ltr">{record.invoiceNumber}</span></p>
+                              <p className="truncate text-xs text-muted">{text}{remaining > 0 ? ` +${remaining}` : ''}</p>
+                            </>
+                          )}
+                          aside={<p className="text-sm font-semibold tabular">{record.totalCost} ج.م</p>}
+                        />
+                      );
+                    })}
+                  </ul>
+                  <SmartPagination
+                    page={page}
+                    totalPages={transfers.data?.meta.totalPages ?? 0}
+                    onPage={list.setPage}
+                    {...(total === undefined ? {} : {
+                      summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+                    })}
+                  />
+                </div>
               )}
-            />
-          ) : !items.length ? (
-            <EmptyState title="لا توجد تحويلات بعد" />
-          ) : (
-            <DataTable>
-              <THead>
-                {columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
-              </THead>
-              <tbody>
-                {items.map((record) => {
-                  const visible = record.lines.slice(0, TRANSFER_PREVIEW_LIMIT);
-                  const remaining = record.lines.length - visible.length;
-                  return (
-                    <TR
-                      key={record.id}
-                      className="cursor-pointer"
-                      tabIndex={0}
-                      aria-label={`تفاصيل التحويل ${record.invoiceNumber}`}
-                      onClick={() => openTransfer(record.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter' || event.key === ' ') {
-                          event.preventDefault();
-                          openTransfer(record.id);
-                        }
-                      }}
-                    >
-                      <TD className="tabular">{record.transferDate}</TD>
-                      <TD>{record.sourceBranchName}</TD>
-                      <TD>{record.destinationBranchName}</TD>
-                      <TD className="tabular">{record.totalCost}</TD>
-                      <TD className="tabular text-muted">{record.invoiceNumber}</TD>
-                      <TD className="max-w-64 text-muted" title={record.lines.map((line) => `${line.productName} × ${line.quantity}`).join('، ')}>
-                        <div className="flex min-w-0 items-center">
-                          <span className="min-w-0 truncate">
-                            {visible.map((line) => `${line.productName} × ${line.quantity}`).join('، ')}
-                          </span>
-                          {remaining > 0 ? <Badge variant="neutral" className="ms-2 shrink-0">+{remaining} أخرى</Badge> : null}
-                        </div>
-                      </TD>
-                    </TR>
-                  );
-                })}
-              </tbody>
-            </DataTable>
-          )}
-          {meta && meta.totalPages > 1 ? (
-            <Pagination
-              summary={(
-                <>
-                  صفحة <span className="tabular">{meta.page}</span> من{' '}
-                  <span className="tabular">{meta.totalPages}</span>
-                </>
-              )}
-              previousDisabled={page <= 1}
-              nextDisabled={page >= meta.totalPages}
-              onPrevious={() => setPage((value) => Math.max(1, value - 1))}
-              onNext={() => setPage((value) => value + 1)}
-              page={page}
-              totalPages={meta.totalPages}
-              onPage={setPage}
-            />
-          ) : null}
-        </Card>
-      </div>
+            </Card>
+          </div>
+        );
+      })()}
 
       {selected ? (
         <Modal
@@ -495,7 +540,7 @@ export function StockTransfersView() {
                 <ArrowLeftRight className="size-4 shrink-0 text-muted" aria-hidden />
                 <span className="truncate">{selected.destinationBranchName}</span>
               </div>
-              <Badge variant="neutral">{selected.transferDate}</Badge>
+              <Badge variant="neutral">{formatDay(selected.transferDate)}</Badge>
             </div>
             <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
               <div className="flex items-center justify-between gap-2">
