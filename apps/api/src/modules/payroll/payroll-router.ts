@@ -34,6 +34,8 @@ export const createPayrollRouter = (
       response.json({ data: result.items, meta: {
         page: query.page, pageSize: query.pageSize, total: result.total,
         totalPages: Math.ceil(result.total / query.pageSize),
+        // Net of every computed salary the filters match, across all pages.
+        summary: { netTotal: result.netTotal },
       } });
     } catch (error) { handle(error, response); }
   });

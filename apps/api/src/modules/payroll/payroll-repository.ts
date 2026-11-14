@@ -527,10 +527,44 @@ export const createDrizzlePayrollRepository = (
           });
         }
       }
+      const filtered = query.status === undefined ? matching : matching.filter((item) => (
+        query.status === 'blocked' ? item.state === 'blocked' : item.state !== 'blocked' && item.status === query.status
+      ));
+      // Signed cents: a net salary can be negative when an earlier shortfall carries over.
+      const cents = (amount: string) => {
+        const negative = amount.startsWith('-');
+        const [whole = '0', fraction = ''] = (negative ? amount.slice(1) : amount).split('.');
+        const value = BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, '0').slice(0, 2));
+        return negative ? -value : value;
+      };
+      const direction = query.orderDir === 'desc' ? -1 : 1;
+      const key = query.orderBy ?? 'code';
+      const compare = (left: PayrollListItem, right: PayrollListItem): number => {
+        if (key === 'name') return left.employeeName.localeCompare(right.employeeName, 'ar');
+        if (key === 'branch') return left.branchName.localeCompare(right.branchName, 'ar');
+        if (key === 'net') {
+          // A blocked row has no net yet; it always sorts after the computed ones.
+          if (left.state === 'blocked' || right.state === 'blocked') {
+            return (left.state === 'blocked' ? 1 : 0) - (right.state === 'blocked' ? 1 : 0);
+          }
+          const difference = cents(left.netSalary) - cents(right.netSalary);
+          return difference === BigInt(0) ? 0 : difference > BigInt(0) ? 1 : -1;
+        }
+        return left.employeeCode - right.employeeCode;
+      };
+      const sorted = [...filtered].sort((left, right) => {
+        const blockedLast = key === 'net' && (left.state === 'blocked') !== (right.state === 'blocked');
+        const primary = blockedLast ? compare(left, right) : compare(left, right) * direction;
+        return primary || left.employeeCode - right.employeeCode;
+      });
+      const net = sorted.reduce((sum, item) => (item.state === 'blocked' ? sum : sum + cents(item.netSalary)), BigInt(0));
+      const negative = net < BigInt(0);
+      const absolute = negative ? -net : net;
       return {
         kind: 'success' as const,
-        items: matching.slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
-        total: matching.length,
+        items: sorted.slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
+        total: sorted.length,
+        netTotal: `${negative ? '-' : ''}${absolute / BigInt(100)}.${(absolute % BigInt(100)).toString().padStart(2, '0')}`,
       };
     },
     preview(employeeId, month, attendance) {

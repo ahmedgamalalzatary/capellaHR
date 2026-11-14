@@ -1,5 +1,7 @@
 'use client';
 
+import { Gift } from 'lucide-react';
+
 import { AdjustmentView } from '../../financial-adjustments/components/adjustment-view';
 import { createBonus, deleteBonus, listBonuses, updateBonus } from '../api/bonuses-api';
 import { bonusQueryKeys } from '../query-keys';
@@ -16,6 +18,9 @@ export function BonusesView() {
       queryKeys={bonusQueryKeys}
       reasonLabel="سبب المكافأة"
       labels={{
+        title: 'المكافآت',
+        description: 'مكافآت الموظفين لكل شهر راتب، وتُضاف إلى صافي الراتب.',
+        icon: Gift,
         addLabel: 'إضافة مكافأة',
         formTitleCreate: 'مكافأة جديدة',
         formTitleEdit: 'تعديل المكافأة',

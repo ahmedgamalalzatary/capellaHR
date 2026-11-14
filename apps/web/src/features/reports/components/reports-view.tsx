@@ -1,10 +1,33 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileDown, Search } from 'lucide-react';
+import { Building2, CircleDot, Download, FileDown, FileText, History, Smartphone, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
 
-import { Button, Card, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
+import {
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  PageHeader,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TotalsStrip,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import type {
   CreateReportExportInput,
@@ -31,55 +54,53 @@ import {
   SUMMARY_LABELS,
 } from './reports-constants';
 
+/** The page's address (D5): the report, its search and filters, and the page. */
+const LIST_DEFAULTS: Readonly<Record<
+  'view' | 'type' | 'q' | 'branch' | 'from' | 'to' | 'mfrom' | 'mto' | 'assign' | 'dstatus', string
+>> = { view: 'report', type: 'branches', q: '', branch: '', from: '', to: '', mfrom: '', mto: '', assign: '', dstatus: '' };
+type View = 'report' | 'exports';
+const VIEWS: ReadonlyArray<{ id: View; label: string; icon: LucideIcon }> = [
+  { id: 'report', label: 'التقرير', icon: FileText },
+  { id: 'exports', label: 'سجل التصديرات', icon: History },
+];
+const CLEAR_FILTERS = { q: '', branch: '', from: '', to: '', mfrom: '', mto: '', assign: '', dstatus: '' } as const;
+const REPORT_TYPES = REPORT_TABS.map((tab) => tab.type);
+
 export function ReportsView() {
   const queryClient = useQueryClient();
-  const [reportType, setReportType] = useState<ReportType>('branches');
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState<number | null>(null);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [monthFrom, setMonthFrom] = useState('');
-  const [monthTo, setMonthTo] = useState('');
-  const [assignmentType, setAssignmentType] = useState<'' | 'employee' | 'branch'>('');
-  const [deviceStatus, setDeviceStatus] = useState<'' | 'active' | 'revoked'>('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const view: View = values.view === 'exports' ? 'exports' : 'report';
+  const reportType = (REPORT_TYPES as readonly string[]).includes(values.type) ? values.type as ReportType : 'branches';
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : null;
+  const assignmentType = values.assign === 'employee' || values.assign === 'branch' ? values.assign : '';
+  const deviceStatus = values.dstatus === 'active' || values.dstatus === 'revoked' ? values.dstatus : '';
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<number>>(new Set());
 
-  const resetForNewResults = () => {
-    setPage(1);
-    setSelectedIds(new Set());
-  };
-  const switchTab = (nextType: ReportType) => {
-    setReportType(nextType);
-    setSearchInput('');
-    setSearch('');
-    setBranchFilter(null);
-    setDateFrom('');
-    setDateTo('');
-    setMonthFrom('');
-    setMonthTo('');
-    setAssignmentType('');
-    setDeviceStatus('');
-    resetForNewResults();
-  };
-
   const filters: ReportFilters = {
-    ...(search ? { search } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
     ...(branchFilter !== null ? { branchId: branchFilter } : {}),
-    ...(DATE_RANGE_TABS.has(reportType) && dateFrom ? { dateFrom } : {}),
-    ...(DATE_RANGE_TABS.has(reportType) && dateTo ? { dateTo } : {}),
-    ...(MONTH_RANGE_TABS.has(reportType) && monthFrom ? { monthFrom } : {}),
-    ...(MONTH_RANGE_TABS.has(reportType) && monthTo ? { monthTo } : {}),
-    ...(reportType === 'devices' && assignmentType
-      ? { deviceAssignmentType: assignmentType }
-      : {}),
+    ...(DATE_RANGE_TABS.has(reportType) && values.from ? { dateFrom: values.from } : {}),
+    ...(DATE_RANGE_TABS.has(reportType) && values.to ? { dateTo: values.to } : {}),
+    ...(MONTH_RANGE_TABS.has(reportType) && values.mfrom ? { monthFrom: values.mfrom } : {}),
+    ...(MONTH_RANGE_TABS.has(reportType) && values.mto ? { monthTo: values.mto } : {}),
+    ...(reportType === 'devices' && assignmentType ? { deviceAssignmentType: assignmentType } : {}),
     ...(reportType === 'devices' && deviceStatus ? { deviceStatus } : {}),
   };
+  // A selection belongs to one result set: new filters or another report start with none.
+  const resultSet = JSON.stringify({ reportType, filters });
+  const [shownResultSet, setShownResultSet] = useState(resultSet);
+  if (shownResultSet !== resultSet) {
+    setShownResultSet(resultSet);
+    setSelectedIds(new Set());
+  }
 
   const reportQuery = useQuery({
-    queryKey: reportQueryKeys.view(reportType, { ...filters, page }),
-    queryFn: () => viewReport(reportType, { ...filters, page }),
+    queryKey: reportQueryKeys.view(reportType, { ...filters, page, pageSize: LIST_PAGE_SIZE }),
+    queryFn: () => viewReport(reportType, { ...filters, page, pageSize: LIST_PAGE_SIZE }),
+    placeholderData: (previous) => previous,
+    // The export log tab shows no report.
+    enabled: view === 'report',
   });
 
   const selectionParams = {
@@ -92,7 +113,7 @@ export function ReportsView() {
   const selectionQuery = useQuery({
     queryKey: reportQueryKeys.view(reportType, selectionParams),
     queryFn: () => viewReport(reportType, selectionParams),
-    enabled: selectedIds.size > 0,
+    enabled: view === 'report' && selectedIds.size > 0,
   });
 
   const branchesQuery = useQuery({
@@ -146,178 +167,99 @@ export function ReportsView() {
       ? { mode: 'selected', ids: [...selectedIds] }
       : { mode: 'all' },
   };
-  const startExport = () => exportReport.mutate(exportInput);
+
+  const filterDefs: FilterDef[] = [
+    ...(DATE_RANGE_TABS.has(reportType) ? [{
+      kind: 'date-range' as const, key: 'date', label: 'الفترة', allLabel: 'كل التواريخ',
+      from: values.from, to: values.to, onChange: (from: string, to: string) => list.set({ from, to }),
+    }] : []),
+    ...(MONTH_RANGE_TABS.has(reportType) ? [
+      {
+        kind: 'month' as const, key: 'mfrom', label: 'من شهر', allLabel: 'البداية',
+        value: values.mfrom, onChange: (value: string) => list.set({ mfrom: value }),
+      },
+      {
+        kind: 'month' as const, key: 'mto', label: 'إلى شهر', allLabel: 'حتى الآن',
+        value: values.mto, onChange: (value: string) => list.set({ mto: value }),
+      },
+    ] : []),
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+      value: branchFilter === null ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    ...(reportType === 'devices' ? [
+      {
+        kind: 'select' as const, key: 'assign', label: 'نوع التعيين', icon: Smartphone, allLabel: 'كل التعيينات',
+        options: [{ value: 'employee', label: 'موظف' }, { value: 'branch', label: 'فرع' }],
+        value: assignmentType, onChange: (value: string) => list.set({ assign: value }),
+      },
+      {
+        kind: 'select' as const, key: 'dstatus', label: 'حالة الجهاز', icon: CircleDot, allLabel: 'كل الحالات',
+        options: [{ value: 'active', label: 'نشط' }, { value: 'revoked', label: 'ملغى' }],
+        value: deviceStatus, onChange: (value: string) => list.set({ dstatus: value }),
+      },
+    ] : []),
+  ];
+  const tags = filterTags(filterDefs, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set(CLEAR_FILTERS);
+  const busy = exportReport.isPending || exportExcel.isPending || reportQuery.isPending;
+  const summaryItems = totalsSnapshot && snapshot && snapshot.rows.length > 0
+    ? Object.entries(totalsSnapshot.summary).map(([key, value]) => ({ label: SUMMARY_LABELS[key] ?? key, value: cellText(value) }))
+    : [];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="أنواع التقارير">
-        {REPORT_TABS.map((tab) => (
-          <Button
-            key={tab.type}
+    <section className="space-y-6">
+      <PageHeader
+        title="التقارير"
+        description="يُنشأ ملف PDF واحد مجمّع في الخلفية لكل تصدير ويظل متاحًا في سجل التصديرات حتى حذفه."
+        {...(view === 'report' ? { actions: (
+          <>
+            <Button variant="secondary" disabled={busy || reportQuery.isError} onClick={() => exportExcel.mutate(exportInput)}>
+              <Download className="size-4" aria-hidden />
+              {exportExcel.isPending ? 'جارٍ تجهيز Excel…'
+                : selectedIds.size ? `Excel المحدد (${selectedIds.size})` : 'تصدير Excel'}
+            </Button>
+            <Button disabled={busy} onClick={() => exportReport.mutate(exportInput)}>
+              <FileDown className="size-4" aria-hidden />
+              {selectedIds.size > 0 ? `PDF المحدد (${selectedIds.size})` : 'تصدير PDF'}
+            </Button>
+          </>
+        ) } : {})}
+      />
+
+      <div role="tablist" aria-label="أقسام التقارير" className="scroll-thin flex gap-1 overflow-x-auto border-b border-line">
+        {VIEWS.map((item) => (
+          <button
+            key={item.id}
+            id={`reports-tab-${item.id}`}
+            type="button"
             role="tab"
-            aria-selected={reportType === tab.type}
-            variant={reportType === tab.type ? 'primary' : 'secondary'}
-            size="sm"
-            onClick={() => switchTab(tab.type)}
+            aria-selected={view === item.id}
+            aria-controls={`reports-panel-${item.id}`}
+            tabIndex={view === item.id ? 0 : -1}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium ${view === item.id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink'}`}
+            onClick={() => list.set({ view: item.id })}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+              event.preventDefault();
+              const next = item.id === 'report' ? 'exports' : 'report';
+              list.set({ view: next });
+              document.getElementById(`reports-tab-${next}`)?.focus();
+            }}
           >
-            {tab.label}
-          </Button>
+            <item.icon className="size-4" aria-hidden />
+            {item.label}
+          </button>
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <form
-          role="search"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            resetForNewResults();
-            setSearch(searchInput.trim());
-          }}
-        >
-          <Input
-            type="search"
-            aria-label="بحث في التقرير"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="ابحث في التقرير…"
-            className="w-56"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            <Search className="size-4" aria-hidden />
-            بحث
-          </Button>
-        </form>
-        <Select
-          aria-label="تصفية حسب الفرع"
-          className="w-auto"
-          value={branchFilter ?? ''}
-          onChange={(event) => {
-            resetForNewResults();
-            setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-          }}
-        >
-          <option value="">كل الفروع</option>
-          {branches.map((branch) => (
-            <option key={branch.id} value={branch.id}>
-              {branch.name}
-            </option>
-          ))}
-        </Select>
-        {DATE_RANGE_TABS.has(reportType) ? (
-          <>
-            <label className="flex items-center gap-1 text-sm text-muted">
-              من تاريخ
-              <Input
-                type="date"
-                aria-label="من تاريخ"
-                className="w-40"
-                value={dateFrom}
-                onChange={(event) => {
-                  resetForNewResults();
-                  setDateFrom(event.target.value);
-                }}
-              />
-            </label>
-            <label className="flex items-center gap-1 text-sm text-muted">
-              إلى تاريخ
-              <Input
-                type="date"
-                aria-label="إلى تاريخ"
-                className="w-40"
-                value={dateTo}
-                onChange={(event) => {
-                  resetForNewResults();
-                  setDateTo(event.target.value);
-                }}
-              />
-            </label>
-          </>
-        ) : null}
-        {MONTH_RANGE_TABS.has(reportType) ? (
-          <>
-            <label className="flex items-center gap-1 text-sm text-muted">
-              من شهر
-              <Input
-                type="month"
-                aria-label="من شهر"
-                className="w-40"
-                value={monthFrom}
-                onChange={(event) => {
-                  resetForNewResults();
-                  setMonthFrom(event.target.value);
-                }}
-              />
-            </label>
-            <label className="flex items-center gap-1 text-sm text-muted">
-              إلى شهر
-              <Input
-                type="month"
-                aria-label="إلى شهر"
-                className="w-40"
-                value={monthTo}
-                onChange={(event) => {
-                  resetForNewResults();
-                  setMonthTo(event.target.value);
-                }}
-              />
-            </label>
-          </>
-        ) : null}
-        {reportType === 'devices' ? (
-          <>
-            <Select
-              aria-label="نوع التعيين"
-              className="w-auto"
-              value={assignmentType}
-              onChange={(event) => {
-                resetForNewResults();
-                setAssignmentType(event.target.value as '' | 'employee' | 'branch');
-              }}
-            >
-              <option value="">كل التعيينات</option>
-              <option value="employee">موظف</option>
-              <option value="branch">فرع</option>
-            </Select>
-            <Select
-              aria-label="حالة الجهاز"
-              className="w-auto"
-              value={deviceStatus}
-              onChange={(event) => {
-                resetForNewResults();
-                setDeviceStatus(event.target.value as '' | 'active' | 'revoked');
-              }}
-            >
-              <option value="">كل الحالات</option>
-              <option value="active">نشط</option>
-              <option value="revoked">ملغى</option>
-            </Select>
-          </>
-        ) : null}
-        <Button
-          size="sm"
-          className="ms-auto"
-          disabled={exportReport.isPending || exportExcel.isPending || reportQuery.isPending}
-          onClick={startExport}
-        >
-          <FileDown className="size-4" aria-hidden />
-          {selectedIds.size > 0 ? `تصدير المحدد (${selectedIds.size})` : 'تصدير PDF'}
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={exportReport.isPending || exportExcel.isPending || reportQuery.isPending || reportQuery.isError}
-          onClick={() => exportExcel.mutate(exportInput)}
-        >
-          <FileDown className="size-4" aria-hidden />
-          {exportExcel.isPending ? 'جارٍ تجهيز Excel…'
-            : selectedIds.size ? `تصدير Excel المحدد (${selectedIds.size})` : 'تصدير Excel'}
-        </Button>
-      </div>
-
-      <p className="text-sm text-muted">
-        يُنشأ ملف PDF واحد مجمّع في الخلفية لكل تصدير ويظل متاحًا في سجل التصديرات حتى حذفه.
-      </p>
+      {view === 'exports' ? (
+        <section id="reports-panel-exports" role="tabpanel" aria-labelledby="reports-tab-exports">
+          <ExportsHistory />
+        </section>
+      ) : (
+      <section id="reports-panel-report" role="tabpanel" aria-labelledby="reports-tab-report" className="space-y-6">
 
       {exportReport.error || exportExcel.error ? (
         <p role="alert" className="text-sm text-danger">
@@ -325,9 +267,31 @@ export function ReportsView() {
         </p>
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          leading={(
+            <Select
+              aria-label="نوع التقرير"
+              className="w-auto min-w-44 shrink-0"
+              value={reportType}
+              onChange={(event) => list.set({ ...CLEAR_FILTERS, type: event.target.value })}
+            >
+              {REPORT_TABS.map((tab) => <option key={tab.type} value={tab.type}>تقرير {tab.label}</option>)}
+            </Select>
+          )}
+          search={<SearchInput shortcut label="بحث في التقرير" placeholder="ابحث في التقرير" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filterDefs} onReset={() => list.set({ ...CLEAR_FILTERS, q: values.q })} {...(meta === undefined ? {} : { resultCount: meta.total })} />}
+          count={meta?.total}
+          noun="سجل"
+        />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      {summaryItems.length ? <TotalsStrip items={summaryItems} /> : null}
+
+      <Card className="overflow-hidden">
         {reportQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل التقرير…</div>
+          <TableSkeleton columns={6} label="جارٍ تحميل التقرير…" />
         ) : reportQuery.isError ? (
           <EmptyState
             title="تعذر تحميل التقرير"
@@ -338,50 +302,39 @@ export function ReportsView() {
               </Button>
             }
           />
-        ) : !snapshot ? (
-          <EmptyState
-            title="لا توجد سجلات مطابقة"
-            description="عدّل الفلاتر أو الفترة للحصول على نتائج."
-          />
+        ) : !snapshot || snapshot.rows.length === 0 ? (
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد سجلات مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={FileText} title="لا توجد سجلات في هذا التقرير" />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  <th className="px-3 py-2.5 text-start font-medium">تحديد</th>
-                  {snapshot.columns.map((column) => (
-                    <th key={column.key} className="px-4 py-2.5 text-start font-medium">
-                      {column.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
+          <div aria-busy={reportQuery.isFetching} className={reportQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable>
+              <THead>
+                <TH className="w-10"><span className="sr-only">تحديد</span></TH>
+                {snapshot.columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
+              </THead>
               <tbody>
-                {snapshot.rows.length === 0 ? (
-                  <tr><td colSpan={snapshot.columns.length + 1}>
-                    <EmptyState title="لا توجد سجلات مطابقة" description="عدّل الفلاتر أو الفترة للحصول على نتائج." />
-                  </td></tr>
-                ) : null}
                 {snapshot.rows.map((row, index) => {
                   const rowId = typeof row[idKey] === 'number' ? (row[idKey] as number) : null;
                   return (
-                    <tr key={rowKeyOf(reportType, row, index)} className="border-b border-line/60 last:border-b-0">
-                      <td className="px-3 py-3">
+                    <TR key={rowKeyOf(reportType, row, index)}>
+                      <TD>
                         {rowId !== null ? (
                           <input
                             type="checkbox"
+                            className="size-4 accent-brand"
                             aria-label={`تحديد الصف ${rowId}`}
                             checked={selectedIds.has(rowId)}
                             onChange={() => toggleSelected(rowId)}
                           />
                         ) : null}
-                      </td>
+                      </TD>
                       {snapshot.columns.map((column) => (
-                        <td key={column.key} className="px-4 py-3">
-                          <span className="tabular">{cellText(row[column.key] ?? null)}</span>
-                        </td>
+                        <TD key={column.key} className="tabular">{cellText(row[column.key] ?? null)}</TD>
                       ))}
-                    </tr>
+                    </TR>
                   );
                 })}
               </tbody>
@@ -409,43 +362,20 @@ export function ReportsView() {
                   ))}
                 </tr>
               </tfoot>
-            </table>
+            </DataTable>
+            <SmartPagination
+              page={page}
+              totalPages={meta?.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(meta === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, meta.total)} من {meta.total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {totalsSnapshot && snapshot && snapshot.rows.length > 0 ? (
-        <Card>
-          <dl className="grid gap-x-8 gap-y-2 p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            {Object.entries(totalsSnapshot.summary).map(([key, value]) => (
-              <div key={key} className="flex items-center justify-between gap-4">
-                <dt className="text-muted">{SUMMARY_LABELS[key] ?? key}</dt>
-                <dd className="tabular">{cellText(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        </Card>
-      ) : null}
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          persistenceKey="web:reports:rows"
-          resultSetKey={JSON.stringify({ reportType, filters })}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> سجل
-            </>
-          }
-        />
-      ) : null}
-
-      <ExportsHistory />
-    </div>
+      </section>
+      )}
+    </section>
   );
 }

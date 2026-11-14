@@ -1,3 +1,5 @@
+import type { LucideIcon } from 'lucide-react';
+
 /**
  * Set by the server on listed records: a record whose payroll month is approved, or
  * whose employee is deleted or deactivated, can no longer be edited or deleted.
@@ -26,8 +28,12 @@ export interface FinancialAdjustment {
   updatedAt: string;
 }
 
+export type AdjustmentOrderBy = 'month' | 'code' | 'name' | 'branch' | 'amount';
+
 export interface ListAdjustmentsParams {
   search?: string;
+  orderBy?: AdjustmentOrderBy;
+  orderDir?: 'asc' | 'desc';
   branchId?: number;
   employeeId?: number;
   payrollMonth?: string;
@@ -53,7 +59,7 @@ interface UpdateAdjustmentInput {
 export interface AdjustmentApi {
   list(params: ListAdjustmentsParams): Promise<{
     items: Array<FinancialAdjustment & AdjustmentLock>;
-    meta: { page: number; pageSize: number; total: number; totalPages: number };
+    meta: { page: number; pageSize: number; total: number; totalPages: number; summary?: { amountTotal?: string } };
   }>;
   create(input: CreateAdjustmentInput): Promise<FinancialAdjustment>;
   update(id: number, input: UpdateAdjustmentInput): Promise<FinancialAdjustment>;
@@ -79,6 +85,10 @@ export const pricedFields = ({ amount, days }: AdjustmentPricedInput) => {
 };
 
 export interface AdjustmentLabels {
+  /** Page title and its one-line subtitle. */
+  title: string;
+  description: string;
+  icon: LucideIcon;
   addLabel: string;
   formTitleCreate: string;
   formTitleEdit: string;

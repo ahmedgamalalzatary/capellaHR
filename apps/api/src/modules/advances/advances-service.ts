@@ -29,7 +29,7 @@ type DeleteResult = { kind: 'success' } | { kind: 'not_found' | 'employee_delete
 export interface AdvanceRepository {
   create(input: CreateAdvanceInput): Promise<MutationResult>;
   findById(id: number): Promise<AdvanceRecord | null>;
-  list(query: ListAdvancesQuery): Promise<{ items: Array<AdvanceRecord & AdjustmentLockState>; total: number }>;
+  list(query: ListAdvancesQuery): Promise<{ items: Array<AdvanceRecord & AdjustmentLockState>; total: number; amountTotal?: string }>;
   update(id: number, input: UpdateAdvanceInput): Promise<MutationResult>;
   remove(id: number): Promise<DeleteResult>;
   accelerateForDeletion(employeeId: number, deletedAt: Date, context: unknown): Promise<void>;

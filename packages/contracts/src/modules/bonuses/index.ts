@@ -30,6 +30,9 @@ export const listBonusesQuerySchema = z.object({
   branchId: coercedMysqlIntSchema.optional(),
   employeeId: coercedMysqlIntSchema.optional(),
   payrollMonth: payrollMonthSchema.optional(),
+  /** Column to sort by; the default is the payroll month, newest first. */
+  orderBy: z.enum(['month', 'code', 'name', 'branch', 'amount']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict();

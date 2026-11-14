@@ -22,7 +22,7 @@ import type {
   DashboardEmployeeRef,
   DashboardSnapshotDto,
 } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState } from '@capella/ui';
+import { Badge, Button, Card, CardContent, CardHeader, CardTitle, cn, EmptyState, PageHeader, SectionHeading } from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { useDisplayFormatters } from '@/providers/runtime-config';
@@ -170,33 +170,38 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
   };
 
   return (
-    <div className="space-y-5">
-      <section className="overflow-hidden rounded-card bg-brand text-paper">
-        <div className="grid gap-6 px-5 py-5 lg:grid-cols-[1fr_auto] lg:items-end lg:px-7 lg:py-6">
-          <div>
-            <p className="text-xs font-semibold tracking-wide text-paper/55">تشغيل حي · بتوقيت القاهرة</p>
-            <h1 className="mt-2 text-2xl font-bold sm:text-2xl">لوحة عمليات اليوم</h1>
-            <p className="tabular mt-2 text-sm text-paper/65">{snapshot.cairoDate}</p>
-          </div>
-          <div className="grid grid-cols-3 divide-x divide-x-reverse divide-paper/15 rounded-control border border-paper/15">
-            {[
-              ['حاضرون الآن', snapshot.currentlyCheckedIn.total],
-              ['جلسات سابقة', snapshot.previousDayOpen.total],
-              ['لم يحضروا', snapshot.notCheckedIn.total],
-            ].map(([label, value]) => (
-              <div key={label} className="min-w-0 px-1.5 py-3 text-center sm:px-3">
-                <p className="tabular text-2xl font-bold">{value}</p>
-                <p className="mt-1 text-xs text-paper/60">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-paper/10 px-5 py-2.5 text-xs text-paper/55 lg:px-7">
-          <span>آخر تحديث <span className="tabular inline-block">{formatDateTime(snapshot.generatedAt)}</span></span>
-          <Button variant="ghost" size="sm" className="text-paper hover:bg-paper/10 hover:text-paper" disabled={refreshing} onClick={refresh}>
-            <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden />
+    <div className="space-y-6">
+      <PageHeader
+        title="لوحة عمليات اليوم"
+        description={<>تشغيل حي بتوقيت القاهرة · <span className="tabular">{snapshot.cairoDate}</span> · آخر تحديث <span className="tabular">{formatDateTime(snapshot.generatedAt)}</span></>}
+        actions={(
+          <Button variant="secondary" disabled={refreshing} onClick={refresh}>
+            <RefreshCw className={cn('size-4', refreshing && 'animate-spin')} aria-hidden />
             تحديث الآن
           </Button>
+        )}
+      />
+
+      <section aria-labelledby="today-heading" className="space-y-3">
+        <SectionHeading id="today-heading" title="اليوم" />
+        <div className="grid grid-cols-3 gap-3">
+          {([
+            { label: 'حاضرون الآن', value: snapshot.currentlyCheckedIn.total, href: '/attendance?state=open', icon: UserCheck, tone: 'default' },
+            { label: 'جلسات من يوم سابق', value: snapshot.previousDayOpen.total, href: '/attendance?state=open', icon: AlertTriangle, tone: snapshot.previousDayOpen.total ? 'danger' : 'default' },
+            { label: 'لم يحضروا', value: snapshot.notCheckedIn.total, href: '/attendance?state=absent', icon: UserRoundX, tone: snapshot.notCheckedIn.total ? 'warning' : 'default' },
+          ] as const).map((tile) => (
+            <Link
+              key={tile.label}
+              href={tile.href}
+              className="flex min-w-0 flex-col gap-2 rounded-card border border-line bg-paper p-4 shadow-card transition-shadow hover:shadow-raised"
+            >
+              <span className="flex items-center justify-between gap-2 text-sm text-muted">
+                <span className="truncate">{tile.label}</span>
+                <tile.icon className={cn('size-4 shrink-0', tile.tone === 'danger' ? 'text-danger' : tile.tone === 'warning' ? 'text-warning' : 'text-gold-text')} aria-hidden />
+              </span>
+              <span className={cn('text-xl font-semibold tabular sm:text-2xl', tile.tone === 'danger' ? 'text-danger' : tile.tone === 'warning' ? 'text-warning' : 'text-ink')}>{tile.value}</span>
+            </Link>
+          ))}
         </div>
       </section>
 

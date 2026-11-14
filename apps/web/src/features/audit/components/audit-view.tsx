@@ -1,11 +1,35 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, ChevronUp, RotateCcw, Search } from 'lucide-react';
+import { Activity, Boxes, ScrollText, UserRound } from 'lucide-react';
 import { Fragment, useState } from 'react';
 
 import type { AuditActorType, AuditEventDto } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, CardHeader, CardTitle, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { useDisplayFormatters } from '@/providers/runtime-config';
@@ -124,8 +148,6 @@ const redundantIdentifier = (event: AuditEventDto) =>
 const MODULE_OPTIONS = Object.entries(MODULE_LABELS);
 const ACTION_OPTIONS = Object.entries(ACTION_LABELS);
 
-const FILTER_LABEL_CLASS = 'grid gap-1.5 text-xs font-medium text-muted';
-
 const serverErrorMessage = (error: unknown): string => {
   if (error instanceof ApiError) return error.message;
   return 'حدث خطأ غير متوقع. حاول مرة أخرى.';
@@ -139,243 +161,102 @@ const jsonDetails = (event: AuditEventDto) => JSON.stringify({
   userAgent: event.userAgent,
 }, null, 2);
 
+/** The log's address (D5): search, filters and page. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'actor' | 'module' | 'action' | 'from' | 'to', string>> = {
+  q: '', actor: '', module: '', action: '', from: '', to: '',
+};
+
+function AuditDetails({ event }: { event: AuditEventDto }) {
+  return (
+    <pre className="max-h-80 overflow-auto rounded-control border border-line bg-paper p-3 text-xs leading-relaxed whitespace-pre-wrap" dir="ltr">
+      {jsonDetails(event)}
+    </pre>
+  );
+}
+
 export function AuditView() {
   const formatters = useDisplayFormatters();
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [actorType, setActorType] = useState<AuditActorType | null>(null);
-  const [module, setModule] = useState('');
-  const [action, setAction] = useState('');
-  const [entityType, setEntityType] = useState('');
-  const [entityId, setEntityId] = useState('');
-  const [requestId, setRequestId] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const actorType = values.actor in ACTOR_LABELS ? values.actor as AuditActorType : '';
   const [expandedId, setExpandedId] = useState<number | null>(null);
 
   const params = {
-    ...(search ? { search } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
     ...(actorType ? { actorType } : {}),
-    ...(module ? { module } : {}),
-    ...(action ? { action } : {}),
-    ...(entityType ? { entityType } : {}),
-    ...(entityId ? { entityId } : {}),
-    ...(requestId ? { requestId } : {}),
-    ...(dateFrom ? { dateFrom } : {}),
-    ...(dateTo ? { dateTo } : {}),
+    ...(values.module ? { module: values.module } : {}),
+    ...(values.action ? { action: values.action } : {}),
+    ...(values.from ? { dateFrom: values.from } : {}),
+    ...(values.to ? { dateTo: values.to } : {}),
     page,
+    pageSize: LIST_PAGE_SIZE,
   };
   const eventsQuery = useQuery({
     queryKey: auditQueryKeys.list(params),
     queryFn: () => listAuditEvents(params),
     retry: false,
+    placeholderData: (previous) => previous,
   });
   const events = eventsQuery.data?.items ?? [];
-  const meta = eventsQuery.data?.meta;
+  const total = eventsQuery.data?.meta.total;
 
-  const activeFilterCount =
-    (search ? 1 : 0) + (actorType ? 1 : 0) + (module ? 1 : 0) + (action ? 1 : 0)
-    + (entityType ? 1 : 0) + (entityId ? 1 : 0) + (requestId ? 1 : 0)
-    + (dateFrom ? 1 : 0) + (dateTo ? 1 : 0);
-
-  const resetFilters = () => {
-    setSearchInput('');
-    setSearch('');
-    setActorType(null);
-    setModule('');
-    setAction('');
-    setEntityType('');
-    setEntityId('');
-    setRequestId('');
-    setDateFrom('');
-    setDateTo('');
-    setPage(1);
-  };
+  const filters: FilterDef[] = [
+    {
+      kind: 'date-range', key: 'date', label: 'التاريخ', allLabel: 'كل التواريخ',
+      from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+    },
+    {
+      kind: 'select', key: 'actor', label: 'المنفذ', icon: UserRound, allLabel: 'كل المنفذين',
+      options: Object.entries(ACTOR_LABELS).map(([value, label]) => ({ value, label })),
+      value: actorType, onChange: (value) => list.set({ actor: value }),
+    },
+    {
+      kind: 'select', key: 'module', label: 'الوحدة', icon: Boxes, allLabel: 'كل الوحدات',
+      options: MODULE_OPTIONS.map(([value, label]) => ({ value, label })),
+      value: values.module, onChange: (value) => list.set({ module: value }),
+    },
+    {
+      kind: 'select', key: 'action', label: 'الإجراء', icon: Activity, allLabel: 'كل الإجراءات',
+      options: ACTION_OPTIONS.map(([value, label]) => ({ value, label })),
+      value: values.action, onChange: (value) => list.set({ action: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', actor: '', module: '', action: '', from: '', to: '' });
+  const toggle = (event: AuditEventDto) => setExpandedId((current) => (current === event.id ? null : event.id));
+  const when = (event: AuditEventDto) => formatters?.formatDateTime(event.createdAt) ?? event.createdAt;
+  const actor = (event: AuditEventDto) => (
+    <>
+      <Badge variant={ACTOR_VARIANTS[event.actorType]}>{ACTOR_LABELS[event.actorType]}</Badge>
+      {redundantIdentifier(event) ? null : <span className="mt-1 block text-xs text-muted">{event.actorIdentifier}</span>}
+    </>
+  );
+  const actionBadge = (event: AuditEventDto) => (
+    <Badge variant={actionVariant(event.action)}>{ACTION_LABELS[event.action] ?? event.action}</Badge>
+  );
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardContent className="py-4">
-          <div className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <form
-              role="search"
-              className={`${FILTER_LABEL_CLASS} sm:col-span-2 lg:col-span-1`}
-              onSubmit={(submitEvent) => {
-                submitEvent.preventDefault();
-                setPage(1);
-                setSearch(searchInput.trim());
-              }}
-            >
-              <label htmlFor="audit-search">بحث</label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="audit-search"
-                  type="search"
-                  aria-label="بحث في سجل المراجعة"
-                  value={searchInput}
-                  onChange={(changeEvent) => setSearchInput(changeEvent.target.value)}
-                  placeholder="ابحث في الأحداث…"
-                  className="w-full"
-                />
-                <Button type="submit" variant="secondary" size="sm" className="shrink-0">
-                  <Search className="size-4" aria-hidden />
-                  <span className="sr-only">بحث</span>
-                </Button>
-              </div>
-            </form>
+    <section className="space-y-6">
+      <PageHeader title="سجل المراجعة" description="كل إجراء تم على النظام: من نفّذه ومتى وعلى أي سجل." />
 
-            <label className={FILTER_LABEL_CLASS}>
-              نوع المنفذ
-              <Select
-                aria-label="نوع المنفذ"
-                className="w-auto"
-                value={actorType ?? ''}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setActorType(changeEvent.target.value
-                    ? changeEvent.target.value as AuditActorType
-                    : null);
-                }}
-              >
-                <option value="">كل الأنواع</option>
-                {Object.entries(ACTOR_LABELS).map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </Select>
-            </label>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في سجل المراجعة" placeholder="المنفذ أو الكيان أو المعرّف أو معرّف الطلب" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ actor: '', module: '', action: '', from: '', to: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="حدث"
+        />
+        <QuickViews views={[
+          { key: 'admin', label: 'إجراءات المشرف', active: actorType === 'admin', onToggle: () => list.set({ actor: actorType === 'admin' ? '' : 'admin' }) },
+          { key: 'failed-login', label: 'فشل تسجيل الدخول', active: values.action === 'login_failed', onToggle: () => list.set({ action: values.action === 'login_failed' ? '' : 'login_failed' }) },
+          { key: 'delete', label: 'حذف', active: values.action === 'delete', onToggle: () => list.set({ action: values.action === 'delete' ? '' : 'delete' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
 
-            <label className={FILTER_LABEL_CLASS}>
-              الوحدة
-              <Select
-                aria-label="الوحدة"
-                className="w-auto"
-                value={module}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setModule(changeEvent.target.value);
-                }}
-              >
-                <option value="">كل الوحدات</option>
-                {MODULE_OPTIONS.map(([value, label]) => (
-                  <option key={value} value={value}>{label}</option>
-                ))}
-              </Select>
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              الإجراء
-              <Input
-                type="text"
-                aria-label="الإجراء"
-                className="w-full tabular"
-                value={action}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setAction(changeEvent.target.value);
-                }}
-              />
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              نوع الكيان
-              <Input
-                type="text"
-                aria-label="نوع الكيان"
-                className="w-full tabular"
-                value={entityType}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setEntityType(changeEvent.target.value);
-                }}
-              />
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              معرّف الكيان
-              <Input
-                type="text"
-                aria-label="معرّف الكيان"
-                className="w-full tabular"
-                value={entityId}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setEntityId(changeEvent.target.value);
-                }}
-              />
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              معرّف الطلب
-              <Input
-                type="text"
-                aria-label="معرّف الطلب"
-                className="w-full tabular"
-                value={requestId}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setRequestId(changeEvent.target.value);
-                }}
-              />
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              من تاريخ
-              <Input
-                type="date"
-                aria-label="من تاريخ"
-                className="w-full tabular"
-                value={dateFrom}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setDateFrom(changeEvent.target.value);
-                }}
-              />
-            </label>
-
-            <label className={FILTER_LABEL_CLASS}>
-              إلى تاريخ
-              <Input
-                type="date"
-                aria-label="إلى تاريخ"
-                className="w-full tabular"
-                value={dateTo}
-                onChange={(changeEvent) => {
-                  setPage(1);
-                  setDateTo(changeEvent.target.value);
-                }}
-              />
-            </label>
-          </div>
-
-          {activeFilterCount > 0 ? (
-            <div className="mt-3 flex items-center gap-2 border-t border-line pt-3">
-              <span className="text-xs text-muted">
-                <span className="tabular">{activeFilterCount}</span> فلتر نشط
-              </span>
-              <Button variant="ghost" size="sm" onClick={resetFilters}>
-                <RotateCcw className="size-4" aria-hidden />
-                إعادة ضبط الفلاتر
-              </Button>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>سجل المراجعة</CardTitle>
-          {meta ? (
-            <span className="text-sm text-muted">
-              <span className="tabular">{meta.total}</span> حدث
-            </span>
-          ) : null}
-        </CardHeader>
-
+      <Card className="overflow-hidden">
         {eventsQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">
-            جارٍ تحميل سجل المراجعة…
-          </div>
+          <TableSkeleton columns={6} label="جارٍ تحميل سجل المراجعة…" />
         ) : eventsQuery.isError ? (
           <EmptyState
             title="تعذر تحميل سجل المراجعة"
@@ -387,127 +268,80 @@ export function AuditView() {
             )}
           />
         ) : events.length === 0 ? (
-          <EmptyState
-            title="لا توجد أحداث مراجعة مطابقة"
-            description={
-              activeFilterCount > 0
-                ? 'غيّر معايير البحث أو الفلاتر لعرض نتائج أخرى.'
-                : 'ستظهر هنا كل الإجراءات التي تتم على النظام.'
-            }
-            {...(activeFilterCount > 0
-              ? {
-                  action: (
-                    <Button variant="secondary" size="sm" onClick={resetFilters}>
-                      <RotateCcw className="size-4" aria-hidden />
-                      إعادة ضبط الفلاتر
-                    </Button>
-                  ),
-                }
-              : {})}
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد أحداث مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={ScrollText} title="لا توجد أحداث بعد" description="ستظهر هنا كل الإجراءات التي تتم على النظام." />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line bg-canvas/40 text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">التاريخ والوقت</th>
-                  <th className="px-4 py-2.5 text-start font-medium">المنفذ</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الوحدة</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الحدث</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium lg:table-cell">الكيان</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium xl:table-cell">معرّف الطلب</th>
-                  <th className="px-4 py-2.5 text-start font-medium">التفاصيل</th>
-                </tr>
-              </thead>
+          <div aria-busy={eventsQuery.isFetching} className={eventsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH>التاريخ والوقت</TH>
+                <TH>المنفذ</TH>
+                <TH>الوحدة</TH>
+                <TH>الحدث</TH>
+                <TH>الكيان</TH>
+                <TH>معرّف الطلب</TH>
+              </THead>
               <tbody>
                 {events.map((auditEvent) => {
                   const expanded = expandedId === auditEvent.id;
                   return (
                     <Fragment key={auditEvent.id}>
-                      <tr
-                        className={`border-b border-line/60 transition-colors hover:bg-canvas/50 ${
-                          expanded ? 'bg-canvas/50' : ''
-                        }`}
-                      >
-                        <td className="whitespace-nowrap px-4 py-3 text-muted">
-                          <span className="inline-block tabular">
-                            {formatters?.formatDateTime(auditEvent.createdAt) ?? auditEvent.createdAt}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant={ACTOR_VARIANTS[auditEvent.actorType]}>
-                            {ACTOR_LABELS[auditEvent.actorType]}
-                          </Badge>
-                          {redundantIdentifier(auditEvent) ? null : (
-                            <span className="mt-1 block text-xs text-muted">
-                              <span className="inline-block">{auditEvent.actorIdentifier}</span>
-                            </span>
-                          )}
-                        </td>
-                        <td className="hidden px-4 py-3 text-muted md:table-cell">
-                          {MODULE_LABELS[auditEvent.module] ?? auditEvent.module}
-                        </td>
-                        <td className="px-4 py-3">
-                          <Badge variant={actionVariant(auditEvent.action)}>
-                            {ACTION_LABELS[auditEvent.action] ?? auditEvent.action}
-                          </Badge>
-                        </td>
-                        <td className="hidden whitespace-nowrap px-4 py-3 lg:table-cell">
-                          <span className="inline-block">
-                            <span className="text-ink">{auditEvent.entityType}</span>
-                            <span className="tabular text-muted"> #{auditEvent.entityId}</span>
-                          </span>
-                        </td>
-                        <td className="hidden px-4 py-3 text-xs text-muted xl:table-cell">
-                          <span className="inline-block">{auditEvent.requestId ?? '—'}</span>
-                        </td>
-                        <td className="px-4 py-3">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-expanded={expanded}
-                            onClick={() => setExpandedId(expanded ? null : auditEvent.id)}
-                          >
-                            {expanded
-                              ? <ChevronUp className="size-4" aria-hidden />
-                              : <ChevronDown className="size-4" aria-hidden />}
-                            {expanded ? 'إخفاء التفاصيل' : 'عرض التفاصيل'}
-                          </Button>
-                        </td>
-                      </tr>
+                      <TR className="cursor-pointer" aria-expanded={expanded} onClick={() => toggle(auditEvent)}>
+                        <TD className="tabular whitespace-nowrap text-muted">{when(auditEvent)}</TD>
+                        <TD>{actor(auditEvent)}</TD>
+                        <TD className="text-muted">{MODULE_LABELS[auditEvent.module] ?? auditEvent.module}</TD>
+                        <TD>{actionBadge(auditEvent)}</TD>
+                        <TD className="whitespace-nowrap">
+                          <span className="text-ink">{auditEvent.entityType}</span>
+                          <span className="tabular text-muted"> #{auditEvent.entityId}</span>
+                        </TD>
+                        <TD className="text-xs text-muted">{auditEvent.requestId ?? '—'}</TD>
+                      </TR>
                       {expanded ? (
-                        <tr className="border-b border-line/60 bg-canvas/50">
-                          <td colSpan={7} className="px-4 pb-4">
-                            <pre
-                              className="max-h-80 overflow-auto rounded-control border border-line bg-paper p-3 text-xs leading-relaxed whitespace-pre-wrap"
-                            >
-                              {jsonDetails(auditEvent)}
-                            </pre>
-                          </td>
+                        <tr className="border-b border-line/60 bg-surface/60">
+                          <td colSpan={6} className="px-4 pb-4 pt-2"><AuditDetails event={auditEvent} /></td>
                         </tr>
                       ) : null}
                     </Fragment>
                   );
                 })}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {events.map((auditEvent) => (
+                <Fragment key={auditEvent.id}>
+                  <RowCard
+                    onSelect={() => toggle(auditEvent)}
+                    title={<>{ACTION_LABELS[auditEvent.action] ?? auditEvent.action} · {MODULE_LABELS[auditEvent.module] ?? auditEvent.module}</>}
+                    badge={<Badge variant={ACTOR_VARIANTS[auditEvent.actorType]}>{ACTOR_LABELS[auditEvent.actorType]}</Badge>}
+                    meta={(
+                      <>
+                        <p className="text-xs text-muted tabular">{when(auditEvent)}</p>
+                        <p className="text-xs text-muted">{auditEvent.entityType} <span className="tabular">#{auditEvent.entityId}</span>{redundantIdentifier(auditEvent) ? '' : ` · ${auditEvent.actorIdentifier}`}</p>
+                      </>
+                    )}
+                  />
+                  {expandedId === auditEvent.id ? <li><AuditDetails event={auditEvent} /></li> : null}
+                </Fragment>
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={eventsQuery.data?.meta.totalPages ?? 0}
+              onPage={(next) => {
+                setExpandedId(null);
+                list.setPage(next);
+              }}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

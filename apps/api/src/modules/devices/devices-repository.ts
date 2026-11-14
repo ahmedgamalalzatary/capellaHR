@@ -1,6 +1,7 @@
 import type { createDatabase } from '@capella/database';
 import { branches, deviceHistory, devicePairingRequests, devices, employees } from '@capella/database/schema';
-import { and, asc, count, eq, getTableColumns, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, getTableColumns, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { endOfDate, startOfDate } from '../attendance/attendance-calendar.js';
 import { writeAudit } from '../audit/index.js';
 import type { DeviceRepository, PublicDevice } from './devices-service.js';
 
@@ -51,6 +52,19 @@ export const createDeviceLoginEligibility = () => ({
     )).for('update').limit(1))[0] !== undefined;
   },
 });
+
+/** Sort for the list; the id breaks ties so a page never reshuffles between requests. */
+const deviceListOrder = (query: { orderBy?: 'assignment' | 'type' | 'status' | 'paired' | 'lastUsed' | undefined; orderDir?: 'asc' | 'desc' | undefined }) => {
+  const direction = query.orderDir === 'desc' ? desc : asc;
+  const column = {
+    assignment: sql`coalesce(${employees.fullName}, ${branches.name})`,
+    type: sql`${devices.assignmentType}`,
+    status: sql`${devices.status}`,
+    paired: sql`${devices.pairedAt}`,
+    lastUsed: sql`${devices.lastUsedAt}`,
+  }[query.orderBy ?? 'paired'];
+  return query.orderBy === undefined ? [asc(devices.id)] : [direction(column), direction(devices.id)];
+};
 
 export const createDrizzleDeviceRepository = (database: Database, now: () => Date = () => new Date()): DeviceRepository => ({
   async assignmentExists(input) {
@@ -239,6 +253,10 @@ export const createDrizzleDeviceRepository = (database: Database, now: () => Dat
     if (query.status) filters.push(eq(devices.status, query.status));
     if (query.assignmentType) filters.push(eq(devices.assignmentType, query.assignmentType));
     if (query.assignmentId) filters.push(query.assignmentType === 'branch' ? eq(devices.branchId, query.assignmentId) : eq(devices.employeeId, query.assignmentId));
+    if (query.branchId) filters.push(or(eq(devices.branchId, query.branchId), eq(employees.branchId, query.branchId))!);
+    // The server's calendar is fixed to Cairo (APP_TIME_ZONE allows nothing else).
+    if (query.dateFrom) filters.push(gte(devices.pairedAt, startOfDate(query.dateFrom, 'Africa/Cairo')));
+    if (query.dateTo) filters.push(lte(devices.pairedAt, endOfDate(query.dateTo, 'Africa/Cairo')));
     if (query.search) filters.push(or(
       sql`locate(${query.search}, ${devices.browser}) > 0`,
       sql`locate(${query.search}, ${devices.platform}) > 0`,
@@ -251,7 +269,7 @@ export const createDrizzleDeviceRepository = (database: Database, now: () => Dat
       .from(devices)
       .leftJoin(employees, eq(devices.employeeId, employees.id))
       .leftJoin(branches, eq(devices.branchId, branches.id))
-      .where(where).orderBy(asc(devices.id)).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
+      .where(where).orderBy(...deviceListOrder(query)).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const total = (await database.select({ value: count() }).from(devices)
       .leftJoin(employees, eq(devices.employeeId, employees.id))
       .leftJoin(branches, eq(devices.branchId, branches.id))

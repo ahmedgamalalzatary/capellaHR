@@ -54,6 +54,15 @@ export const branchIdParamsSchema = z.object({ id: coercedMysqlIntSchema });
 
 export const listBranchesQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
+  /** Column to sort by; the default is creation order. */
+  orderBy: z.enum(['name', 'location', 'radius', 'employees']).optional(),
+  /** `used`: something already points at the branch, so it can no longer be deleted. */
+  usage: z.enum(['used', 'unused']).optional(),
+  /** Attendance radius band: up to 50 m, 51–100 m, over 100 m. */
+  radius: z.enum(['small', 'medium', 'large']).optional(),
+  /** Whether the branch has active employees. */
+  staff: z.enum(['with', 'without']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 });

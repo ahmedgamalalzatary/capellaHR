@@ -18,6 +18,8 @@ export function listDeductions(
   if (params.branchId !== undefined) query.set('branchId', String(params.branchId));
   if (params.employeeId !== undefined) query.set('employeeId', String(params.employeeId));
   if (params.payrollMonth !== undefined) query.set('payrollMonth', params.payrollMonth);
+  if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
+  if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

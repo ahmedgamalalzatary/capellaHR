@@ -7,6 +7,8 @@ export interface Device {
   id: number;
   assignmentType: DeviceAssignmentType;
   assignmentId: number;
+  /** The employee's or branch's name, sent by the API with each device. */
+  assignmentName?: string | null;
   status: DeviceStatus;
   browser: string;
   platform: string;
@@ -20,8 +22,15 @@ export interface DeviceHistoryEvent {
   createdAt: string;
 }
 
+export type DeviceOrderBy = 'assignment' | 'type' | 'status' | 'paired' | 'lastUsed';
+
 export interface ListDevicesParams {
   assignmentType?: DeviceAssignmentType;
+  branchId?: number;
+  dateFrom?: string;
+  dateTo?: string;
+  orderBy?: DeviceOrderBy;
+  orderDir?: 'asc' | 'desc';
   assignmentId?: number;
   status?: DeviceStatus;
   search?: string;
@@ -41,6 +50,11 @@ export function listDevices(params: ListDevicesParams = {}) {
   if (params.assignmentId !== undefined) query.set('assignmentId', String(params.assignmentId));
   if (params.status) query.set('status', params.status);
   if (params.search) query.set('search', params.search);
+  if (params.branchId !== undefined) query.set('branchId', String(params.branchId));
+  if (params.dateFrom) query.set('dateFrom', params.dateFrom);
+  if (params.dateTo) query.set('dateTo', params.dateTo);
+  if (params.orderBy) query.set('orderBy', params.orderBy);
+  if (params.orderDir) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

@@ -19,7 +19,7 @@ export const snapshotTransactionConfig = {
   isolationLevel: 'repeatable read',
   accessMode: 'read only',
 } as const;
-const titles: Partial<Record<ReportType, string>> = {
+export const reportTitles: Partial<Record<ReportType, string>> = {
   branches: 'تقرير الفروع',
   employees: 'تقرير الموظفين',
   devices: 'تقرير الأجهزة',
@@ -89,7 +89,7 @@ export const snapshot = (
   totals: Record<string, ReportCell> = {},
 ): ReportSnapshot => ({
   reportType,
-  title: titles[reportType] ?? reportType,
+  title: reportTitles[reportType] ?? reportType,
   generatedAt: generatedAt.toISOString(),
   columns: reportColumns,
   rows,

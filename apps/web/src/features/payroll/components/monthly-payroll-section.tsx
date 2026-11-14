@@ -1,12 +1,42 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, BadgeCheck, CalendarCheck, ChevronDown, Printer, Search, UserCheck, UserRound, Wallet } from 'lucide-react';
+import { AlertTriangle, BadgeCheck, Building2, CalendarCheck, ChevronDown, CircleDot, Printer, UserCheck, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { Fragment, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-import { Button, buttonVariants, Card, ConfirmDialog, EmptyState, Input, Label, MonthPicker, Select, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TotalsStrip,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { ApiError } from '@/lib/api/client';
@@ -22,7 +52,10 @@ import {
   finalizeBranchPayroll,
   finalizePayroll,
   listPayrollMonths,
+  type PayrollListItem,
+  type PayrollOrderBy,
   type PayrollRecord,
+  type PayrollStatusFilter,
   type BlockedPayrollRecord,
 } from '../api/payroll-api';
 import { payrollQueryKeys } from '../query-keys';
@@ -121,22 +154,30 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
 function PayrollBreakdownRow({ record }: { record: PayrollRecord }) {
   return (
     <tr className="border-b border-line/60 bg-ink/[0.02] last:border-b-0">
-      <td colSpan={6} className="px-4 py-4 lg:grid-cols-3">
+      <td colSpan={6} className="px-4 py-4">
         <PayrollBreakdownSheet record={record} />
       </td>
     </tr>
   );
 }
 
-function BlockedAttendanceRows({
-  record,
-  pendingDate,
-  onResolve,
-}: {
+type BlockedAttendanceProps = {
   record: BlockedPayrollRecord;
   pendingDate: string | null;
   onResolve: (attendanceDate: string, resolution: 'absence' | 'weekly_day_off') => void;
-}) {
+};
+
+function BlockedAttendanceRows(props: BlockedAttendanceProps) {
+  return (
+    <tr className="border-b border-warning/20 bg-warning/[0.04] last:border-b-0">
+      <td colSpan={6} className="px-4 py-4">
+        <BlockedAttendanceBody {...props} />
+      </td>
+    </tr>
+  );
+}
+
+function BlockedAttendanceBody({ record, pendingDate, onResolve }: BlockedAttendanceProps) {
   const blockerLabels: Record<string, string> = {
     OPEN_SESSION: 'توجد جلسة حضور مفتوحة ويجب تسجيل الانصراف.',
     DENIED_ATTEMPT: 'توجد محاولة حضور مرفوضة تحتاج إلى مراجعة.',
@@ -144,8 +185,7 @@ function BlockedAttendanceRows({
     ATTENDANCE_RECONCILIATION_PENDING: 'توجد أيام حضور غير مكتملة.',
   };
   return (
-    <tr className="border-b border-warning/20 bg-warning/[0.04] last:border-b-0">
-      <td colSpan={6} className="px-4 py-4">
+    <>
         <div className="mb-3 flex items-start gap-2 text-sm text-ink">
           <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
           <p>{record.missingAttendanceDates.length
@@ -183,9 +223,32 @@ function BlockedAttendanceRows({
             </li>
           ))}
         </ul>}
-      </td>
-    </tr>
+    </>
   );
+}
+
+/** The list's address (D5). The month defaults to the current Cairo month. */
+const defaultMonth = currentCairoMonth();
+const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'branch' | 'status' | 'sort' | 'dir', string>> = {
+  month: defaultMonth, q: '', branch: '', status: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly PayrollOrderBy[] = ['code', 'name', 'branch', 'net'];
+const STATUS_LABELS: Record<PayrollStatusFilter, string> = {
+  open: 'غير معتمد', finalized: 'معتمد نهائيًا', blocked: 'يحتاج مراجعة',
+};
+const ATTENDANCE_BLOCKERS = ['OPEN_SESSION', 'DENIED_ATTEMPT', 'ATTENDANCE_RECONCILIATION_PENDING'];
+
+function PayrollStatusBadge({ record }: { record: PayrollListItem }) {
+  if (record.state === 'blocked') {
+    return (
+      <Badge variant="warning">
+        {record.blockers.every((code) => ATTENDANCE_BLOCKERS.includes(code)) ? 'يحتاج مراجعة الحضور' : 'يتعذر اعتماد الراتب'}
+      </Badge>
+    );
+  }
+  return record.status === 'finalized'
+    ? <Badge variant="success">معتمد نهائيًا</Badge>
+    : <Badge variant="neutral">مفتوح</Badge>;
 }
 
 export function MonthlyPayrollSection() {
@@ -193,11 +256,15 @@ export function MonthlyPayrollSection() {
   const formatters = useDisplayFormatters();
   const formatMoney = (amount: string) =>
     formatters ? formatters.formatMoney(amount) : `${amount} ج.م`;
-  const [month, setMonth] = useState(currentCairoMonth);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState<number | null>(null);
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const month = /^\d{4}-\d{2}$/.test(values.month) ? values.month : defaultMonth;
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : null;
+  const status = values.status in STATUS_LABELS ? values.status as PayrollStatusFilter : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   /**
    * Row identity is the employee, not `record.id`: the API returns open
    * previews with `id: 0`, so keying on `id` expands (and finalizes) every
@@ -221,15 +288,30 @@ export function MonthlyPayrollSection() {
     resolution: 'absence' | 'weekly_day_off';
   } | null>(null);
 
+  // A new month, branch or page is a different list: nothing opened or armed on the old one carries over.
+  const scope = `${month}|${branchFilter ?? ''}|${page}`;
+  const [shownScope, setShownScope] = useState(scope);
+  if (shownScope !== scope) {
+    setShownScope(scope);
+    setExpandedEmployeeId(null);
+    setConfirmBranchFinalize(false);
+    setFinalizationFailure(null);
+    setShowFinalizationFailure(false);
+  }
+
+  const params = {
+    month,
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(branchFilter !== null ? { branchId: branchFilter } : {}),
+    ...(status ? { status } : {}),
+    ...(sort ? { orderBy: sort.key as PayrollOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const payrollQuery = useQuery({
-    queryKey: payrollQueryKeys.list({ month, search, branchFilter, page }),
-    queryFn: () =>
-      listPayrollMonths({
-        month,
-        ...(search ? { search } : {}),
-        ...(branchFilter !== null ? { branchId: branchFilter } : {}),
-        page,
-      }),
+    queryKey: payrollQueryKeys.list(params),
+    queryFn: () => listPayrollMonths(params),
+    placeholderData: (previous) => previous,
   });
 
   const branchesQuery = useQuery({
@@ -277,7 +359,8 @@ export function MonthlyPayrollSection() {
   });
 
   const items = payrollQuery.data?.items ?? [];
-  const meta = payrollQuery.data?.meta;
+  const total = payrollQuery.data?.meta.total;
+  const netTotal = payrollQuery.data?.meta.summary?.netTotal;
   const finalizeTarget = items.find((record): record is PayrollRecord => (
     record.state !== 'blocked' && record.employeeId === confirmFinalizeEmployeeId
   )) ?? null;
@@ -310,100 +393,86 @@ export function MonthlyPayrollSection() {
     return () => window.clearTimeout(handle);
   }, [printEmployeeId, printableRecord]);
 
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <form
-          role="search"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(1);
-            setSearch(searchInput.trim());
-          }}
-        >
-          <Input
-            type="search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="ابحث بالاسم أو الكود…"
-            className="w-56"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            <Search className="size-4" aria-hidden />
-            بحث
-          </Button>
-        </form>
-        <Select
-          aria-label="تصفية حسب الفرع"
-          className="w-auto"
-          value={branchFilter ?? ''}
-          onChange={(event) => {
-            setPage(1);
-            setExpandedEmployeeId(null);
-            setConfirmBranchFinalize(false);
-            setFinalizationFailure(null);
-            setShowFinalizationFailure(false);
-            setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-          }}
-        >
-          <option value="">كل الفروع</option>
-          {branches.map((branch) => (
-            <option key={branch.id} value={branch.id}>
-              {branch.name}
-            </option>
-          ))}
-        </Select>
-        {branchFilter !== null ? (
-          confirmBranchFinalize ? (
-            <ConfirmDialog
-              title="اعتماد رواتب الفرع"
-              description={
-                <>
-                  اعتماد نهائي لرواتب {selectedBranch?.name ?? 'الفرع المحدد'} لشهر{' '}
-                  <span className="tabular">{month}</span>؟
-                </>
-              }
-              confirmLabel="تأكيد اعتماد الفرع"
-              tone="danger"
-              pending={finalizeBranch.isPending}
-              onConfirm={() => finalizeBranch.mutate({ branchId: branchFilter, month, name: selectedBranch?.name ?? 'الفرع المحدد' })}
-              onCancel={() => setConfirmBranchFinalize(false)}
-            />
-          ) : (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setConfirmBranchFinalize(true)}
-            >
-              <BadgeCheck className="size-4" aria-hidden />
-              اعتماد رواتب الفرع
-            </Button>
-          )
-        ) : null}
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="payroll-month">شهر الاستحقاق</Label>
-          <MonthPicker
-            id="payroll-month"
-            filterLabel="تصفية حسب الشهر"
-            value={month}
-            onChange={(next) => {
-              if (!next) return;
-              setPage(1);
-              setExpandedEmployeeId(null);
-              setConfirmBranchFinalize(false);
-              setFinalizationFailure(null);
-              setShowFinalizationFailure(false);
-              setMonth(next);
-            }}
-          />
-        </div>
-      </div>
+  const showBlockers = (record: BlockedPayrollRecord) => {
+    const failure = payrollFinalizationFailure(new ApiError(409, {
+      code: 'PAYROLL_BLOCKED', message: 'تعذر اعتماد الراتب',
+      details: { blockers: record.blockers, issues: record.issues },
+    }));
+    setFinalizationFailure({ ...failure, title: `تعذر اعتماد راتب ${record.employeeName}`,
+      subject: `${record.employeeName} · كود ${record.employeeCode}`, month: record.payrollMonth });
+    setShowFinalizationFailure(true);
+  };
+  const toggle = (record: PayrollListItem) => setExpandedEmployeeId((current) => (
+    current === record.employeeId ? null : record.employeeId
+  ));
+  const menu = (record: PayrollListItem): RowMenuItem[] => record.state === 'blocked' ? [
+    { label: 'مراجعة الأيام', icon: ChevronDown, onSelect: () => toggle(record) },
+    { label: 'عرض أسباب التعذر', icon: AlertTriangle, onSelect: () => showBlockers(record) },
+  ] : [
+    { label: 'التفاصيل', icon: ChevronDown, onSelect: () => toggle(record) },
+    { label: 'طباعة', icon: Printer, onSelect: () => setPrintEmployeeId(record.employeeId) },
+    ...(record.status === 'open'
+      ? [{ label: 'اعتماد', icon: BadgeCheck, separated: true, onSelect: () => setConfirmFinalizeEmployeeId(record.employeeId) }]
+      : []),
+  ];
+  const resolveFor = (record: BlockedPayrollRecord) => (attendanceDate: string, resolution: 'absence' | 'weekly_day_off') => setPendingResolution({
+    employeeId: record.employeeId,
+    employeeName: record.employeeName,
+    attendanceDate,
+    resolution,
+  });
+  const pendingDate = reconcileDay.isPending ? reconcileDay.variables?.attendanceDate ?? null : null;
 
-      <p className="text-sm text-muted">
-        اعتماد الراتب نهائي ولا يمكن التراجع عنه، ولا يتم إلا بعد نهاية الشهر وبترتيب الشهور من
-        الأقدم إلى الأحدث.
-      </p>
+  const filters: FilterDef[] = [
+    {
+      kind: 'month', key: 'month', label: 'شهر الاستحقاق', allLabel: '', required: true,
+      value: month, onChange: (value) => { if (value) list.set({ month: value }); },
+    },
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+      value: branchFilter === null ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    {
+      kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+      value: status, onChange: (value) => list.set({ status: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', branch: '', status: '' });
+
+  return (
+    <section className="space-y-6">
+      <PageHeader
+        title="الرواتب"
+        description="اعتماد الراتب نهائي ولا يمكن التراجع عنه، ولا يتم إلا بعد نهاية الشهر وبترتيب الشهور من الأقدم إلى الأحدث."
+        {...(branchFilter !== null ? {
+          actions: (
+            <Button variant="secondary" onClick={() => setConfirmBranchFinalize(true)}>
+              <BadgeCheck className="size-4" aria-hidden />
+              اعتماد رواتب {selectedBranch?.name ?? 'الفرع'}
+            </Button>
+          ),
+        } : {})}
+      />
+
+      {branchFilter !== null && confirmBranchFinalize ? (
+        <ConfirmDialog
+          title="اعتماد رواتب الفرع"
+          description={
+            <>
+              اعتماد نهائي لرواتب {selectedBranch?.name ?? 'الفرع المحدد'} لشهر{' '}
+              <span className="tabular">{month}</span>؟
+            </>
+          }
+          confirmLabel="تأكيد اعتماد الفرع"
+          tone="danger"
+          pending={finalizeBranch.isPending}
+          onConfirm={() => finalizeBranch.mutate({ branchId: branchFilter, month, name: selectedBranch?.name ?? 'الفرع المحدد' })}
+          onCancel={() => setConfirmBranchFinalize(false)}
+        />
+      ) : null}
 
       {finalizationFailure ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-danger/30 px-4 py-3">
@@ -411,18 +480,16 @@ export function MonthlyPayrollSection() {
             <p className="text-sm font-medium">{finalizationFailure.subject} · <bdi className="tabular">{finalizationFailure.month}</bdi></p>
             <p role="alert" className="mt-1 text-sm text-danger">{finalizationFailure.summary}</p>
           </div>
-          <Button variant="secondary" className="min-h-11" onClick={() => setShowFinalizationFailure(true)}>عرض أسباب التعذر</Button>
+          <Button variant="secondary" onClick={() => setShowFinalizationFailure(true)}>عرض أسباب التعذر</Button>
         </div>
       ) : null}
 
       {showFinalizationFailure && finalizationFailure ? (
         <PayrollFinalizationDialog failure={finalizationFailure} onClose={() => setShowFinalizationFailure(false)}
           onSelectMonth={(next, employeeCode) => {
-            setMonth(next); setPage(1); setExpandedEmployeeId(null); setConfirmFinalizeEmployeeId(null);
-            setBranchFilter(null);
-            setSearch(employeeCode === undefined ? '' : String(employeeCode));
-            setSearchInput(employeeCode === undefined ? '' : String(employeeCode));
-            setConfirmBranchFinalize(false); setFinalizationFailure(null); setShowFinalizationFailure(false);
+            setConfirmFinalizeEmployeeId(null);
+            setFinalizationFailure(null); setShowFinalizationFailure(false);
+            list.set({ month: next, branch: '', status: '', q: employeeCode === undefined ? '' : String(employeeCode) });
           }} />
       ) : null}
 
@@ -462,9 +529,30 @@ export function MonthlyPayrollSection() {
         />
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في الرواتب" placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', status: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="راتب"
+        />
+        <QuickViews views={[
+          { key: 'open', label: 'غير معتمد', active: status === 'open', onToggle: () => list.set({ status: status === 'open' ? '' : 'open' }) },
+          { key: 'blocked', label: 'يحتاج مراجعة', active: status === 'blocked', onToggle: () => list.set({ status: status === 'blocked' ? '' : 'blocked' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      {netTotal !== undefined && total ? (
+        <TotalsStrip items={[
+          { label: 'عدد الرواتب', value: total },
+          { label: 'صافي الرواتب', value: formatMoney(netTotal) },
+        ]} />
+      ) : null}
+
+      <Card className="overflow-hidden">
         {payrollQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل الرواتب…</div>
+          <TableSkeleton columns={6} label="جارٍ تحميل الرواتب…" />
         ) : payrollQuery.isError ? (
           <EmptyState
             title="تعذر تحميل الرواتب"
@@ -476,124 +564,73 @@ export function MonthlyPayrollSection() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد رواتب لهذا الشهر"
-            description="لا توجد رواتب مستحقة مطابقة للشهر أو التصفية المحددة."
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد رواتب مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={Wallet} title="لا توجد رواتب لهذا الشهر" description="لا توجد رواتب مستحقة لهذا الشهر." />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">الكود</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
-                  <th className="px-4 py-2.5 text-start font-medium">صافي الراتب</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الحالة</th>
-                  <th className="px-4 py-2.5 text-start font-medium">إجراءات</th>
-                </tr>
-              </thead>
+          <div aria-busy={payrollQuery.isFetching} className={payrollQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">الكود</TH>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                <TH numeric sortKey="net" sort={sort} onSort={onSort}>صافي الراتب</TH>
+                <TH>الحالة</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((record) => (
                   <Fragment key={record.employeeId}>
-                    <tr className="border-b border-line/60 last:border-b-0">
-                      <td className="px-4 py-3">
-                        <span className="tabular">{record.employeeCode}</span>
-                      </td>
-                      <td className="px-4 py-3 font-medium">
-                        <span className="flex items-center gap-2">
-                          <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
-                          {record.employeeName}
-                        </span>
-                      </td>
-                      <td className="hidden px-4 py-3 text-muted md:table-cell">
-                        {record.branchName}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="tabular flex items-center gap-2">
-                          <Wallet className="size-4 shrink-0 text-muted" aria-hidden />
-                          {record.state === 'blocked' ? '—' : formatMoney(record.netSalary)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={
-                            record.state !== 'blocked' && record.status === 'finalized'
-                              ? 'rounded-full bg-success/10 px-2 py-0.5 text-xs text-success'
-                              : 'rounded-full bg-warning/10 px-2 py-0.5 text-xs text-warning'
-                          }
-                        >
-                          {record.state === 'blocked'
-                            ? record.blockers.every((code) => ['OPEN_SESSION', 'DENIED_ATTEMPT', 'ATTENDANCE_RECONCILIATION_PENDING'].includes(code)) ? 'يحتاج مراجعة الحضور' : 'يتعذر اعتماد الراتب'
-                            : record.status === 'finalized' ? 'معتمد نهائيًا' : 'مفتوح'}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="flex items-center gap-1">
-                          {record.state === 'blocked' ? (
-                            <Button variant="ghost" size="sm" onClick={() => {
-                              const failure = payrollFinalizationFailure(new ApiError(409, {
-                                code: 'PAYROLL_BLOCKED', message: 'تعذر اعتماد الراتب',
-                                details: { blockers: record.blockers, issues: record.issues },
-                              }));
-                              setFinalizationFailure({ ...failure, title: `تعذر اعتماد راتب ${record.employeeName}`,
-                                subject: `${record.employeeName} · كود ${record.employeeCode}`, month: record.payrollMonth });
-                              setShowFinalizationFailure(true);
-                            }}>عرض أسباب التعذر</Button>
-                          ) : null}
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setExpandedEmployeeId((current) =>
-                                current === record.employeeId ? null : record.employeeId,
-                              )
-                            }
-                          >
-                            <ChevronDown className="size-4" aria-hidden />
-                            {record.state === 'blocked' ? 'مراجعة الأيام' : 'التفاصيل'}
-                          </Button>
-                          {record.state !== 'blocked' ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setPrintEmployeeId(record.employeeId)}
-                            >
-                              <Printer className="size-4" aria-hidden />
-                              طباعة
-                            </Button>
-                          ) : null}
-                          {record.state !== 'blocked' && record.status === 'open' ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirmFinalizeEmployeeId(record.employeeId)}
-                            >
-                              <BadgeCheck className="size-4" aria-hidden />
-                              اعتماد
-                            </Button>
-                          ) : null}
-                        </span>
-                      </td>
-                    </tr>
+                    <TR className="cursor-pointer" onClick={() => toggle(record)} aria-expanded={expandedEmployeeId === record.employeeId}>
+                      <TD className="tabular text-muted">{record.employeeCode}</TD>
+                      <TD className="font-medium">{record.employeeName}</TD>
+                      <TD className="text-muted">{record.branchName}</TD>
+                      <TD numeric className="font-semibold">{record.state === 'blocked' ? '—' : formatMoney(record.netSalary)}</TD>
+                      <TD><PayrollStatusBadge record={record} /></TD>
+                      <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                        <RowMenu items={menu(record)} label={`إجراءات راتب ${record.employeeName}`} />
+                      </TD>
+                    </TR>
                     {expandedEmployeeId === record.employeeId ? (
-                      record.state === 'blocked' ? (
-                        <BlockedAttendanceRows
-                          record={record}
-                          pendingDate={reconcileDay.isPending ? reconcileDay.variables?.attendanceDate ?? null : null}
-                          onResolve={(attendanceDate, resolution) => setPendingResolution({
-                            employeeId: record.employeeId,
-                            employeeName: record.employeeName,
-                            attendanceDate,
-                            resolution,
-                          })}
-                        />
-                      ) : <PayrollBreakdownRow record={record} />
+                      record.state === 'blocked'
+                        ? <BlockedAttendanceRows record={record} pendingDate={pendingDate} onResolve={resolveFor(record)} />
+                        : <PayrollBreakdownRow record={record} />
                     ) : null}
                   </Fragment>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((record) => (
+                <Fragment key={record.employeeId}>
+                  <RowCard
+                    onSelect={() => toggle(record)}
+                    title={<><span className="tabular text-muted">{record.employeeCode}</span> · {record.employeeName}</>}
+                    badge={<PayrollStatusBadge record={record} />}
+                    meta={<p className="text-xs text-muted">{record.branchName}</p>}
+                    aside={<p className="text-sm font-semibold tabular">{record.state === 'blocked' ? '—' : formatMoney(record.netSalary)}</p>}
+                    actions={<RowMenu items={menu(record)} label={`إجراءات راتب ${record.employeeName}`} />}
+                  />
+                  {expandedEmployeeId === record.employeeId ? (
+                    <li className="rounded-card border border-line bg-paper p-4">
+                      {record.state === 'blocked'
+                        ? <BlockedAttendanceBody record={record} pendingDate={pendingDate} onResolve={resolveFor(record)} />
+                        : <PayrollBreakdownSheet record={record} />}
+                    </li>
+                  ) : null}
+                </Fragment>
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={payrollQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
@@ -623,26 +660,6 @@ export function MonthlyPayrollSection() {
         </section>,
         document.body,
       ) : null}
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={(next) => {
-            setExpandedEmployeeId(null);
-            setPage(next);
-          }}
-          persistenceKey="web:payroll:monthly"
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> راتب
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

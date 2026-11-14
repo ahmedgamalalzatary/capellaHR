@@ -31,7 +31,13 @@ export const updateEmployeeWithSalarySchema = updateEmployeeFieldsBase.extend({ 
 export const employeeIdParamsSchema = z.object({ id: coercedMysqlIntSchema });
 export const employeeDebtParamsSchema = employeeIdParamsSchema.extend({ debtId: coercedMysqlIntSchema });
 export const employeeImageParamsSchema = employeeIdParamsSchema.extend({ kind: z.enum(['personal', 'idFront', 'idBack']) });
-export const listEmployeesQuerySchema = z.object({ search: z.string().trim().min(1).max(255).optional(), branchId: coercedMysqlIntSchema.optional(), status: z.enum(['active', 'inactive', 'all']).optional(), page: paginationPageSchema.default(1), pageSize: paginationPageSizeSchema.default(20) });
+export const employeeListOrderBy = ['code', 'name', 'branch', 'shift', 'salary'] as const;
+export const listEmployeesQuerySchema = z.object({
+  search: z.string().trim().min(1).max(255).optional(), branchId: coercedMysqlIntSchema.optional(), status: z.enum(['active', 'inactive', 'all']).optional(),
+  /** Column to sort by; the default is the employee code, ascending. */
+  orderBy: z.enum(employeeListOrderBy).optional(), orderDir: z.enum(['asc', 'desc']).optional(),
+  page: paginationPageSchema.default(1), pageSize: paginationPageSizeSchema.default(20),
+});
 /**
  * What to do with the advances an employee still owes when they are deactivated.
  * - `sum_all` collapses the remaining installments onto the current month and deducts them,

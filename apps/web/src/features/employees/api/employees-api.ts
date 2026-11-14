@@ -32,12 +32,16 @@ export interface Employee {
   updatedAt: string;
 }
 
+export type EmployeeOrderBy = 'code' | 'name' | 'branch' | 'shift' | 'salary';
+
 export interface ListEmployeesParams {
   search?: string;
   branchId?: number;
   page?: number;
   pageSize?: number;
   status?: 'active' | 'inactive' | 'all';
+  orderBy?: EmployeeOrderBy;
+  orderDir?: 'asc' | 'desc';
 }
 
 export function listEmployees(params: ListEmployeesParams = {}) {
@@ -47,6 +51,8 @@ export function listEmployees(params: ListEmployeesParams = {}) {
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   if (params.status !== undefined) query.set('status', params.status);
+  if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
+  if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   const suffix = query.size > 0 ? `?${query.toString()}` : '';
   return api.getPage<Employee>(`/employees${suffix}`);
 }

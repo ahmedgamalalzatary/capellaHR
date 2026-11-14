@@ -13,7 +13,7 @@ export interface BranchRepository {
   create(input: CreateBranchInput & { nameNormalized: string }): Promise<BranchRecord>;
   findById(id: number): Promise<BranchRecord | null>;
   findByNormalizedName(name: string): Promise<{ id: number } | null>;
-  list(query: ListBranchesQuery): Promise<{ items: BranchRecord[]; total: number }>;
+  list(query: ListBranchesQuery): Promise<{ items: Array<BranchRecord & { activeEmployeeCount?: number }>; total: number }>;
   update(id: number, input: UpdateBranchInput & { nameNormalized?: string }): Promise<BranchRecord | null>;
   deleteUnreferenced(id: number): Promise<'deleted' | 'referenced' | 'not_found'>;
   markReferenced(id: number): Promise<boolean>;

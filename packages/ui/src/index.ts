@@ -23,8 +23,8 @@ export {
 } from './components/data-table';
 export { SearchInput, type SearchInputProps } from './components/search-input';
 export {
-  FilterMenu, filterValueLabel, activeFilterCount, clearFilter,
-  type FilterMenuProps, type FilterDef, type SelectFilter, type DateRangeFilter, type FilterOption,
+  FilterMenu, filterValueLabel, activeFilterCount, clearFilter, monthLabel,
+  type FilterMenuProps, type FilterDef, type SelectFilter, type DateRangeFilter, type MonthFilter, type FilterOption,
 } from './components/filter-menu';
 export {
   ListToolbar, FilterTags, filterTags, QuickViews, TotalsStrip, ListEmpty, TableSkeleton,

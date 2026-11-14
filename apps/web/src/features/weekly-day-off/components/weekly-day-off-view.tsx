@@ -1,10 +1,35 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarOff, RotateCcw, ShieldAlert, UserRound } from 'lucide-react';
-import { useState } from 'react';
+import { Building2, CalendarOff, CircleDot, RotateCcw, ShieldAlert } from 'lucide-react';
 
-import { Button, Card, EmptyState, Input, Select, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -13,8 +38,6 @@ import { formatDuration } from '@/lib/utils/format';
 
 import { listBranches } from '../../branches/api/branches-api';
 import { branchQueryKeys } from '../../branches/query-keys';
-import { listEmployees } from '../../employees/api/employees-api';
-import { employeeQueryKeys } from '../../employees/query-keys';
 import {
   clearWeeklyDayRecordWithoutPermission,
   convertWeeklyDayRecord,
@@ -30,46 +53,49 @@ const STATUS_LABELS = {
   weekly_day_off: 'يوم راحة',
 } as const;
 
+/** The list's address (D5): search, filters and page. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'status' | 'permission' | 'from' | 'to', string>> = {
+  q: '', branch: '', status: '', permission: '', from: '', to: '',
+};
+
 const serverErrorMessage = (error: unknown): string | null => {
   if (!error) return null;
   if (error instanceof ApiError) return error.message;
   return 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 };
 
+function StatusBadges({ record }: { record: WeeklyDayRecord }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      <Badge variant={record.status === 'weekly_day_off' ? 'success' : 'danger'}>{STATUS_LABELS[record.status]}</Badge>
+      {record.withoutPermissionAt ? <Badge variant="danger">بدون إذن</Badge> : null}
+    </div>
+  );
+}
+
 export function WeeklyDayOffView() {
   const queryClient = useQueryClient();
-  const [employeeFilter, setEmployeeFilter] = useState<number | null>(null);
-  const [branchFilter, setBranchFilter] = useState<number | null>(null);
-  const [statusFilter, setStatusFilter] = useState<'absence' | 'weekly_day_off' | null>(null);
-  const [search, setSearch] = useState('');
-  const [withoutPermission, setWithoutPermission] = useState(false);
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : undefined;
+  const status = values.status in STATUS_LABELS ? values.status as keyof typeof STATUS_LABELS : '';
+  const withoutPermission = values.permission === 'without';
 
+  const params = {
+    ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
+    ...(status ? { status } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(withoutPermission ? { withoutPermission: true } : {}),
+    ...(values.from ? { dateFrom: values.from } : {}),
+    ...(values.to ? { dateTo: values.to } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const recordsQuery = useQuery({
-    queryKey: weeklyDayOffQueryKeys.list({
-      employeeFilter, branchFilter, statusFilter, search, withoutPermission, dateFrom, dateTo, page,
-    }),
-    queryFn: () =>
-      listWeeklyDayRecords({
-        ...(employeeFilter !== null ? { employeeId: employeeFilter } : {}),
-        ...(branchFilter !== null ? { branchId: branchFilter } : {}),
-        ...(statusFilter !== null ? { status: statusFilter } : {}),
-        ...(search ? { search } : {}),
-        ...(withoutPermission ? { withoutPermission: true } : {}),
-        ...(dateFrom ? { dateFrom } : {}),
-        ...(dateTo ? { dateTo } : {}),
-        page,
-      }),
+    queryKey: weeklyDayOffQueryKeys.list(params),
+    queryFn: () => listWeeklyDayRecords(params),
+    placeholderData: (previous) => previous,
   });
-
-  const employeesQuery = useQuery({
-    queryKey: employeeQueryKeys.options(),
-    queryFn: () =>
-      fetchAllPages((optionsPage) => listEmployees({ page: optionsPage, status: 'all' })),
-  });
-  const employees = employeesQuery.data ?? [];
 
   const branchesQuery = useQuery({
     queryKey: branchQueryKeys.options(),
@@ -83,7 +109,7 @@ export function WeeklyDayOffView() {
         ? convertWeeklyDayRecord(record.id)
         : revertWeeklyDayRecord(record.id),
     onSuccess: async () => {
-      setPage(1);
+      list.setPage(1);
       await queryClient.invalidateQueries({ queryKey: weeklyDayOffQueryKeys.all });
       notifySuccess('تم تحديث يوم الراحة.');
     },
@@ -104,130 +130,49 @@ export function WeeklyDayOffView() {
   const actionPending = transition.isPending || permission.isPending;
 
   const items = recordsQuery.data?.items ?? [];
-  const meta = recordsQuery.data?.meta;
+  const total = recordsQuery.data?.meta.total;
+
+  const filters: FilterDef[] = [
+    {
+      kind: 'date-range', key: 'date', label: 'التاريخ', allLabel: 'كل التواريخ',
+      from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+    },
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+      value: branchFilter === undefined ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    {
+      kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'الغياب وأيام الراحة',
+      options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+      value: status, onChange: (value) => list.set({ status: value }),
+    },
+    {
+      kind: 'select', key: 'permission', label: 'الإذن', icon: ShieldAlert, allLabel: 'بإذن وبدون إذن',
+      options: [{ value: 'without', label: 'بدون إذن فقط' }],
+      value: withoutPermission ? 'without' : '', onChange: (value) => list.set({ permission: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', branch: '', status: '', permission: '', from: '', to: '' });
+
+  const menu = (record: WeeklyDayRecord): RowMenuItem[] => [
+    record.status === 'absence'
+      ? { label: 'تعيين يوم راحة', icon: CalendarOff, disabled: actionPending, onSelect: () => transition.mutate({ record }) }
+      : { label: 'إعادة إلى غياب', icon: RotateCcw, disabled: actionPending, onSelect: () => transition.mutate({ record }) },
+    ...(record.status === 'absence' ? [record.withoutPermissionAt
+      ? { label: 'إلغاء تعليم الغياب بدون إذن', icon: RotateCcw, disabled: actionPending, onSelect: () => permission.mutate({ record }) }
+      : { label: 'تعليم كغياب بدون إذن', icon: ShieldAlert, tone: 'danger' as const, disabled: actionPending, onSelect: () => permission.mutate({ record }) }]
+      : []),
+  ];
+  const required = (record: WeeklyDayRecord) => formatDuration(record.absenceRequiredMinutes * (record.withoutPermissionAt ? 2 : 1));
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end gap-2">
-        <Input
-          aria-label="بحث"
-          className="w-48"
-          placeholder="بحث…"
-          value={search}
-          onChange={(event) => {
-            setPage(1);
-            setSearch(event.target.value);
-          }}
-        />
-        <div className="flex flex-col gap-1">
-          <label htmlFor="weekly-day-off-employee" className="text-xs text-muted">
-            الموظف
-          </label>
-          <Select
-            id="weekly-day-off-employee"
-            aria-label="تصفية حسب الموظف"
-            disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="w-64"
-            value={employeeFilter ?? ''}
-            onChange={(event) => {
-              setPage(1);
-              setEmployeeFilter(event.target.value === '' ? null : Number(event.target.value));
-            }}
-          >
-            <option value="">
-              {employeesQuery.isPending ? 'جارٍ تحميل الموظفين…' : 'كل الموظفين'}
-            </option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.employeeCode} — {employee.fullName}
-              </option>
-            ))}
-          </Select>
-          {employeesQuery.isError ? (
-            <div className="flex items-center gap-2 text-xs text-danger">
-              <span>تعذر تحميل الموظفين</span>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => void employeesQuery.refetch()}
-              >
-                إعادة المحاولة
-              </Button>
-            </div>
-          ) : null}
-        </div>
-        <Select
-          aria-label="تصفية حسب الفرع"
-          className="w-auto"
-          value={branchFilter ?? ''}
-          onChange={(event) => {
-            setPage(1);
-            setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-          }}
-        >
-          <option value="">كل الفروع</option>
-          {branches.map((branch) => (
-            <option key={branch.id} value={branch.id}>
-              {branch.name}
-            </option>
-          ))}
-        </Select>
-        <Select
-          aria-label="تصفية حسب الحالة"
-          className="w-auto"
-          value={statusFilter ?? ''}
-          onChange={(event) => {
-            setPage(1);
-            setStatusFilter(
-              event.target.value === '' ? null : (event.target.value as 'absence' | 'weekly_day_off'),
-            );
-          }}
-        >
-          <option value="">كل الحالات</option>
-          <option value="absence">غياب</option>
-          <option value="weekly_day_off">يوم راحة</option>
-        </Select>
-        <label className="flex items-center gap-1 text-sm text-muted">
-          <input
-            type="checkbox"
-            aria-label="بدون إذن فقط"
-            className="size-4"
-            checked={withoutPermission}
-            onChange={(event) => {
-              setPage(1);
-              setWithoutPermission(event.target.checked);
-            }}
-          />
-          بدون إذن فقط
-        </label>
-        <label className="flex items-center gap-1 text-sm text-muted">
-          من تاريخ
-          <Input
-            type="date"
-            aria-label="من تاريخ"
-            className="w-40"
-            value={dateFrom}
-            onChange={(event) => {
-              setPage(1);
-              setDateFrom(event.target.value);
-            }}
-          />
-        </label>
-        <label className="flex items-center gap-1 text-sm text-muted">
-          إلى تاريخ
-          <Input
-            type="date"
-            aria-label="إلى تاريخ"
-            className="w-40"
-            value={dateTo}
-            onChange={(event) => {
-              setPage(1);
-              setDateTo(event.target.value);
-            }}
-          />
-        </label>
-      </div>
+    <section className="space-y-6">
+      <PageHeader
+        title="الإجازة الأسبوعية"
+        description="تُنشأ سجلات الغياب تلقائيًا بعد انتهاء اليوم، ويمكن تحويل الغياب إلى يوم راحة أسبوعي أو تعليمه بدون إذن."
+      />
 
       {transition.error || permission.error ? (
         <p role="alert" className="text-sm text-danger">
@@ -235,11 +180,24 @@ export function WeeklyDayOffView() {
         </p>
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في الغياب وأيام الراحة" placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', status: '', permission: '', from: '', to: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="سجل"
+        />
+        <QuickViews views={[
+          { key: 'absence', label: 'غياب', active: status === 'absence', onToggle: () => list.set({ status: status === 'absence' ? '' : 'absence' }) },
+          { key: 'off', label: 'أيام الراحة', active: status === 'weekly_day_off', onToggle: () => list.set({ status: status === 'weekly_day_off' ? '' : 'weekly_day_off' }) },
+          { key: 'without', label: 'بدون إذن', active: withoutPermission, onToggle: () => list.set({ permission: withoutPermission ? '' : 'without' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      <Card className="overflow-hidden">
         {recordsQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">
-            جارٍ تحميل السجلات…
-          </div>
+          <TableSkeleton columns={7} label="جارٍ تحميل السجلات…" />
         ) : recordsQuery.isError ? (
           <EmptyState
             title="تعذر تحميل سجلات الغياب وأيام الراحة"
@@ -251,136 +209,67 @@ export function WeeklyDayOffView() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد سجلات غياب أو أيام راحة"
-            description="تُنشأ سجلات الغياب تلقائيًا بعد انتهاء اليوم، ويمكن تحويل الغياب السابق إلى يوم راحة أسبوعي."
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد سجلات مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty
+              variant="empty"
+              icon={CalendarOff}
+              title="لا توجد سجلات غياب أو أيام راحة"
+              description="تُنشأ سجلات الغياب تلقائيًا بعد انتهاء اليوم، ويمكن تحويل الغياب السابق إلى يوم راحة أسبوعي."
+            />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">الكود</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
-                  <th className="px-4 py-2.5 text-start font-medium">التاريخ</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الحالة</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">
-                    مدة الوردية المطلوبة
-                  </th>
-                  <th className="px-4 py-2.5 text-start font-medium">إجراءات</th>
-                </tr>
-              </thead>
+          <div aria-busy={recordsQuery.isFetching} className={recordsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH>الكود</TH>
+                <TH>الموظف</TH>
+                <TH>الفرع</TH>
+                <TH>التاريخ</TH>
+                <TH>الحالة</TH>
+                <TH numeric>مدة الوردية المطلوبة</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((record) => (
-                  <tr key={record.id} className="border-b border-line/60 last:border-b-0">
-                    <td className="px-4 py-3">
-                      <span className="tabular">{record.employeeCode}</span>
-                    </td>
-                    <td className="px-4 py-3 font-medium">
-                      <span className="flex items-center gap-2">
-                        <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
-                        {record.employeeName}
-                      </span>
-                    </td>
-                    <td className="hidden px-4 py-3 text-muted md:table-cell">
-                      {record.branchName}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="tabular">{record.attendanceDate}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span
-                        className={
-                          record.status === 'weekly_day_off'
-                            ? 'rounded-full bg-success/10 px-2 py-0.5 text-xs text-success'
-                            : 'rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger'
-                        }
-                      >
-                        {STATUS_LABELS[record.status]}
-                      </span>
-                      {record.withoutPermissionAt ? (
-                        <span className="ms-1 rounded-full bg-danger/10 px-2 py-0.5 text-xs text-danger">
-                          بدون إذن
-                        </span>
-                      ) : null}
-                    </td>
-                    <td className="hidden px-4 py-3 md:table-cell">
-                      <span className="tabular">
-                        {formatDuration(
-                          record.absenceRequiredMinutes * (record.withoutPermissionAt ? 2 : 1),
-                        )}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3">
-                      <div className="flex flex-col items-start gap-1 md:flex-row md:flex-wrap md:items-center">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={actionPending}
-                          onClick={() => {
-                            if (!actionPending) transition.mutate({ record });
-                          }}
-                        >
-                          {record.status === 'absence' ? (
-                            <>
-                              <CalendarOff className="size-4" aria-hidden />
-                              تعيين يوم راحة
-                            </>
-                          ) : (
-                            <>
-                              <RotateCcw className="size-4" aria-hidden />
-                              إعادة إلى غياب
-                            </>
-                          )}
-                        </Button>
-                        {record.status === 'absence' ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={actionPending}
-                            onClick={() => {
-                              if (!actionPending) permission.mutate({ record });
-                            }}
-                          >
-                            {record.withoutPermissionAt ? (
-                              <>
-                                <RotateCcw className="size-4" aria-hidden />
-                                إلغاء تعليم الغياب بدون إذن
-                              </>
-                            ) : (
-                              <>
-                                <ShieldAlert className="size-4" aria-hidden />
-                                تعليم كغياب بدون إذن
-                              </>
-                            )}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
+                  <TR key={record.id}>
+                    <TD className="tabular text-muted">{record.employeeCode}</TD>
+                    <TD className="font-medium">{record.employeeName}</TD>
+                    <TD className="text-muted">{record.branchName}</TD>
+                    <TD className="tabular">{record.attendanceDate}</TD>
+                    <TD><StatusBadges record={record} /></TD>
+                    <TD numeric>{required(record)}</TD>
+                    <TD className="w-12 text-end">
+                      <RowMenu items={menu(record)} label={`إجراءات ${record.employeeName}`} />
+                    </TD>
+                  </TR>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((record) => (
+                <RowCard
+                  key={record.id}
+                  title={<><span className="tabular text-muted">{record.employeeCode}</span> · {record.employeeName}</>}
+                  badge={<StatusBadges record={record} />}
+                  meta={<p className="text-xs text-muted">{record.branchName} · <span className="tabular">{record.attendanceDate}</span></p>}
+                  aside={<p className="text-sm tabular">{required(record)}</p>}
+                  actions={<RowMenu items={menu(record)} label={`إجراءات ${record.employeeName}`} />}
+                />
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={recordsQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> سجل
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

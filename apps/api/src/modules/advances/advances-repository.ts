@@ -11,7 +11,7 @@ import {
   erpExpenses,
   payrollMonths,
 } from '@capella/database/schema';
-import { and, asc, count, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, isNull, or, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 
 import {
@@ -225,6 +225,23 @@ const reverseAdvanceExpense = async (
     WHERE connection_id = CONNECTION_ID()`);
 };
 
+/** Sort for the list; the id breaks ties so a page never reshuffles between requests. */
+const listOrder = (query: ListAdvancesQuery) => {
+  const key = query.orderBy ?? 'start';
+  const direction = query.orderDir === undefined
+    ? (key === 'start' || key === 'amount' || key === 'installments' ? desc : asc)
+    : query.orderDir === 'desc' ? desc : asc;
+  const column = {
+    start: sql`${advances.startMonth}`,
+    code: sql`${employees.employeeCode}`,
+    name: sql`${employees.fullName}`,
+    branch: sql`(select ${branches.name} from ${branches} where ${branches.id} = ${branchIdAtCreation})`,
+    amount: sql`${advances.amount}`,
+    installments: sql`${advances.installmentCount}`,
+  }[key];
+  return [direction(column), direction(advances.id)];
+};
+
 export const createDrizzleAdvanceRepository = (
   database: Database,
   options: { now?: () => Date; timeZone?: string } = {},
@@ -294,16 +311,21 @@ export const createDrizzleAdvanceRepository = (
       }).from(advances)
         .innerJoin(employees, eq(employees.id, advances.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation).where(where)
-        .orderBy(asc(advances.startMonth), asc(advances.id))
+        .orderBy(...listOrder(query))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
-      const totals = await database.select({ value: count() }).from(advances)
+      const totals = await database.select({ value: count(), amount: sql<string>`coalesce(sum(${advances.amount}), 0)` }).from(advances)
         .innerJoin(employees, eq(employees.id, advances.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation).where(where);
       const items = await Promise.all(rows.map(async ({ id, ...flags }) => {
         const record = await findRecord(database, id);
         return record ? { ...record, ...adjustmentLockState(flags) } : null;
       }));
-      return { items: items.filter((item) => item !== null), total: totals[0]?.value ?? 0 };
+      return {
+        items: items.filter((item) => item !== null),
+        total: totals[0]?.value ?? 0,
+        // Sum of every advance the filters match, across all pages.
+        amountTotal: Number(totals[0]?.amount ?? 0).toFixed(2),
+      };
     },
     async update(id, input) {
       const owner = (await database.select({ employeeId: advances.employeeId }).from(advances).where(eq(advances.id, id)).limit(1))[0];

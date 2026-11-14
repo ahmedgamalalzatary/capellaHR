@@ -2,12 +2,43 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AlertTriangle, CalendarDays, Check, Clock3, RotateCcw, Search, ShieldAlert,
-  UserCheck, UserRoundX, X,
+  AlertTriangle, Building2, CalendarDays, Check, CircleDot, Clock3, ShieldAlert,
+  UserCheck, UserRoundX, X, type LucideIcon,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Select, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  Field,
+  type FilterDef,
+  FilterMenu,
+  type FilterOption,
+  FilterTags,
+  filterTags,
+  Input,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -47,14 +78,17 @@ import { handleRtlTabKey } from '../lib/tab-keyboard';
 import { attendanceQueryKeys } from '../query-keys';
 
 type Section = 'sessions' | 'denied' | 'manual' | 'absence';
-const sections: Array<{ id: Section; label: string }> = [
-  { id: 'sessions', label: 'سجل الحضور' },
-  { id: 'denied', label: 'المحاولات المرفوضة' },
-  { id: 'manual', label: 'تسجيل يدوي' },
-  { id: 'absence', label: 'الغياب وأيام الراحة' },
+const sections: Array<{ id: Section; label: string; icon: LucideIcon }> = [
+  { id: 'sessions', label: 'سجل الحضور', icon: CalendarDays },
+  { id: 'denied', label: 'المحاولات المرفوضة', icon: ShieldAlert },
+  { id: 'manual', label: 'تسجيل يدوي', icon: UserCheck },
+  { id: 'absence', label: 'الغياب وأيام الراحة', icon: AlertTriangle },
 ];
 const sectionIds = sections.map((section) => section.id);
 const attendanceEventTypes = ['check_in', 'check_out'] as const;
+const protectedArea = (section: Section): ProtectedArea | null => (
+  section === 'manual' ? 'attendance-manual' : section === 'absence' ? 'attendance-absence' : null
+);
 
 const tabId = (section: Section) => `attendance-tab-${section}`;
 const panelId = (section: Section) => `attendance-panel-${section}`;
@@ -66,110 +100,143 @@ const errorMessage = (error: unknown) => error instanceof ApiError
   ? error.message
   : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 
-function QueryState({
-  pending, error, empty, emptyTitle, onRetry, children,
-}: {
-  pending: boolean;
-  error: unknown;
-  empty: boolean;
-  emptyTitle: string;
-  onRetry: () => void;
-  children: ReactNode;
-}) {
-  if (pending) return <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل السجلات…</div>;
-  if (error) return <div role="alert"><EmptyState title={errorMessage(error)} action={<Button variant="secondary" size="sm" onClick={onRetry}>إعادة المحاولة</Button>} /></div>;
-  if (empty) return <EmptyState title={emptyTitle} />;
-  return <>{children}</>;
-}
+/** The page's address (D5): the tab, then each list's search, filters and page. */
+const LIST_DEFAULTS: Readonly<Record<
+  'tab' | 'q' | 'branch' | 'from' | 'to' | 'state' | 'event' | 'review' | 'kind' | 'status', string
+>> = {
+  tab: 'sessions', q: '', branch: '', from: '', to: '', state: '', event: '', review: 'pending', kind: '', status: '',
+};
+type ListKey = keyof typeof LIST_DEFAULTS;
+/** Each tab searches and filters different things, so switching starts clean. */
+const CLEAR_ALL: Partial<Record<ListKey, string>> = {
+  q: '', branch: '', from: '', to: '', state: '', event: '', review: LIST_DEFAULTS.review, kind: '', status: '',
+};
+type AttendanceList = ReturnType<typeof useListState<ListKey>>;
 
-function Pagination({ meta, onPage, persistenceKey }: { meta: { page: number; total: number; totalPages: number } | undefined; onPage: (page: number) => void; persistenceKey: string }) {
-  if (!meta || meta.totalPages <= 1) return null;
-  return (
-    <SmartPagination
-      page={meta.page}
-      totalPages={meta.totalPages}
-      onPage={onPage}
-      persistenceKey={persistenceKey}
-      summary={
-        <>
-          صفحة <span className="tabular">{meta.page}</span> من <span className="tabular">{meta.totalPages}</span> — <span className="tabular">{meta.total}</span> سجل
-        </>
-      }
-    />
-  );
-}
-
-function Filters({
-  searchLabel, searchInput, setSearchInput, onSearch, branchId, setBranchId,
-  employeeId, setEmployeeId, dateFrom, setDateFrom, dateTo, setDateTo, reset, children,
-}: {
-  searchLabel: string;
-  searchInput: string;
-  setSearchInput: (value: string) => void;
-  onSearch: () => void;
-  branchId: number | undefined;
-  setBranchId: (value: number | undefined) => void;
-  employeeId: number | undefined;
-  setEmployeeId: (value: number | undefined) => void;
-  dateFrom: string;
-  setDateFrom: (value: string) => void;
-  dateTo: string;
-  setDateTo: (value: string) => void;
-  reset: () => void;
-  children?: ReactNode;
-}) {
+function useBranchOptions() {
   const branches = useQuery({
     queryKey: ['branches', 'attendance-options'],
     queryFn: () => fetchAllPages((page) => listBranches({ page })),
     retry: false,
   });
-  const employees = useQuery({
-    queryKey: ['employees', 'attendance-options'],
-    queryFn: () => fetchAllPages((page) => listEmployees({ page })),
-    retry: false,
-  });
+  return (branches.data ?? []).map((branch) => ({ value: String(branch.id), label: branch.name }));
+}
+
+/** Search, filter menu, count and tags: the same bar on every list of this page. */
+function ListBar({ list, filters, searchLabel, placeholder, total, noun, quickViews, onReset, clearAll }: {
+  list: AttendanceList;
+  filters: FilterDef[];
+  searchLabel: string;
+  placeholder: string;
+  total: number | undefined;
+  noun: string;
+  quickViews?: ReactNode;
+  onReset: () => void;
+  clearAll: () => void;
+}) {
+  const tags = filterTags(filters, { value: list.values.q, onClear: () => list.set({ q: '' }) });
   return (
-    <div className="rounded-card border border-line bg-paper p-3">
-      <div className="flex flex-wrap items-end gap-2">
-        <form role="search" className="flex items-end gap-2" onSubmit={(event) => { event.preventDefault(); onSearch(); }}>
-          <Field label={searchLabel} htmlFor={`${searchLabel}-input`}>
-            <Input id={`${searchLabel}-input`} type="search" aria-label={searchLabel} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} className="w-56" />
-          </Field>
-          <Button type="submit" variant="secondary" size="sm"><Search className="size-4" aria-hidden />بحث</Button>
-        </form>
-        <Field label="الفرع" htmlFor={`${searchLabel}-branch`}>
-          <Select id={`${searchLabel}-branch`} aria-label="تصفية حسب الفرع" className="w-auto" value={branchId ?? ''} onChange={(event) => setBranchId(event.target.value ? Number(event.target.value) : undefined)} disabled={branches.isPending || branches.isError}>
-            <option value="">كل الفروع</option>
-            {(branches.data ?? []).map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-          </Select>
-        </Field>
-        <Field label="الموظف" htmlFor={`${searchLabel}-employee`}>
-          <Select id={`${searchLabel}-employee`} aria-label="تصفية حسب الموظف" className="w-auto" value={employeeId ?? ''} onChange={(event) => setEmployeeId(event.target.value ? Number(event.target.value) : undefined)} disabled={employees.isPending || employees.isError}>
-            <option value="">كل الموظفين</option>
-            {(employees.data ?? []).map((employee) => <option key={employee.id} value={employee.id}>{employee.employeeCode} — {employee.fullName}</option>)}
-          </Select>
-        </Field>
-        <Field label="من تاريخ" htmlFor={`${searchLabel}-from`}><Input id={`${searchLabel}-from`} aria-label="من تاريخ" type="date" value={dateFrom} onChange={(event) => setDateFrom(event.target.value)} /></Field>
-        <Field label="إلى تاريخ" htmlFor={`${searchLabel}-to`}><Input id={`${searchLabel}-to`} aria-label="إلى تاريخ" type="date" value={dateTo} onChange={(event) => setDateTo(event.target.value)} /></Field>
-        {children}
-        <Button variant="ghost" size="sm" onClick={reset}><RotateCcw className="size-4" aria-hidden />إعادة ضبط التصفية</Button>
-      </div>
-      {branches.isError ? <p role="alert" className="mt-2 text-sm text-danger">تعذر تحميل الفروع. <button className="underline" onClick={() => void branches.refetch()}>إعادة المحاولة</button></p> : null}
+    <div className="space-y-3">
+      <ListToolbar
+        search={<SearchInput shortcut label={searchLabel} placeholder={placeholder} value={list.values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+        filter={<FilterMenu filters={filters} onReset={onReset} {...(total === undefined ? {} : { resultCount: total })} />}
+        count={total}
+        noun={noun}
+      />
+      {quickViews}
+      <FilterTags tags={tags} onClearAll={clearAll} />
     </div>
   );
 }
 
-function SessionSection() {
+/** Loading, error and the two kinds of empty, shared by the three lists. */
+function ListBody({ query, filtered, columns, emptyIcon, emptyTitle, filteredTitle, onClear, children }: {
+  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown; isFetching: boolean; isPlaceholderData: boolean };
+  filtered: boolean;
+  columns: number;
+  emptyIcon: LucideIcon;
+  emptyTitle: string;
+  filteredTitle: string;
+  onClear: () => void;
+  children: ReactNode;
+}) {
+  if (query.isPending) return <TableSkeleton columns={columns} label="جارٍ تحميل السجلات…" />;
+  if (query.isError) {
+    return <div role="alert"><EmptyState title={errorMessage(query.error)} action={<Button variant="secondary" size="sm" onClick={() => void query.refetch()}>إعادة المحاولة</Button>} /></div>;
+  }
+  return (
+    <div aria-busy={query.isFetching} className={query.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+      {children ?? (filtered
+        ? <ListEmpty variant="filtered" title={filteredTitle} onClear={onClear} />
+        : <ListEmpty variant="empty" icon={emptyIcon} title={emptyTitle} />)}
+    </div>
+  );
+}
+
+function Pager({ page, meta, onPage }: { page: number; meta: { total: number; totalPages: number } | undefined; onPage: (page: number) => void }) {
+  return (
+    <SmartPagination
+      page={page}
+      totalPages={meta?.totalPages ?? 0}
+      onPage={onPage}
+      {...(meta === undefined ? {} : {
+        summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, meta.total)} من {meta.total}</span>,
+      })}
+    />
+  );
+}
+
+const dateFilter = (list: AttendanceList, label = 'التاريخ'): FilterDef => ({
+  kind: 'date-range', key: 'date', label, allLabel: 'كل التواريخ',
+  from: list.values.from, to: list.values.to, onChange: (from, to) => list.set({ from, to }),
+});
+const branchFilter = (list: AttendanceList, options: FilterOption[]): FilterDef => ({
+  kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+  options, value: /^\d+$/.test(list.values.branch) ? list.values.branch : '', onChange: (value) => list.set({ branch: value }),
+});
+const commonParams = (list: AttendanceList) => {
+  const { values, page } = list;
+  return {
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(/^\d+$/.test(values.branch) ? { branchId: Number(values.branch) } : {}),
+    ...(values.from ? { dateFrom: values.from } : {}),
+    ...(values.to ? { dateTo: values.to } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
+};
+
+const SESSION_STATES = { open: 'مفتوحة', closed: 'مغلقة', absent: 'لم يحضر' } as const;
+
+function SessionStateBadges({ item }: { item: AttendanceSession }) {
+  const absent = item.checkInAt === null;
+  return (
+    <div className="flex flex-wrap gap-1">
+      {absent ? <Badge variant="danger">لم يحضر</Badge> : item.checkOutAt ? <Badge variant="neutral">مغلقة</Badge> : <Badge variant="success">مفتوحة</Badge>}
+      {item.automaticTimeoutAt ? <Badge variant="warning">خروج تلقائي</Badge> : null}
+      {item.flagged ? <Badge variant="danger">معلّمة</Badge> : null}
+    </div>
+  );
+}
+
+function SessionSection({ list }: { list: AttendanceList }) {
   const queryClient = useQueryClient();
   const formatters = useDisplayFormatters();
-  const [searchInput, setSearchInput] = useState('');
-  const [filters, setFilters] = useState<AttendanceSessionFilters>({ page: 1 });
+  const branchOptions = useBranchOptions();
+  const { values, page } = list;
+  const state = values.state in SESSION_STATES ? values.state as keyof typeof SESSION_STATES : '';
+  const params: AttendanceSessionFilters = { ...commonParams(list), ...(state ? { state } : {}) };
   const [editing, setEditing] = useState<AttendanceSession | null>(null);
   const [editedCheckIn, setEditedCheckIn] = useState('');
   const [editedCheckOut, setEditedCheckOut] = useState('');
   const [editorValidationError, setEditorValidationError] = useState<string | null>(null);
   const [pendingUnlock, setPendingUnlock] = useState<AttendanceSession | null>(null);
-  const query = useQuery({ queryKey: attendanceQueryKeys.sessions(filters), queryFn: () => listAttendanceSessions(filters), retry: false });
+  const query = useQuery({
+    queryKey: attendanceQueryKeys.sessions(params),
+    queryFn: () => listAttendanceSessions(params),
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
   const correction = useMutation({
     mutationFn: ({ id, checkInAt, checkOutAt, expectedUpdatedAt }: {
       id: number; checkInAt: string; checkOutAt: string | null; expectedUpdatedAt: string;
@@ -191,6 +258,7 @@ function SessionSection() {
     },
   });
   const openEditor = (item: AttendanceSession) => {
+    correction.reset();
     setEditing(item);
     setEditedCheckIn(isoToCairoDateTimeLocal(item.checkInAt!) ?? '');
     setEditedCheckOut(item.checkOutAt ? isoToCairoDateTimeLocal(item.checkOutAt) ?? '' : '');
@@ -226,33 +294,112 @@ function SessionSection() {
     });
   };
   const dateTime = (value: string) => formatters?.formatDateTime(value) ?? fallbackDateTime.format(new Date(value));
-  const update = (next: Partial<AttendanceSessionFilters>) => setFilters((current) => ({ ...current, ...next, page: 1 }));
-  const reset = () => { setSearchInput(''); setFilters({ page: 1 }); };
+  const filters: FilterDef[] = [
+    dateFilter(list, 'تاريخ العمل'),
+    branchFilter(list, branchOptions),
+    {
+      kind: 'select', key: 'state', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: Object.entries(SESSION_STATES).map(([value, label]) => ({ value, label })),
+      value: state, onChange: (value) => list.set({ state: value }),
+    },
+  ];
+  const filtered = Boolean(values.q || values.branch || values.from || values.to || state);
+  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', state: '' });
   const items = query.data?.items ?? [];
+  const menu = (item: AttendanceSession): RowMenuItem[] => [
+    { label: 'تعديل الأوقات', icon: Clock3, onSelect: () => requestEditor(item) },
+  ];
+  const times = (item: AttendanceSession) => item.checkInAt === null ? '—' : (
+    <>
+      <div>{dateTime(item.checkInAt)}</div>
+      <div className="text-muted">{item.checkOutAt ? dateTime(item.checkOutAt) : 'لم يسجل الانصراف'}</div>
+    </>
+  );
   return (
     <div className="space-y-4">
-      <Filters searchLabel="بحث في سجلات الحضور" searchInput={searchInput} setSearchInput={setSearchInput} onSearch={() => update({ search: searchInput.trim() || undefined })} branchId={filters.branchId} setBranchId={(branchId) => update({ branchId })} employeeId={filters.employeeId} setEmployeeId={(employeeId) => update({ employeeId })} dateFrom={filters.dateFrom ?? ''} setDateFrom={(dateFrom) => update({ dateFrom: dateFrom || undefined })} dateTo={filters.dateTo ?? ''} setDateTo={(dateTo) => update({ dateTo: dateTo || undefined })} reset={reset}>
-        <Field label="الحالة" htmlFor="attendance-session-state"><Select id="attendance-session-state" aria-label="حالة الجلسة" className="w-auto" value={filters.state ?? ''} onChange={(event) => update({ state: event.target.value ? event.target.value as 'open' | 'closed' | 'absent' : undefined })}><option value="">كل الحالات</option><option value="open">مفتوحة</option><option value="closed">مغلقة</option><option value="absent">لم يحضر</option></Select></Field>
-      </Filters>
-      {editorValidationError || correction.error ? <p role="alert" className="text-sm text-danger">{editorValidationError ?? errorMessage(correction.error)}</p> : null}
+      <ListBar
+        list={list} filters={filters} searchLabel="بحث في سجلات الحضور" placeholder="اسم الموظف أو الكود"
+        total={query.data?.meta.total} noun="سجل" clearAll={clearAll}
+        onReset={() => list.set({ branch: '', from: '', to: '', state: '' })}
+        quickViews={(
+          <QuickViews views={[
+            { key: 'open', label: 'مفتوحة', active: state === 'open', onToggle: () => list.set({ state: state === 'open' ? '' : 'open' }) },
+            { key: 'absent', label: 'لم يحضر', active: state === 'absent', onToggle: () => list.set({ state: state === 'absent' ? '' : 'absent' }) },
+          ]} />
+        )}
+      />
       {editing ? (
-        <Card className="border-warning/40 bg-warning-soft/40 p-4">
-          <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => { event.preventDefault(); submitEditor(); }}>
-            <Field label={`تعديل حضور ${editing.employeeName}`} htmlFor="edited-check-in" required><Input id="edited-check-in" aria-label="وقت الحضور المصحح" type="datetime-local" required value={editedCheckIn} onChange={(event) => { setEditedCheckIn(event.target.value); setEditorValidationError(null); }} /></Field>
-            {editing.checkOutAt ? <Field label="تعديل الانصراف" htmlFor="edited-check-out" required><Input id="edited-check-out" aria-label="وقت الانصراف المصحح" type="datetime-local" required value={editedCheckOut} onChange={(event) => { setEditedCheckOut(event.target.value); setEditorValidationError(null); }} /></Field> : null}
-            <Button type="submit" size="sm" disabled={correction.isPending}>حفظ التصحيح</Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => { setEditing(null); setEditorValidationError(null); }}>إلغاء</Button>
+        <Modal title={`تعديل أوقات ${editing.employeeName}`} className="max-w-lg" onClose={() => { setEditing(null); setEditorValidationError(null); }}>
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); submitEditor(); }}>
+            <p className="text-sm text-muted">تاريخ العمل <span className="tabular">{editing.attendanceDate}</span> — الأوقات بتوقيت القاهرة.</p>
+            <Field label="وقت الحضور" htmlFor="edited-check-in" required><Input id="edited-check-in" aria-label="وقت الحضور المصحح" type="datetime-local" required value={editedCheckIn} onChange={(event) => { setEditedCheckIn(event.target.value); setEditorValidationError(null); }} /></Field>
+            {editing.checkOutAt ? <Field label="وقت الانصراف" htmlFor="edited-check-out" required><Input id="edited-check-out" aria-label="وقت الانصراف المصحح" type="datetime-local" required value={editedCheckOut} onChange={(event) => { setEditedCheckOut(event.target.value); setEditorValidationError(null); }} /></Field> : null}
+            {editorValidationError || correction.error ? <p role="alert" className="text-sm text-danger">{editorValidationError ?? errorMessage(correction.error)}</p> : null}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={correction.isPending}>حفظ التصحيح</Button>
+              <Button type="button" variant="ghost" onClick={() => { setEditing(null); setEditorValidationError(null); }}>إلغاء</Button>
+            </div>
           </form>
-        </Card>
+        </Modal>
       ) : null}
-      <Card>
-        <QueryState pending={query.isPending} error={query.error} empty={!items.length} emptyTitle="لا توجد سجلات حضور مطابقة" onRetry={() => void query.refetch()}>
-          <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="px-4 py-2.5 text-start font-medium">الموظف</th><th className="px-4 py-2.5 text-start font-medium">الفرع</th><th className="px-4 py-2.5 text-start font-medium">تاريخ العمل</th><th className="px-4 py-2.5 text-start font-medium">الدخول / الخروج</th><th className="px-4 py-2.5 text-start font-medium">المدة</th><th className="px-4 py-2.5 text-start font-medium">الحالة</th><th className="px-4 py-2.5 text-start font-medium">إجراء</th></tr></thead>
-            <tbody>{items.map((item) => { const absent = item.checkInAt === null; return <tr key={`${item.employeeId}-${item.attendanceDate}`} className="border-b border-line/60 last:border-0"><td className="px-4 py-3"><span className="font-medium">{item.employeeName}</span><span className="ms-2 tabular text-muted">{item.employeeCode}</span></td><td className="px-4 py-3 text-muted">{item.branchName}</td><td className="tabular px-4 py-3">{item.attendanceDate}</td><td className="px-4 py-3">{absent ? <div>—</div> : <><div>{dateTime(item.checkInAt!)}</div><div className="text-muted">{item.checkOutAt ? dateTime(item.checkOutAt) : 'لم يسجل الانصراف'}</div></>}</td><td className="tabular px-4 py-3">{item.workedMinutes === null ? '—' : formatDuration(item.workedMinutes)}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-1">{absent ? <Badge variant="danger">لم يحضر</Badge> : item.checkOutAt ? <Badge variant="neutral">مغلقة</Badge> : <Badge variant="success">مفتوحة</Badge>}{item.automaticTimeoutAt ? <Badge variant="warning">خروج تلقائي</Badge> : null}{item.flagged ? <Badge variant="danger">معلّمة</Badge> : null}</div></td><td className="px-4 py-3">{!absent ? <Button variant="ghost" size="sm" onClick={() => requestEditor(item)}><Clock3 className="size-4" aria-hidden />تعديل الأوقات</Button> : <span className="text-muted">للقراءة فقط</span>}</td></tr>; })}</tbody>
-          </table></div>
-        </QueryState>
+      <Card className="overflow-hidden">
+        <ListBody query={query} filtered={filtered} columns={7} emptyIcon={CalendarDays} emptyTitle="لا توجد سجلات حضور" filteredTitle="لا توجد سجلات حضور مطابقة" onClear={clearAll}>
+          {items.length ? (
+            <>
+              <DataTable className="hidden lg:block">
+                <THead>
+                  <TH>الموظف</TH>
+                  <TH>الفرع</TH>
+                  <TH>تاريخ العمل</TH>
+                  <TH>الدخول / الخروج</TH>
+                  <TH numeric>المدة</TH>
+                  <TH>الحالة</TH>
+                  <TH><span className="sr-only">إجراءات</span></TH>
+                </THead>
+                <tbody>
+                  {items.map((item) => {
+                    const absent = item.checkInAt === null;
+                    return (
+                      <TR key={`${item.employeeId}-${item.attendanceDate}`} {...(absent ? {} : { className: 'cursor-pointer', onClick: () => requestEditor(item) })}>
+                        <TD><span className="font-medium">{item.employeeName}</span><span className="ms-2 tabular text-muted">{item.employeeCode}</span></TD>
+                        <TD className="text-muted">{item.branchName}</TD>
+                        <TD className="tabular">{item.attendanceDate}</TD>
+                        <TD className="tabular whitespace-nowrap">{times(item)}</TD>
+                        <TD numeric>{item.workedMinutes === null ? '—' : formatDuration(item.workedMinutes)}</TD>
+                        <TD><SessionStateBadges item={item} /></TD>
+                        <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                          {absent ? null : <RowMenu items={menu(item)} label={`إجراءات حضور ${item.employeeName}`} />}
+                        </TD>
+                      </TR>
+                    );
+                  })}
+                </tbody>
+              </DataTable>
+              <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                {items.map((item) => {
+                  const absent = item.checkInAt === null;
+                  return (
+                    <RowCard
+                      key={`${item.employeeId}-${item.attendanceDate}`}
+                      {...(absent ? {} : { onSelect: () => requestEditor(item), actions: <RowMenu items={menu(item)} label={`إجراءات حضور ${item.employeeName}`} /> })}
+                      title={<>{item.employeeName} <span className="tabular text-muted">{item.employeeCode}</span></>}
+                      badge={<SessionStateBadges item={item} />}
+                      meta={(
+                        <>
+                          <p className="text-xs text-muted">{item.branchName} · <span className="tabular">{item.attendanceDate}</span></p>
+                          <div className="text-xs tabular">{times(item)}</div>
+                        </>
+                      )}
+                      aside={<p className="text-sm font-semibold tabular">{item.workedMinutes === null ? '—' : formatDuration(item.workedMinutes)}</p>}
+                    />
+                  );
+                })}
+              </ul>
+              <Pager page={page} meta={query.data?.meta} onPage={list.setPage} />
+            </>
+          ) : null}
+        </ListBody>
       </Card>
-      <Pagination meta={query.data?.meta} onPage={(page) => setFilters((current) => ({ ...current, page }))} persistenceKey="web:attendance:sessions" />
       {pendingUnlock ? (
         <ProtectedAreaUnlockDialog
           area="attendance-manual"
@@ -270,40 +417,138 @@ function SessionSection() {
 }
 
 const failureLabels = ATTENDANCE_FAILURE_LABELS;
+const REVIEW_STATES = { pending: 'تحتاج مراجعة', approved: 'معتمدة', dismissed: 'مرفوضة نهائيًا' } as const;
+const EVENT_LABELS = { check_in: 'حضور', check_out: 'انصراف' } as const;
 
-function DeniedSection() {
+function DeniedSection({ list }: { list: AttendanceList }) {
   const queryClient = useQueryClient();
   const formatters = useDisplayFormatters();
-  const [searchInput, setSearchInput] = useState('');
-  const [filters, setFilters] = useState<AttendanceDeniedFilters>({ approvalState: 'pending', page: 1 });
-  const query = useQuery({ queryKey: attendanceQueryKeys.denied(filters), queryFn: () => listAttendanceDeniedAttempts(filters), retry: false });
-  const review = useMutation<AttendanceSession | AttendanceDeniedAttempt, Error, { id: number; action: 'approve' | 'dismiss' }>({
+  const branchOptions = useBranchOptions();
+  const { values, page } = list;
+  const review = values.review in REVIEW_STATES ? values.review as keyof typeof REVIEW_STATES : '';
+  const eventType = values.event in EVENT_LABELS ? values.event as AttendanceEventType : '';
+  const suspicious = values.kind === 'true' ? true : values.kind === 'false' ? false : undefined;
+  const params: AttendanceDeniedFilters = {
+    ...commonParams(list),
+    ...(review ? { approvalState: review } : {}),
+    ...(eventType ? { eventType } : {}),
+    ...(suspicious === undefined ? {} : { suspicious }),
+  };
+  const query = useQuery({
+    queryKey: attendanceQueryKeys.denied(params),
+    queryFn: () => listAttendanceDeniedAttempts(params),
+    retry: false,
+    placeholderData: (previous) => previous,
+  });
+  const reviewMutation = useMutation<AttendanceSession | AttendanceDeniedAttempt, Error, { id: number; action: 'approve' | 'dismiss' }>({
     mutationFn: ({ id, action }: { id: number; action: 'approve' | 'dismiss' }) => action === 'approve' ? approveDeniedAttempt(id) : dismissDeniedAttempt(id),
     onSuccess: async () => {
-      setFilters((current) => ({ ...current, page: 1 }));
+      list.setPage(1);
       notifySuccess('تم حفظ المراجعة.');
       await invalidateAttendanceDependents(queryClient);
     },
     onError: (error: unknown) => notifyError(error),
   });
   const dateTime = (value: string) => formatters?.formatDateTime(value) ?? fallbackDateTime.format(new Date(value));
-  const update = (next: Partial<AttendanceDeniedFilters>) => setFilters((current) => ({ ...current, ...next, page: 1 }));
-  const reset = () => { setSearchInput(''); setFilters({ approvalState: 'pending', page: 1 }); };
+  const filters: FilterDef[] = [
+    dateFilter(list, 'وقت المحاولة'),
+    branchFilter(list, branchOptions),
+    {
+      kind: 'select', key: 'review', label: 'المراجعة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: Object.entries(REVIEW_STATES).map(([value, label]) => ({ value, label })),
+      value: review, onChange: (value) => list.set({ review: value }),
+    },
+    {
+      kind: 'select', key: 'event', label: 'نوع الحدث', icon: Clock3, allLabel: 'الحضور والانصراف',
+      options: Object.entries(EVENT_LABELS).map(([value, label]) => ({ value, label })),
+      value: eventType, onChange: (value) => list.set({ event: value }),
+    },
+    {
+      kind: 'select', key: 'kind', label: 'نوع المحاولة', icon: ShieldAlert, allLabel: 'كل المحاولات',
+      options: [{ value: 'true', label: 'مشتبه بها' }, { value: 'false', label: 'عادية' }],
+      value: suspicious === undefined ? '' : String(suspicious), onChange: (value) => list.set({ kind: value }),
+    },
+  ];
+  const filtered = Boolean(values.q || values.branch || values.from || values.to || review || eventType || suspicious !== undefined);
+  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', review: '', event: '', kind: '' });
   const items = query.data?.items ?? [];
-  return <div className="space-y-4">
-    <Filters searchLabel="بحث في المحاولات المرفوضة" searchInput={searchInput} setSearchInput={setSearchInput} onSearch={() => update({ search: searchInput.trim() || undefined })} branchId={filters.branchId} setBranchId={(branchId) => update({ branchId })} employeeId={filters.employeeId} setEmployeeId={(employeeId) => update({ employeeId })} dateFrom={filters.dateFrom ?? ''} setDateFrom={(dateFrom) => update({ dateFrom: dateFrom || undefined })} dateTo={filters.dateTo ?? ''} setDateTo={(dateTo) => update({ dateTo: dateTo || undefined })} reset={reset}>
-      <Field label="نوع الحدث" htmlFor="denied-event"><Select id="denied-event" className="w-auto" value={filters.eventType ?? ''} onChange={(event) => update({ eventType: event.target.value ? event.target.value as AttendanceEventType : undefined })}><option value="">الكل</option><option value="check_in">حضور</option><option value="check_out">انصراف</option></Select></Field>
-      <Field label="المراجعة" htmlFor="denied-state"><Select id="denied-state" className="w-auto" value={filters.approvalState ?? ''} onChange={(event) => update({ approvalState: event.target.value ? event.target.value as AttendanceDeniedFilters['approvalState'] : undefined })}><option value="">كل الحالات</option><option value="pending">تحتاج مراجعة</option><option value="approved">معتمدة</option><option value="dismissed">مرفوضة نهائيًا</option></Select></Field>
-      <Field label="نوع المحاولة" htmlFor="denied-suspicious"><Select id="denied-suspicious" className="w-auto" value={filters.suspicious === undefined ? '' : String(filters.suspicious)} onChange={(event) => update({ suspicious: event.target.value === '' ? undefined : event.target.value === 'true' })}><option value="">كل المحاولات</option><option value="true">مشتبه بها</option><option value="false">عادية</option></Select></Field>
-    </Filters>
-    {review.error ? <p role="alert" className="text-sm text-danger">{errorMessage(review.error)}</p> : null}
-    <Card><QueryState pending={query.isPending} error={query.error} empty={!items.length} emptyTitle="لا توجد محاولات مرفوضة مطابقة" onRetry={() => void query.refetch()}>
-      <div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="px-4 py-2.5 text-start font-medium">الموظف</th><th className="px-4 py-2.5 text-start font-medium">الحدث والمصدر</th><th className="px-4 py-2.5 text-start font-medium">الوقت</th><th className="px-4 py-2.5 text-start font-medium">سبب الرفض</th><th className="px-4 py-2.5 text-start font-medium">الموقع</th><th className="px-4 py-2.5 text-start font-medium">الحالة</th><th className="px-4 py-2.5 text-start font-medium">المراجعة</th></tr></thead><tbody>
-        {items.map((item: AttendanceDeniedAttempt) => { const pending = !item.approvedAt && !item.dismissedAt; return <tr key={item.id} className="border-b border-line/60 last:border-0"><td className="px-4 py-3"><span className="tabular">{item.claimedEmployeeCode}</span></td><td className="px-4 py-3"><div>{item.eventType === 'check_in' ? 'حضور' : 'انصراف'}</div><div className="text-xs text-muted">{item.source === 'personal_device' ? 'هاتف شخصي' : 'هاتف الفرع'}</div></td><td className="px-4 py-3">{dateTime(item.occurredAt)}</td><td className="px-4 py-3">{failureLabels[item.failureReason] ?? 'سبب الرفض غير متاح'}</td><td className="px-4 py-3">{item.distanceMeters === null ? 'غير متاح' : <span className="tabular">{Math.round(item.distanceMeters)} م / {item.branchRadiusMeters} م</span>}</td><td className="px-4 py-3">{item.suspicious ? <Badge variant="danger">مشتبه بها</Badge> : <Badge variant="warning">مرفوضة</Badge>}</td><td className="px-4 py-3">{pending ? <div className="flex flex-wrap gap-1">{item.employeeId !== null ? <Button size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: item.id, action: 'approve' })}><Check className="size-4" aria-hidden />اعتماد المحاولة</Button> : <span className="basis-full text-xs text-muted">تعذر تحديد الموظف؛ يمكن الرفض النهائي فقط.</span>}<Button variant="ghost" size="sm" disabled={review.isPending} onClick={() => review.mutate({ id: item.id, action: 'dismiss' })}><X className="size-4" aria-hidden />رفض نهائي</Button></div> : <Badge variant={item.approvedAt ? 'success' : 'neutral'}>{item.approvedAt ? 'معتمدة' : 'مرفوضة نهائيًا'}</Badge>}</td></tr>; })}
-      </tbody></table></div>
-    </QueryState></Card>
-    <Pagination meta={query.data?.meta} onPage={(page) => setFilters((current) => ({ ...current, page }))} persistenceKey="web:attendance:denied" />
-  </div>;
+  const reviewCell = (item: AttendanceDeniedAttempt) => {
+    const pending = !item.approvedAt && !item.dismissedAt;
+    if (!pending) return <Badge variant={item.approvedAt ? 'success' : 'neutral'}>{item.approvedAt ? 'معتمدة' : 'مرفوضة نهائيًا'}</Badge>;
+    return (
+      <div className="flex flex-wrap items-center gap-1">
+        {item.employeeId !== null ? (
+          <Button size="sm" disabled={reviewMutation.isPending} onClick={() => reviewMutation.mutate({ id: item.id, action: 'approve' })}><Check className="size-4" aria-hidden />اعتماد</Button>
+        ) : <span className="text-xs text-muted">تعذر تحديد الموظف؛ الرفض النهائي فقط.</span>}
+        <Button variant="ghost" size="sm" disabled={reviewMutation.isPending} onClick={() => reviewMutation.mutate({ id: item.id, action: 'dismiss' })}><X className="size-4" aria-hidden />رفض نهائي</Button>
+      </div>
+    );
+  };
+  const distance = (item: AttendanceDeniedAttempt) => item.distanceMeters === null ? 'غير متاح'
+    : <span className="tabular">{Math.round(item.distanceMeters)} م / {item.branchRadiusMeters} م</span>;
+  return (
+    <div className="space-y-4">
+      <ListBar
+        list={list} filters={filters} searchLabel="بحث في المحاولات المرفوضة" placeholder="كود الموظف"
+        total={query.data?.meta.total} noun="محاولة" clearAll={clearAll}
+        onReset={() => list.set({ branch: '', from: '', to: '', review: '', event: '', kind: '' })}
+        quickViews={(
+          <QuickViews views={[
+            { key: 'suspicious', label: 'مشتبه بها', active: suspicious === true, onToggle: () => list.set({ kind: suspicious === true ? '' : 'true' }) },
+          ]} />
+        )}
+      />
+      <Card className="overflow-hidden">
+        <ListBody query={query} filtered={filtered} columns={7} emptyIcon={ShieldAlert} emptyTitle="لا توجد محاولات مرفوضة" filteredTitle="لا توجد محاولات مرفوضة مطابقة" onClear={clearAll}>
+          {items.length ? (
+            <>
+              <DataTable className="hidden lg:block">
+                <THead>
+                  <TH>كود الموظف</TH>
+                  <TH>الحدث والمصدر</TH>
+                  <TH>الوقت</TH>
+                  <TH>سبب الرفض</TH>
+                  <TH>الموقع</TH>
+                  <TH>الحالة</TH>
+                  <TH>المراجعة</TH>
+                </THead>
+                <tbody>
+                  {items.map((item) => (
+                    <TR key={item.id}>
+                      <TD className="tabular">{item.claimedEmployeeCode}</TD>
+                      <TD><div>{EVENT_LABELS[item.eventType]}</div><div className="text-xs text-muted">{item.source === 'personal_device' ? 'هاتف شخصي' : 'هاتف الفرع'}</div></TD>
+                      <TD className="tabular whitespace-nowrap">{dateTime(item.occurredAt)}</TD>
+                      <TD>{failureLabels[item.failureReason] ?? 'سبب الرفض غير متاح'}</TD>
+                      <TD>{distance(item)}</TD>
+                      <TD>{item.suspicious ? <Badge variant="danger">مشتبه بها</Badge> : <Badge variant="warning">مرفوضة</Badge>}</TD>
+                      <TD>{reviewCell(item)}</TD>
+                    </TR>
+                  ))}
+                </tbody>
+              </DataTable>
+              <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                {items.map((item) => (
+                  <RowCard
+                    key={item.id}
+                    title={<>كود <span className="tabular">{item.claimedEmployeeCode}</span> · {EVENT_LABELS[item.eventType]}</>}
+                    badge={item.suspicious ? <Badge variant="danger">مشتبه بها</Badge> : <Badge variant="warning">مرفوضة</Badge>}
+                    meta={(
+                      <>
+                        <p className="text-xs text-muted tabular">{dateTime(item.occurredAt)} · {item.source === 'personal_device' ? 'هاتف شخصي' : 'هاتف الفرع'}</p>
+                        <p className="text-xs text-muted">{failureLabels[item.failureReason] ?? 'سبب الرفض غير متاح'} · {distance(item)}</p>
+                      </>
+                    )}
+                    actions={reviewCell(item)}
+                  />
+                ))}
+              </ul>
+              <Pager page={page} meta={query.data?.meta} onPage={list.setPage} />
+            </>
+          ) : null}
+        </ListBody>
+      </Card>
+    </div>
+  );
 }
 
 function ManualSection() {
@@ -355,72 +600,171 @@ function ManualSection() {
   </div>;
 }
 
-function AbsenceSection() {
-  type AbsenceFilters = {
-    search?: string | undefined;
-    branchId?: number | undefined;
-    employeeId?: number | undefined;
-    status?: ListWeeklyDayRecordsParams['status'] | undefined;
-    dateFrom?: string | undefined;
-    dateTo?: string | undefined;
-    page?: number | undefined;
-  };
-  const [searchInput, setSearchInput] = useState('');
-  const [filters, setFilters] = useState<AbsenceFilters>({ page: 1 });
+const ABSENCE_STATES = { absence: 'غياب', weekly_day_off: 'يوم راحة' } as const;
+
+function AbsenceBadges({ item }: { item: { status: string; withoutPermissionAt?: string | null } }) {
+  return (
+    <div className="flex flex-wrap gap-1">
+      <Badge variant={item.status === 'absence' ? 'danger' : 'success'}>{item.status === 'absence' ? 'غياب' : 'يوم راحة'}</Badge>
+      {item.withoutPermissionAt ? <Badge variant="danger">بدون إذن</Badge> : null}
+    </div>
+  );
+}
+
+function AbsenceSection({ list }: { list: AttendanceList }) {
+  const branchOptions = useBranchOptions();
+  const { values, page } = list;
+  const status = values.status in ABSENCE_STATES ? values.status as NonNullable<ListWeeklyDayRecordsParams['status']> : '';
+  const params = { ...commonParams(list), ...(status ? { status } : {}) };
   const query = useQuery({
-    queryKey: ['weekly-day-off', 'attendance-page', filters],
-    queryFn: () => listWeeklyDayRecords({
-      ...(filters.search ? { search: filters.search } : {}),
-      ...(filters.branchId !== undefined ? { branchId: filters.branchId } : {}),
-      ...(filters.employeeId !== undefined ? { employeeId: filters.employeeId } : {}),
-      ...(filters.status ? { status: filters.status } : {}),
-      ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
-      ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
-      page: filters.page ?? 1,
-    }),
+    queryKey: ['weekly-day-off', 'attendance-page', params],
+    queryFn: () => listWeeklyDayRecords(params),
     retry: false,
+    placeholderData: (previous) => previous,
   });
+  const filters: FilterDef[] = [
+    dateFilter(list),
+    branchFilter(list, branchOptions),
+    {
+      kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'الغياب وأيام الراحة',
+      options: Object.entries(ABSENCE_STATES).map(([value, label]) => ({ value, label })),
+      value: status, onChange: (value) => list.set({ status: value }),
+    },
+  ];
+  const filtered = Boolean(values.q || values.branch || values.from || values.to || status);
+  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', status: '' });
   const items = query.data?.items ?? [];
-  const update = (next: Partial<AbsenceFilters>) => setFilters((current) => ({ ...current, ...next, page: 1 }));
-  const reset = () => { setSearchInput(''); setFilters({ page: 1 }); };
-  return <div className="space-y-4">
-    <Filters searchLabel="بحث في سجل الغياب" searchInput={searchInput} setSearchInput={setSearchInput} onSearch={() => update({ search: searchInput.trim() || undefined })} branchId={filters.branchId} setBranchId={(branchId) => update({ branchId })} employeeId={filters.employeeId} setEmployeeId={(employeeId) => update({ employeeId })} dateFrom={filters.dateFrom ?? ''} setDateFrom={(dateFrom) => update({ dateFrom: dateFrom || undefined })} dateTo={filters.dateTo ?? ''} setDateTo={(dateTo) => update({ dateTo: dateTo || undefined })} reset={reset}>
-      <Field label="الحالة" htmlFor="absence-state"><Select id="absence-state" aria-label="حالة الغياب" className="w-auto" value={filters.status ?? ''} onChange={(event) => update({ status: event.target.value ? event.target.value as ListWeeklyDayRecordsParams['status'] : undefined })}><option value="">كل الحالات</option><option value="absence">غياب</option><option value="weekly_day_off">يوم راحة</option></Select></Field>
-    </Filters>
-    <Card><QueryState pending={query.isPending} error={query.error} empty={!items.length} emptyTitle="لا توجد سجلات غياب أو أيام راحة" onRetry={() => void query.refetch()}><div className="overflow-x-auto"><table className="w-full text-sm"><thead><tr className="border-b border-line text-xs text-muted"><th className="px-4 py-2.5 text-start font-medium">الموظف</th><th className="px-4 py-2.5 text-start font-medium">الفرع</th><th className="px-4 py-2.5 text-start font-medium">التاريخ</th><th className="px-4 py-2.5 text-start font-medium">الحالة</th><th className="px-4 py-2.5 text-start font-medium">الدقائق المطلوبة</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="border-b border-line/60 last:border-0"><td className="px-4 py-3"><span className="font-medium">{item.employeeName}</span><span className="ms-2 tabular text-muted">{item.employeeCode}</span></td><td className="px-4 py-3 text-muted">{item.branchName}</td><td className="tabular px-4 py-3">{item.attendanceDate}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-1"><Badge variant={item.status === 'absence' ? 'danger' : 'success'}>{item.status === 'absence' ? 'غياب' : 'يوم راحة'}</Badge>{item.withoutPermissionAt ? <Badge variant="danger">بدون إذن</Badge> : null}</div></td><td className="tabular px-4 py-3">{formatDuration(item.requiredMinutes)}</td></tr>)}</tbody></table></div></QueryState></Card>
-    <Pagination meta={query.data?.meta} onPage={(page) => setFilters((current) => ({ ...current, page }))} persistenceKey="web:attendance:absence" />
-  </div>;
+  return (
+    <div className="space-y-4">
+      <ListBar
+        list={list} filters={filters} searchLabel="بحث في سجل الغياب" placeholder="اسم الموظف أو الكود"
+        total={query.data?.meta.total} noun="سجل" clearAll={clearAll}
+        onReset={() => list.set({ branch: '', from: '', to: '', status: '' })}
+        quickViews={(
+          <QuickViews views={[
+            { key: 'absence', label: 'غياب', active: status === 'absence', onToggle: () => list.set({ status: status === 'absence' ? '' : 'absence' }) },
+            { key: 'off', label: 'أيام الراحة', active: status === 'weekly_day_off', onToggle: () => list.set({ status: status === 'weekly_day_off' ? '' : 'weekly_day_off' }) },
+          ]} />
+        )}
+      />
+      <Card className="overflow-hidden">
+        <ListBody query={query} filtered={filtered} columns={5} emptyIcon={AlertTriangle} emptyTitle="لا توجد سجلات غياب أو أيام راحة" filteredTitle="لا توجد سجلات مطابقة" onClear={clearAll}>
+          {items.length ? (
+            <>
+              <DataTable className="hidden lg:block">
+                <THead>
+                  <TH>الموظف</TH>
+                  <TH>الفرع</TH>
+                  <TH>التاريخ</TH>
+                  <TH>الحالة</TH>
+                  <TH numeric>الدقائق المطلوبة</TH>
+                </THead>
+                <tbody>
+                  {items.map((item) => (
+                    <TR key={item.id}>
+                      <TD><span className="font-medium">{item.employeeName}</span><span className="ms-2 tabular text-muted">{item.employeeCode}</span></TD>
+                      <TD className="text-muted">{item.branchName}</TD>
+                      <TD className="tabular">{item.attendanceDate}</TD>
+                      <TD><AbsenceBadges item={item} /></TD>
+                      <TD numeric>{formatDuration(item.requiredMinutes)}</TD>
+                    </TR>
+                  ))}
+                </tbody>
+              </DataTable>
+              <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+                {items.map((item) => (
+                  <RowCard
+                    key={item.id}
+                    title={<>{item.employeeName} <span className="tabular text-muted">{item.employeeCode}</span></>}
+                    badge={<AbsenceBadges item={item} />}
+                    meta={<p className="text-xs text-muted">{item.branchName} · <span className="tabular">{item.attendanceDate}</span></p>}
+                    aside={<p className="text-sm tabular">{formatDuration(item.requiredMinutes)}</p>}
+                  />
+                ))}
+              </ul>
+              <Pager page={page} meta={query.data?.meta} onPage={list.setPage} />
+            </>
+          ) : null}
+        </ListBody>
+      </Card>
+    </div>
+  );
 }
 
 export function AdminAttendanceView() {
-  const [section, setSection] = useState<Section>('sessions');
-  const [pendingSection, setPendingSection] = useState<'manual' | 'absence' | null>(null);
-  const selectSection = (next: Section) => {
-    if (next === 'manual' || next === 'absence') {
-      const area: ProtectedArea = next === 'manual'
-        ? 'attendance-manual'
-        : 'attendance-absence';
-      if (!isProtectedAreaUnlocked(area)) {
-        setPendingSection(next);
-        return;
-      }
-    }
-    setSection(next);
+  const list = useListState(LIST_DEFAULTS);
+  const section = (sectionIds as readonly string[]).includes(list.values.tab) ? list.values.tab as Section : 'sessions';
+  const [pendingSection, setPendingSection] = useState<Section | null>(null);
+  /** Bumped after an unlock so a protected tab opened from the address re-checks its lock. */
+  const [, setUnlocks] = useState(0);
+  const area = protectedArea(section);
+  const locked = area !== null && !isProtectedAreaUnlocked(area);
+  const go = (next: Section) => {
+    if (next !== section) list.set({ ...CLEAR_ALL, tab: next });
   };
-  return <div className="space-y-5">
-    <header className="relative overflow-hidden rounded-card bg-brand px-5 py-6 text-paper sm:px-7"><div className="absolute inset-y-0 start-0 w-1 bg-success" aria-hidden /><p className="text-xs font-medium tracking-[0.18em] text-paper/55">سجل العمليات اليومية</p><h1 className="mt-2 text-2xl font-bold sm:text-2xl">الحضور والغياب</h1><p className="mt-2 max-w-2xl text-sm leading-7 text-paper/70">راجع الجلسات والمحاولات المرفوضة، وسجّل الاستثناءات الإدارية وصحّح الخروج التلقائي من مكان واحد.</p></header>
-    <nav className="overflow-x-auto" aria-label="أقسام الحضور"><div className="flex min-w-max gap-2" role="tablist">{sections.map((item, index) => <Button key={item.id} id={tabId(item.id)} role="tab" aria-selected={section === item.id} aria-controls={panelId(item.id)} tabIndex={section === item.id ? 0 : -1} variant={section === item.id ? 'primary' : 'secondary'} size="sm" onKeyDown={(event) => handleRtlTabKey(event, index, sectionIds, selectSection)} onClick={() => selectSection(item.id)}>{item.id === 'sessions' ? <CalendarDays className="size-4" aria-hidden /> : item.id === 'denied' ? <ShieldAlert className="size-4" aria-hidden /> : item.id === 'manual' ? <UserCheck className="size-4" aria-hidden /> : <AlertTriangle className="size-4" aria-hidden />}{item.label}</Button>)}</div></nav>
-    <section id={panelId(section)} role="tabpanel" aria-labelledby={tabId(section)}>{section === 'sessions' ? <SessionSection /> : section === 'denied' ? <DeniedSection /> : section === 'manual' ? <ManualSection /> : <AbsenceSection />}</section>
-    {pendingSection ? (
-      <ProtectedAreaUnlockDialog
-        area={pendingSection === 'manual' ? 'attendance-manual' : 'attendance-absence'}
-        title={pendingSection === 'manual' ? 'فتح تسجيل يدوي' : 'فتح الغياب وأيام الراحة'}
-        onClose={() => setPendingSection(null)}
-        onUnlocked={() => {
-          setSection(pendingSection);
-          setPendingSection(null);
-        }}
+  const selectSection = (next: Section) => {
+    const nextArea = protectedArea(next);
+    if (nextArea && !isProtectedAreaUnlocked(nextArea)) {
+      setPendingSection(next);
+      return;
+    }
+    go(next);
+  };
+  return (
+    <section className="space-y-6">
+      <PageHeader
+        title="الحضور والغياب"
+        description="راجع الجلسات والمحاولات المرفوضة، وسجّل الاستثناءات الإدارية وصحّح الخروج التلقائي من مكان واحد."
       />
-    ) : null}
-  </div>;
+      <div role="tablist" aria-label="أقسام الحضور" className="scroll-thin flex gap-1 overflow-x-auto border-b border-line">
+        {sections.map((item, index) => (
+          <button
+            key={item.id}
+            id={tabId(item.id)}
+            type="button"
+            role="tab"
+            aria-selected={section === item.id}
+            aria-controls={panelId(item.id)}
+            tabIndex={section === item.id ? 0 : -1}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-sm font-medium ${section === item.id ? 'border-brand text-brand' : 'border-transparent text-muted hover:text-ink'}`}
+            onKeyDown={(event) => handleRtlTabKey(event, index, sectionIds, selectSection)}
+            onClick={() => selectSection(item.id)}
+          >
+            <item.icon className="size-4" aria-hidden />
+            {item.label}
+          </button>
+        ))}
+      </div>
+      <section id={panelId(section)} role="tabpanel" aria-labelledby={tabId(section)}>
+        {locked ? (
+          <Card>
+            <ListEmpty
+              variant="empty"
+              icon={ShieldAlert}
+              title="هذا القسم محمي"
+              description="أدخل كلمة مرور الوصول لعرضه."
+            />
+            <div className="flex justify-center pb-6">
+              <Button onClick={() => setPendingSection(section)}>فتح القسم</Button>
+            </div>
+          </Card>
+        ) : section === 'sessions' ? <SessionSection list={list} />
+          : section === 'denied' ? <DeniedSection list={list} />
+            : section === 'manual' ? <ManualSection />
+              : <AbsenceSection list={list} />}
+      </section>
+      {pendingSection ? (
+        <ProtectedAreaUnlockDialog
+          area={protectedArea(pendingSection) ?? 'attendance-manual'}
+          title={pendingSection === 'manual' ? 'فتح تسجيل يدوي' : 'فتح الغياب وأيام الراحة'}
+          onClose={() => setPendingSection(null)}
+          onUnlocked={() => {
+            go(pendingSection);
+            setPendingSection(null);
+            setUnlocks((count) => count + 1);
+          }}
+        />
+      ) : null}
+    </section>
+  );
 }

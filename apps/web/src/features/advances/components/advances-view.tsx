@@ -2,11 +2,42 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ListOrdered, Pencil, Plus, Search, Trash2, UserRound } from 'lucide-react';
+import { Building2, HandCoins, ListOrdered, Pencil, Plus, Trash2 } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import { useForm } from 'react-hook-form';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, Select, SmartPagination } from '@capella/ui';
+import {
+  Button,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  Input,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TotalsStrip,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -24,7 +55,9 @@ import {
   listAdvances,
   updateAdvance,
   type Advance,
+  type AdvanceOrderBy,
 } from '../api/advances-api';
+import type { AdjustmentLock } from '../../financial-adjustments/types';
 import {
   advanceCreateFormSchema,
   advanceUpdateFormSchema,
@@ -243,56 +276,75 @@ function AdvanceEditForm({ advance, onDone }: { advance: Advance; onDone: () => 
   );
 }
 
-function InstallmentsRow({ advance }: { advance: Advance }) {
+function InstallmentsList({ advance }: { advance: Advance }) {
   const formatters = useDisplayFormatters();
   const formatMoney = (amount: string) =>
     formatters ? formatters.formatMoney(amount) : `${amount} ج.م`;
+  return (
+    <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
+      {advance.installments.map((installment) => (
+        <div key={installment.id} className="flex items-center justify-between gap-4">
+          <dt className="text-muted">
+            قسط <span className="tabular">{installment.ordinal}</span> —{' '}
+            <span className="tabular">{installment.payrollMonth}</span>
+          </dt>
+          <dd className="tabular">{formatMoney(installment.amount)}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
+function InstallmentsRow({ advance }: { advance: Advance }) {
   return (
     <tr className="border-b border-line/60 bg-ink/[0.02] last:border-b-0">
       <td colSpan={ADVANCE_COLUMN_COUNT} className="px-4 py-4">
-        <dl className="grid gap-x-8 gap-y-2 text-sm sm:grid-cols-2 lg:grid-cols-4">
-          {advance.installments.map((installment) => (
-            <div key={installment.id} className="flex items-center justify-between gap-4">
-              <dt className="text-muted">
-                قسط <span className="tabular">{installment.ordinal}</span> —{' '}
-                <span className="tabular">{installment.payrollMonth}</span>
-              </dt>
-              <dd className="tabular">{formatMoney(installment.amount)}</dd>
-            </div>
-          ))}
-        </dl>
+        <InstallmentsList advance={advance} />
       </td>
     </tr>
   );
 }
+
+const installmentLabel = (count: number) => (
+  count === 1 ? 'قسط واحد' : count === 2 ? 'قسطان' : `${count} أقساط`
+);
+
+/** The list's address (D5). Empty sort = by first installment month, newest first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'month' | 'sort' | 'dir', string>> = {
+  q: '', branch: '', month: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly AdvanceOrderBy[] = ['start', 'code', 'name', 'branch', 'amount', 'installments'];
 
 export function AdvancesView() {
   const queryClient = useQueryClient();
   const formatters = useDisplayFormatters();
   const formatMoney = (amount: string) =>
     formatters ? formatters.formatMoney(amount) : `${amount} ج.م`;
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState<number | null>(null);
-  const [employeeFilter, setEmployeeFilter] = useState<number | null>(null);
-  const [monthFilter, setMonthFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : undefined;
+  const monthFilter = /^\d{4}-\d{2}$/.test(values.month) ? values.month : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Advance | null>(null);
   const [expandedId, setExpandedId] = useState<number | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<Advance | null>(null);
 
+  const params = {
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
+    ...(monthFilter ? { payrollMonth: monthFilter } : {}),
+    ...(sort ? { orderBy: sort.key as AdvanceOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const advancesQuery = useQuery({
-    queryKey: advanceQueryKeys.list({ search, branchFilter, employeeFilter, monthFilter, page }),
-    queryFn: () =>
-      listAdvances({
-        ...(search ? { search } : {}),
-        ...(branchFilter !== null ? { branchId: branchFilter } : {}),
-        ...(employeeFilter !== null ? { employeeId: employeeFilter } : {}),
-        ...(monthFilter ? { payrollMonth: monthFilter } : {}),
-        page,
-      }),
+    queryKey: advanceQueryKeys.list(params),
+    queryFn: () => listAdvances(params),
+    placeholderData: (previous) => previous,
   });
 
   const branchesQuery = useQuery({
@@ -301,16 +353,10 @@ export function AdvancesView() {
   });
   const branches = branchesQuery.data ?? [];
 
-  const employeesQuery = useQuery({
-    queryKey: employeeQueryKeys.list({ status: 'all' }),
-    queryFn: () => fetchAllPages((optionsPage) => listEmployees({ page: optionsPage, status: 'all' })),
-  });
-  const employees = employeesQuery.data ?? [];
-
   const removal = useMutation({
     mutationFn: (id: number) => deleteAdvance(id),
     onSuccess: async () => {
-      setConfirmDeleteId(null);
+      setDeleting(null);
       await queryClient.invalidateQueries({ queryKey: advanceQueryKeys.all });
       notifySuccess('تم حذف السلفة بنجاح.');
     },
@@ -321,101 +367,55 @@ export function AdvancesView() {
     setCreating(false);
     setEditing(null);
   };
+  const beginEdit = (advance: Advance) => {
+    setCreating(false);
+    setEditing(advance);
+  };
+  const toggle = (advance: Advance) => setExpandedId((current) => (current === advance.id ? null : advance.id));
 
   const items = advancesQuery.data?.items ?? [];
-  const meta = advancesQuery.data?.meta;
+  const total = advancesQuery.data?.meta.total;
+  const amountTotal = advancesQuery.data?.meta.summary?.amountTotal;
+
+  const filters: FilterDef[] = [
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+      value: branchFilter === undefined ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    {
+      kind: 'month', key: 'month', label: 'قسط في شهر', allLabel: 'كل الشهور',
+      value: monthFilter, onChange: (value) => list.set({ month: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', branch: '', month: '' });
+
+  const menu = (advance: Advance & AdjustmentLock): RowMenuItem[] => [
+    { label: 'الأقساط', icon: ListOrdered, onSelect: () => toggle(advance) },
+    ...(advance.editable ? [
+      { label: 'تعديل', icon: Pencil, onSelect: () => beginEdit(advance) },
+      { label: 'حذف', icon: Trash2, tone: 'danger' as const, separated: true, onSelect: () => { removal.reset(); setDeleting(advance); } },
+    ] : []),
+  ];
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <form
-          role="search"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(1);
-            setSearch(searchInput.trim());
-          }}
-        >
-          <Input
-            type="search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="ابحث بالاسم أو الكود…"
-            className="w-56"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            <Search className="size-4" aria-hidden />
-            بحث
+    <section className="space-y-6">
+      <PageHeader
+        title="السلف"
+        description="سلف الموظفين وأقساطها الشهرية التي تُخصم من الراتب."
+        actions={(
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setCreating(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            إضافة سلفة
           </Button>
-        </form>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="advance-branch-filter">الفرع</Label>
-          <Select
-            id="advance-branch-filter"
-            aria-label="تصفية حسب الفرع"
-            className="w-auto"
-            value={branchFilter ?? ''}
-            onChange={(event) => {
-              setPage(1);
-              setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-            }}
-          >
-            <option value="">كل الفروع</option>
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="advance-employee-filter">الموظف</Label>
-          <Select
-            id="advance-employee-filter"
-            aria-label="تصفية حسب الموظف"
-            disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="w-auto"
-            value={employeeFilter ?? ''}
-            onChange={(event) => {
-              setPage(1);
-              setEmployeeFilter(event.target.value === '' ? null : Number(event.target.value));
-            }}
-          >
-            <option value="">
-              {employeesQuery.isPending ? 'جارٍ تحميل الموظفين…' : 'كل الموظفين'}
-            </option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.employeeCode} — {employee.fullName}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="advance-month-filter">شهر الاستحقاق</Label>
-          <MonthPicker
-            id="advance-month-filter"
-            filterLabel="تصفية حسب الشهر"
-            value={monthFilter}
-            onChange={(next) => {
-              setPage(1);
-              setMonthFilter(next);
-            }}
-          />
-        </div>
-        <Button
-          size="sm"
-          className="ms-auto"
-          onClick={() => {
-            setEditing(null);
-            setCreating(true);
-          }}
-        >
-          <Plus className="size-4" aria-hidden />
-          إضافة سلفة
-        </Button>
-      </div>
+        )}
+      />
 
       {creating ? (
         <Modal title="سلفة جديدة" className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={closeForm}>
@@ -427,15 +427,43 @@ export function AdvancesView() {
         </Modal>
       ) : null}
 
-      {removal.error ? (
-        <p role="alert" className="text-sm text-danger">
-          {serverErrorMessage(removal.error)}
-        </p>
+      {deleting ? (
+        <ConfirmDialog
+          title="حذف السلفة"
+          description={(
+            <>
+              <span>ستُحذف سلفة {deleting.employeeName} بقيمة <span className="tabular">{formatMoney(deleting.amount)}</span> وكل أقساطها نهائيًا.</span>
+              {removal.error ? <span role="alert" className="mt-2 block text-danger">{serverErrorMessage(removal.error)}</span> : null}
+            </>
+          )}
+          confirmLabel="تأكيد الحذف"
+          tone="danger"
+          pending={removal.isPending}
+          onConfirm={() => removal.mutate(deleting.id)}
+          onCancel={() => setDeleting(null)}
+        />
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في السلف" placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', month: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="سلفة"
+        />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      {amountTotal !== undefined && total ? (
+        <TotalsStrip items={[
+          { label: 'عدد السلف', value: total },
+          { label: 'إجمالي السلف', value: formatMoney(amountTotal) },
+        ]} />
+      ) : null}
+
+      <Card className="overflow-hidden">
         {advancesQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل السلف…</div>
+          <TableSkeleton columns={ADVANCE_COLUMN_COUNT} label="جارٍ تحميل السلف…" />
         ) : advancesQuery.isError ? (
           <EmptyState
             title="تعذر تحميل السلف"
@@ -447,144 +475,83 @@ export function AdvancesView() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد سلف"
-            description="يمكن إضافة سلفة للموظف وتقسيطها من شهر إلى اثني عشر شهرًا متتاليًا."
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد سلف مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={HandCoins} title="لا توجد سلف" description="يمكن إضافة سلفة للموظف وتقسيطها من شهر إلى اثني عشر شهرًا متتاليًا." />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">الكود</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
-                  <th className="px-4 py-2.5 text-start font-medium">المبلغ</th>
-                  <th className="px-4 py-2.5 text-start font-medium">السبب</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الأقساط</th>
-                  <th className="px-4 py-2.5 text-start font-medium">شهر البداية</th>
-                  <th className="px-4 py-2.5 text-start font-medium">إجراءات</th>
-                </tr>
-              </thead>
+          <div aria-busy={advancesQuery.isFetching} className={advancesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">الكود</TH>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                <TH numeric sortKey="amount" sort={sort} onSort={onSort}>المبلغ</TH>
+                <TH>السبب</TH>
+                <TH sortKey="installments" sort={sort} onSort={onSort}>الأقساط</TH>
+                <TH sortKey="start" sort={sort} onSort={onSort}>شهر البداية</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((advance) => (
                   <Fragment key={advance.id}>
-                    <tr className="border-b border-line/60 last:border-b-0">
-                      <td className="px-4 py-3">
-                        <span className="tabular">{advance.employeeCode}</span>
-                      </td>
-                      <td className="px-4 py-3 font-medium">
-                        <span className="flex items-center gap-2">
-                          <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
-                          {advance.employeeName}
+                    <TR className="cursor-pointer" onClick={() => toggle(advance)} aria-expanded={expandedId === advance.id}>
+                      <TD className="tabular text-muted">{advance.employeeCode}</TD>
+                      <TD className="font-medium">{advance.employeeName}</TD>
+                      <TD className="text-muted">{advance.branchName}</TD>
+                      <TD numeric className="font-semibold">{formatMoney(advance.amount)}</TD>
+                      <TD className="max-w-64 whitespace-normal text-muted">{advance.reason}</TD>
+                      <TD>{installmentLabel(advance.installmentCount)}</TD>
+                      <TD className="tabular">{advance.startMonth}</TD>
+                      <TD className="text-end" onClick={(event) => event.stopPropagation()}>
+                        <span className="inline-flex items-center gap-2">
+                          {advance.editable ? null : <LockBadge record={advance} />}
+                          <RowMenu items={menu(advance)} label={`إجراءات سلفة ${advance.employeeName}`} />
                         </span>
-                      </td>
-                      <td className="hidden px-4 py-3 text-muted md:table-cell">
-                        {advance.branchName}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="tabular">{formatMoney(advance.amount)}</span>
-                      </td>
-                      <td className="max-w-64 px-4 py-3">{advance.reason}</td>
-                      <td className="px-4 py-3">
-                        {advance.installmentCount === 1
-                          ? 'قسط واحد'
-                          : advance.installmentCount === 2
-                            ? 'قسطان'
-                            : `${advance.installmentCount} أقساط`}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className="tabular">{advance.startMonth}</span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setExpandedId((current) =>
-                                current === advance.id ? null : advance.id,
-                              )
-                            }
-                          >
-                            <ListOrdered className="size-4" aria-hidden />
-                            الأقساط
-                          </Button>
-                          {!advance.editable ? (
-                            <LockBadge record={advance} />
-                          ) : (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => {
-                                  setCreating(false);
-                                  setEditing(advance);
-                                }}
-                              >
-                                <Pencil className="size-4" aria-hidden />
-                                تعديل
-                              </Button>
-                              {confirmDeleteId === advance.id ? (
-                                <>
-                                  <Button
-                                    variant="danger"
-                                    size="sm"
-                                    disabled={removal.isPending}
-                                    onClick={() => removal.mutate(advance.id)}
-                                  >
-                                    تأكيد الحذف
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setConfirmDeleteId(null)}
-                                  >
-                                    إلغاء
-                                  </Button>
-                                </>
-                              ) : (
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setConfirmDeleteId(advance.id)}
-                                >
-                                  <Trash2 className="size-4" aria-hidden />
-                                  حذف
-                                </Button>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
+                      </TD>
+                    </TR>
                     {expandedId === advance.id ? <InstallmentsRow advance={advance} /> : null}
                   </Fragment>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((advance) => (
+                <Fragment key={advance.id}>
+                  <RowCard
+                    onSelect={() => toggle(advance)}
+                    title={<><span className="tabular text-muted">{advance.employeeCode}</span> · {advance.employeeName}</>}
+                    {...(advance.editable ? {} : { badge: <LockBadge record={advance} /> })}
+                    meta={(
+                      <>
+                        <p className="text-xs text-muted">{advance.branchName} · {installmentLabel(advance.installmentCount)} من <span className="tabular">{advance.startMonth}</span></p>
+                        {advance.reason ? <p className="text-xs text-muted">{advance.reason}</p> : null}
+                      </>
+                    )}
+                    aside={<p className="text-sm font-semibold tabular">{formatMoney(advance.amount)}</p>}
+                    actions={<RowMenu items={menu(advance)} label={`إجراءات سلفة ${advance.employeeName}`} />}
+                  />
+                  {expandedId === advance.id ? (
+                    <li className="rounded-card border border-line bg-paper p-4"><InstallmentsList advance={advance} /></li>
+                  ) : null}
+                </Fragment>
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={advancesQuery.data?.meta.totalPages ?? 0}
+              onPage={(next) => {
+                setExpandedId(null);
+                list.setPage(next);
+              }}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={(next) => {
-            setExpandedId(null);
-            setPage(next);
-          }}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> سلفة
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

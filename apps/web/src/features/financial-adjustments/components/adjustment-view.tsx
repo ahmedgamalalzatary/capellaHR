@@ -2,11 +2,42 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search, Trash2, UserRound } from 'lucide-react';
+import { Building2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Label, Modal, MonthPicker, Select, SmartPagination } from '@capella/ui';
+import {
+  Button,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  Input,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TotalsStrip,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -34,6 +65,7 @@ import {
 import type {
   AdjustmentApi,
   AdjustmentLabels,
+  AdjustmentOrderBy,
   FinancialAdjustment,
 } from '../types';
 import { pricedFields } from '../types';
@@ -360,6 +392,12 @@ function AdjustmentEditForm({
   );
 }
 
+/** The list's address (D5). Empty sort = by payroll month, newest first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'month' | 'sort' | 'dir', string>> = {
+  q: '', branch: '', month: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly AdjustmentOrderBy[] = ['month', 'code', 'name', 'branch', 'amount'];
+
 export function AdjustmentView({
   api,
   queryKeys,
@@ -377,26 +415,30 @@ export function AdjustmentView({
   const formatters = useDisplayFormatters();
   const formatMoney = (amount: string) =>
     formatters ? formatters.formatMoney(amount) : `${amount} ج.م`;
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [branchFilter, setBranchFilter] = useState<number | null>(null);
-  const [employeeFilter, setEmployeeFilter] = useState<number | null>(null);
-  const [monthFilter, setMonthFilter] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : undefined;
+  const monthFilter = /^\d{4}-\d{2}$/.test(values.month) ? values.month : '';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<FinancialAdjustment | null>(null);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<FinancialAdjustment | null>(null);
 
+  const params = {
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
+    ...(monthFilter ? { payrollMonth: monthFilter } : {}),
+    ...(sort ? { orderBy: sort.key as AdjustmentOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const listQuery = useQuery({
-    queryKey: queryKeys.list({ search, branchFilter, employeeFilter, monthFilter, page }),
-    queryFn: () =>
-      api.list({
-        ...(search ? { search } : {}),
-        ...(branchFilter !== null ? { branchId: branchFilter } : {}),
-        ...(employeeFilter !== null ? { employeeId: employeeFilter } : {}),
-        ...(monthFilter ? { payrollMonth: monthFilter } : {}),
-        page,
-      }),
+    queryKey: queryKeys.list(params),
+    queryFn: () => api.list(params),
+    placeholderData: (previous) => previous,
   });
 
   const branchesQuery = useQuery({
@@ -405,16 +447,10 @@ export function AdjustmentView({
   });
   const branches = branchesQuery.data ?? [];
 
-  const employeesQuery = useQuery({
-    queryKey: employeeQueryKeys.list({ status: 'all' }),
-    queryFn: () => fetchAllPages((optionsPage) => listEmployees({ page: optionsPage, status: 'all' })),
-  });
-  const employees = employeesQuery.data ?? [];
-
   const removal = useMutation({
     mutationFn: (id: number) => api.remove(id),
     onSuccess: async () => {
-      setConfirmDeleteId(null);
+      setDeleting(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.all });
       notifySuccess('تم الحذف بنجاح.');
     },
@@ -425,101 +461,61 @@ export function AdjustmentView({
     setCreating(false);
     setEditing(null);
   };
+  const beginEdit = (record: FinancialAdjustment) => {
+    setCreating(false);
+    setEditing(record);
+  };
 
   const items = listQuery.data?.items ?? [];
-  const meta = listQuery.data?.meta;
+  const total = listQuery.data?.meta.total;
+  const amountTotal = listQuery.data?.meta.summary?.amountTotal;
+
+  const filters: FilterDef[] = [
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: branches.map((branch) => ({ value: String(branch.id), label: branch.name })),
+      value: branchFilter === undefined ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    {
+      kind: 'month', key: 'month', label: 'شهر الراتب', allLabel: 'كل الشهور',
+      value: monthFilter, onChange: (value) => list.set({ month: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', branch: '', month: '' });
+
+  const menu = (record: FinancialAdjustment): RowMenuItem[] => [
+    { label: 'تعديل', icon: Pencil, onSelect: () => beginEdit(record) },
+    { label: 'حذف', icon: Trash2, tone: 'danger', separated: true, onSelect: () => { removal.reset(); setDeleting(record); } },
+  ];
+  const amountCell = (record: FinancialAdjustment) => (
+    <>
+      <span className="tabular">{formatMoney(record.amount)}</span>
+      {/* The days are why the figure is what it is, so a priced
+          record says so instead of leaving the number unexplained. */}
+      {record.days === null || record.days === undefined ? null : (
+        <span className="ms-2 text-xs font-normal text-muted">({dayCountLabel(record.days)})</span>
+      )}
+    </>
+  );
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <form
-          role="search"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(1);
-            setSearch(searchInput.trim());
-          }}
-        >
-          <Input
-            type="search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="ابحث بالاسم أو الكود…"
-            className="w-56"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            <Search className="size-4" aria-hidden />
-            بحث
+    <section className="space-y-6">
+      <PageHeader
+        title={labels.title}
+        description={labels.description}
+        actions={(
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setCreating(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            {labels.addLabel}
           </Button>
-        </form>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="adjustment-branch-filter">الفرع</Label>
-          <Select
-            id="adjustment-branch-filter"
-            aria-label="تصفية حسب الفرع"
-            className="w-auto"
-            value={branchFilter ?? ''}
-            onChange={(event) => {
-              setPage(1);
-              setBranchFilter(event.target.value === '' ? null : Number(event.target.value));
-            }}
-          >
-            <option value="">كل الفروع</option>
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>
-                {branch.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="adjustment-employee-filter">الموظف</Label>
-          <Select
-            id="adjustment-employee-filter"
-            aria-label="تصفية حسب الموظف"
-            disabled={employeesQuery.isPending || employeesQuery.isError}
-            className="w-auto"
-            value={employeeFilter ?? ''}
-            onChange={(event) => {
-              setPage(1);
-              setEmployeeFilter(event.target.value === '' ? null : Number(event.target.value));
-            }}
-          >
-            <option value="">
-              {employeesQuery.isPending ? 'جارٍ تحميل الموظفين…' : 'كل الموظفين'}
-            </option>
-            {employees.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.employeeCode} — {employee.fullName}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Label htmlFor="adjustment-month-filter">شهر الاستحقاق</Label>
-          <MonthPicker
-            id="adjustment-month-filter"
-            filterLabel="تصفية حسب الشهر"
-            value={monthFilter}
-            onChange={(next) => {
-              setPage(1);
-              setMonthFilter(next);
-            }}
-          />
-        </div>
-        <Button
-          size="sm"
-          className="ms-auto"
-          onClick={() => {
-            setEditing(null);
-            setCreating(true);
-          }}
-        >
-          <Plus className="size-4" aria-hidden />
-          {labels.addLabel}
-        </Button>
-      </div>
+        )}
+      />
 
       {creating ? (
         <Modal title={labels.formTitleCreate} className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={closeForm}>
@@ -545,15 +541,43 @@ export function AdjustmentView({
         </Modal>
       ) : null}
 
-      {removal.error ? (
-        <p role="alert" className="text-sm text-danger">
-          {serverErrorMessage(removal.error)}
-        </p>
+      {deleting ? (
+        <ConfirmDialog
+          title={`حذف ${labels.totalNoun}`}
+          description={(
+            <>
+              <span>سيُحذف هذا السجل لـ {deleting.employeeName} عن شهر <span className="tabular">{deleting.payrollMonth}</span> نهائيًا.</span>
+              {removal.error ? <span role="alert" className="mt-2 block text-danger">{serverErrorMessage(removal.error)}</span> : null}
+            </>
+          )}
+          confirmLabel="تأكيد الحذف"
+          tone="danger"
+          pending={removal.isPending}
+          onConfirm={() => removal.mutate(deleting.id)}
+          onCancel={() => setDeleting(null)}
+        />
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label={`بحث في ${labels.title}`} placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', month: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun={labels.totalNoun}
+        />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      {amountTotal !== undefined && total ? (
+        <TotalsStrip items={[
+          { label: 'عدد السجلات', value: total },
+          { label: 'إجمالي المبلغ', value: formatMoney(amountTotal) },
+        ]} />
+      ) : null}
+
+      <Card className="overflow-hidden">
         {listQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">{labels.loadingText}</div>
+          <TableSkeleton columns={reasonLabel ? 7 : 6} label={labels.loadingText} />
         ) : listQuery.isError ? (
           <EmptyState
             title={labels.loadErrorTitle}
@@ -565,124 +589,73 @@ export function AdjustmentView({
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState title={labels.emptyTitle} description={labels.emptyDescription} />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد سجلات مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={labels.icon} title={labels.emptyTitle} description={labels.emptyDescription} />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">الكود</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الموظف</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">الفرع</th>
-                  <th className="px-4 py-2.5 text-start font-medium">شهر الراتب</th>
-                  <th className="px-4 py-2.5 text-start font-medium">المبلغ</th>
-                  {reasonLabel ? <th className="px-4 py-2.5 text-start font-medium">السبب</th> : null}
-                  <th className="px-4 py-2.5 text-start font-medium">إجراءات</th>
-                </tr>
-              </thead>
+          <div aria-busy={listQuery.isFetching} className={listQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">الكود</TH>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                <TH sortKey="month" sort={sort} onSort={onSort}>شهر الراتب</TH>
+                <TH numeric sortKey="amount" sort={sort} onSort={onSort}>المبلغ</TH>
+                {reasonLabel ? <TH>السبب</TH> : null}
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((record) => (
-                  <tr key={record.id} className="border-b border-line/60 last:border-b-0">
-                    <td className="px-4 py-3">
-                      <span className="tabular">{record.employeeCode}</span>
-                    </td>
-                    <td className="px-4 py-3 font-medium">
-                      <span className="flex items-center gap-2">
-                        <UserRound className="size-4 shrink-0 text-muted" aria-hidden />
-                        {record.employeeName}
-                      </span>
-                    </td>
-                    <td className="hidden px-4 py-3 text-muted md:table-cell">
-                      {record.branchName}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="tabular">{record.payrollMonth}</span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="tabular">{formatMoney(record.amount)}</span>
-                      {/* The days are why the figure is what it is, so a priced
-                          record says so instead of leaving the number unexplained. */}
-                      {record.days === null || record.days === undefined ? null : (
-                        <span className="ms-2 text-xs text-muted">
-                          ({dayCountLabel(record.days)})
-                        </span>
-                      )}
-                    </td>
-                    {reasonLabel ? (
-                      <td className="max-w-80 whitespace-normal px-4 py-3 text-muted">
-                        {record.reason ?? '—'}
-                      </td>
-                    ) : null}
-                    <td className="px-4 py-3">
-                      {!record.editable ? (
-                        <LockBadge record={record} />
-                      ) : (
-                        <div className="flex items-center gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => {
-                              setCreating(false);
-                              setEditing(record);
-                            }}
-                          >
-                            <Pencil className="size-4" aria-hidden />
-                            تعديل
-                          </Button>
-                          {confirmDeleteId === record.id ? (
-                            <>
-                              <Button
-                                variant="danger"
-                                size="sm"
-                                disabled={removal.isPending}
-                                onClick={() => removal.mutate(record.id)}
-                              >
-                                تأكيد الحذف
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setConfirmDeleteId(null)}
-                              >
-                                إلغاء
-                              </Button>
-                            </>
-                          ) : (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setConfirmDeleteId(record.id)}
-                            >
-                              <Trash2 className="size-4" aria-hidden />
-                              حذف
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
+                  <TR
+                    key={record.id}
+                    {...(record.editable ? { className: 'cursor-pointer', onClick: () => beginEdit(record) } : {})}
+                  >
+                    <TD className="tabular text-muted">{record.employeeCode}</TD>
+                    <TD className="font-medium">{record.employeeName}</TD>
+                    <TD className="text-muted">{record.branchName}</TD>
+                    <TD className="tabular">{record.payrollMonth}</TD>
+                    <TD numeric className="font-semibold">{amountCell(record)}</TD>
+                    {reasonLabel ? <TD className="max-w-80 whitespace-normal text-muted">{record.reason ?? '—'}</TD> : null}
+                    <TD className="text-end" onClick={(event) => event.stopPropagation()}>
+                      {record.editable
+                        ? <RowMenu items={menu(record)} label={`إجراءات ${record.employeeName}`} />
+                        : <LockBadge record={record} />}
+                    </TD>
+                  </TR>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((record) => (
+                <RowCard
+                  key={record.id}
+                  {...(record.editable ? { onSelect: () => beginEdit(record) } : {})}
+                  title={<><span className="tabular text-muted">{record.employeeCode}</span> · {record.employeeName}</>}
+                  {...(record.editable ? {} : { badge: <LockBadge record={record} /> })}
+                  meta={(
+                    <>
+                      <p className="text-xs text-muted">{record.branchName} · <span className="tabular">{record.payrollMonth}</span></p>
+                      {reasonLabel && record.reason ? <p className="text-xs text-muted">{record.reason}</p> : null}
+                    </>
+                  )}
+                  aside={<p className="text-sm font-semibold">{amountCell(record)}</p>}
+                  {...(record.editable ? { actions: <RowMenu items={menu(record)} label={`إجراءات ${record.employeeName}`} /> } : {})}
+                />
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={listQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> {labels.totalNoun}
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

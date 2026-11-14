@@ -1,5 +1,7 @@
 'use client';
 
+import { CircleMinus } from 'lucide-react';
+
 import { AdjustmentView } from '../../financial-adjustments/components/adjustment-view';
 import {
   createDeduction,
@@ -22,6 +24,9 @@ export function DeductionsView() {
       reasonLabel="سبب الخصم"
       reasonMaxLength={200}
       labels={{
+        title: 'الخصومات',
+        description: 'الخصومات اليدوية لكل شهر راتب، وتُطرح من صافي الراتب.',
+        icon: CircleMinus,
         addLabel: 'إضافة خصم',
         formTitleCreate: 'خصم جديد',
         formTitleEdit: 'تعديل الخصم',

@@ -2,11 +2,10 @@
 
 import { LiveClock } from '@capella/ui';
 
-import { useDisplayFormatters } from '@/providers/runtime-config';
-
-/** Live date and time rendered with the backend-provided locale and time zone. */
+/**
+ * Live Cairo date and time, in the same format as the POS top bar
+ * ("9:58 م · السبت، 14 نوفمبر"), so both apps read the clock the same way.
+ */
 export function CairoClock({ className }: { className?: string }) {
-  const formatters = useDisplayFormatters();
-  if (!formatters) return <div className={className} aria-hidden />;
-  return <LiveClock {...(className === undefined ? {} : { className })} formatTime={formatters.formatTime} formatDate={formatters.formatDate} />;
+  return <LiveClock {...(className === undefined ? {} : { className })} />;
 }

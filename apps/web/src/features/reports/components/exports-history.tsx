@@ -1,10 +1,38 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, RotateCcw, Trash2 } from 'lucide-react';
+import { CircleDot, Download, History, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
-import { Badge, Button, Card, EmptyState, SmartPagination } from '@capella/ui';
+import type { ReportExportStatus, ReportType } from '@capella/contracts';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { useDisplayFormatters } from '@/providers/runtime-config';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -17,19 +45,43 @@ import {
   type ReportExport,
 } from '../api/reports-api';
 import { reportQueryKeys } from '../query-keys';
-import { exportStatusBadge, serverErrorMessage, tabLabel } from './reports-constants';
+import { exportStatusBadge, REPORT_TABS, serverErrorMessage, tabLabel } from './reports-constants';
 
+const STATUSES: readonly ReportExportStatus[] = ['queued', 'processing', 'completed', 'failed'];
+/** The log's own filters, kept in the address beside the report tab's (D5). */
+const LIST_DEFAULTS: Readonly<Record<'eq' | 'etype' | 'estatus', string>> = { eq: '', etype: '', estatus: '' };
+
+function ExportBadges({ record }: { record: ReportExport }) {
+  return (
+    <span className="flex flex-wrap gap-1">
+      <Badge variant={exportStatusBadge(record.status).variant}>{exportStatusBadge(record.status).label}</Badge>
+      {record.fileDeletedAt !== null ? <Badge variant="neutral">تم حذف الملف</Badge> : null}
+    </span>
+  );
+}
+
+/** Every PDF export: its progress, and its file to download, retry or delete. */
 export function ExportsHistory() {
   const queryClient = useQueryClient();
   const formatters = useDisplayFormatters();
   const formatDateTime = (value: string) =>
     formatters ? formatters.formatDateTime(value) : value;
-  const [page, setPage] = useState(1);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const reportType = REPORT_TABS.some((tab) => tab.type === values.etype) ? values.etype as ReportType : '';
+  const status = (STATUSES as readonly string[]).includes(values.estatus) ? values.estatus as ReportExportStatus : '';
+  const [deleting, setDeleting] = useState<ReportExport | null>(null);
 
+  const params = {
+    ...(values.eq.trim() ? { search: values.eq.trim() } : {}),
+    ...(reportType ? { reportType } : {}),
+    ...(status ? { status } : {}),
+    page,
+  };
   const exportsQuery = useQuery({
-    queryKey: [...reportQueryKeys.exports(), page],
-    queryFn: () => listReportExports({ page }),
+    queryKey: [...reportQueryKeys.exports(), params],
+    queryFn: () => listReportExports(params),
+    placeholderData: (previous) => previous,
     // Keep the history live while background jobs are still running.
     refetchInterval: (query) =>
       query.state.data?.items.some(
@@ -49,7 +101,7 @@ export function ExportsHistory() {
   const removeFile = useMutation({
     mutationFn: (id: number) => deleteReportExportFile(id),
     onSuccess: async () => {
-      setConfirmDeleteId(null);
+      setDeleting(null);
       await invalidate();
       notifySuccess('تم حذف الملف.');
     },
@@ -72,21 +124,82 @@ export function ExportsHistory() {
     onError: (error: unknown) => notifyError(error, 'تعذر تنزيل الملف.'),
   });
 
-  const actionError = retry.error ?? removeFile.error ?? download.error;
+  const actionError = retry.error ?? download.error;
   const items = exportsQuery.data?.items ?? [];
-  const meta = exportsQuery.data?.meta;
+  const total = exportsQuery.data?.meta.total;
+  const filters: FilterDef[] = [
+    {
+      kind: 'select', key: 'estatus', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: STATUSES.map((value) => ({ value, label: exportStatusBadge(value).label })),
+      value: status, onChange: (value) => list.set({ estatus: value }),
+    },
+  ];
+  const tags = [
+    ...filterTags(filters, { value: values.eq, onClear: () => list.set({ eq: '' }) }),
+    ...(reportType ? [{ key: 'etype', label: `التقرير: ${tabLabel(reportType)}`, onRemove: () => list.set({ etype: '' }) }] : []),
+  ];
+  const clearAll = () => list.set({ eq: '', etype: '', estatus: '' });
+  const canDownload = (record: ReportExport) => record.status === 'completed' && record.fileDeletedAt === null;
+  const menu = (record: ReportExport): RowMenuItem[] => [
+    ...(canDownload(record) ? [{ label: 'تنزيل PDF', icon: Download, disabled: download.isPending, onSelect: () => download.mutate(record) }] : []),
+    ...(record.status === 'failed' ? [{ label: 'إعادة محاولة التصدير', icon: RotateCcw, disabled: retry.isPending, onSelect: () => retry.mutate(record.id) }] : []),
+    ...(canDownload(record) ? [{ label: 'حذف الملف', icon: Trash2, tone: 'danger' as const, separated: true, onSelect: () => { removeFile.reset(); setDeleting(record); } }] : []),
+  ];
+  const rows = (record: ReportExport) => (record.rowCount === null ? '—' : record.rowCount);
 
   return (
-    <div className="space-y-3">
-      <h2 className="text-sm font-medium">سجل التصديرات</h2>
+    <div className="space-y-4">
       {actionError ? (
         <p role="alert" className="text-sm text-danger">
           {serverErrorMessage(actionError)}
         </p>
       ) : null}
-      <Card>
+
+      {deleting ? (
+        <ConfirmDialog
+          title="حذف ملف التصدير"
+          description={(
+            <>
+              <span>سيُحذف ملف PDF لتقرير {tabLabel(deleting.reportType)} نهائيًا، ويبقى سجل التصدير.</span>
+              {removeFile.error ? <span role="alert" className="mt-2 block text-danger">{serverErrorMessage(removeFile.error)}</span> : null}
+            </>
+          )}
+          confirmLabel="تأكيد الحذف"
+          tone="danger"
+          pending={removeFile.isPending}
+          onConfirm={() => removeFile.mutate(deleting.id)}
+          onCancel={() => setDeleting(null)}
+        />
+      ) : null}
+
+      <div className="space-y-3">
+        <ListToolbar
+          leading={(
+            <Select
+              aria-label="نوع التقرير"
+              className="w-auto min-w-44 shrink-0"
+              value={reportType}
+              onChange={(event) => list.set({ etype: event.target.value })}
+            >
+              <option value="">كل التقارير</option>
+              {REPORT_TABS.map((tab) => <option key={tab.type} value={tab.type}>تقرير {tab.label}</option>)}
+            </Select>
+          )}
+          search={<SearchInput shortcut label="بحث في سجل التصديرات" placeholder="رقم التصدير أو اسم التقرير" value={values.eq} onChange={(eq) => list.set({ eq })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set({ estatus: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="تصدير"
+        />
+        <QuickViews views={[
+          { key: 'failed', label: 'فشل', active: status === 'failed', onToggle: () => list.set({ estatus: status === 'failed' ? '' : 'failed' }) },
+          { key: 'running', label: 'قيد التجهيز', active: status === 'processing', onToggle: () => list.set({ estatus: status === 'processing' ? '' : 'processing' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      <Card className="overflow-hidden">
         {exportsQuery.isPending ? (
-          <div className="px-6 py-10 text-center text-sm text-muted">جارٍ تحميل سجل التصديرات…</div>
+          <TableSkeleton columns={5} label="جارٍ تحميل سجل التصديرات…" />
         ) : exportsQuery.isError ? (
           <EmptyState
             title="تعذر تحميل سجل التصديرات"
@@ -98,106 +211,58 @@ export function ExportsHistory() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد تصديرات بعد"
-            description="تُنفذ تصديرات PDF في الخلفية وتظهر هنا فور إنشائها."
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد تصديرات مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={History} title="لا توجد تصديرات بعد" description="تُنفذ تصديرات PDF في الخلفية وتظهر هنا فور إنشائها." />
+          )
         ) : (
-          <ul className="divide-y divide-line/60">
-            {items.map((record) => (
-              <li
-                key={record.id}
-                data-testid={`export-${record.id}`}
-                className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm"
-              >
-                <span className="font-medium">{tabLabel(record.reportType)}</span>
-                <Badge variant={exportStatusBadge(record.status).variant}>
-                  {exportStatusBadge(record.status).label}
-                </Badge>
-                {record.fileDeletedAt !== null ? (
-                  <Badge variant="neutral">تم حذف الملف</Badge>
-                ) : null}
-                <span className="text-xs text-muted">
-                  {formatDateTime(record.queuedAt)}
-                </span>
-                {record.rowCount !== null ? (
-                  <span className="text-xs text-muted">
-                    <span className="tabular">{record.rowCount}</span> سجل
-                  </span>
-                ) : null}
-                <span className="ms-auto flex items-center gap-1">
-                  {record.status === 'failed' ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={retry.isPending}
-                      onClick={() => retry.mutate(record.id)}
-                    >
-                      <RotateCcw className="size-4" aria-hidden />
-                      إعادة محاولة التصدير
-                    </Button>
-                  ) : null}
-                  {record.status === 'completed' && record.fileDeletedAt === null ? (
-                    <>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        disabled={download.isPending}
-                        onClick={() => download.mutate(record)}
-                      >
-                        <Download className="size-4" aria-hidden />
-                        تنزيل PDF
-                      </Button>
-                      {confirmDeleteId === record.id ? (
-                        <>
-                          <Button
-                            variant="danger"
-                            size="sm"
-                            disabled={removeFile.isPending}
-                            onClick={() => removeFile.mutate(record.id)}
-                          >
-                            تأكيد الحذف
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => setConfirmDeleteId(null)}
-                          >
-                            إلغاء
-                          </Button>
-                        </>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setConfirmDeleteId(record.id)}
-                        >
-                          <Trash2 className="size-4" aria-hidden />
-                          حذف الملف
-                        </Button>
-                      )}
-                    </>
-                  ) : null}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <div aria-busy={exportsQuery.isFetching} className={exportsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH>التقرير</TH>
+                <TH>الحالة</TH>
+                <TH>وقت الطلب</TH>
+                <TH numeric>السجلات</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
+              <tbody>
+                {items.map((record) => (
+                  <TR key={record.id} data-testid={`export-${record.id}`}>
+                    <TD className="font-medium">تقرير {tabLabel(record.reportType)} <span className="tabular text-muted">#{record.id}</span></TD>
+                    <TD><ExportBadges record={record} /></TD>
+                    <TD className="tabular whitespace-nowrap text-muted">{formatDateTime(record.queuedAt)}</TD>
+                    <TD numeric>{rows(record)}</TD>
+                    <TD className="w-12 text-end">
+                      {menu(record).length ? <RowMenu items={menu(record)} label={`إجراءات التصدير ${record.id}`} /> : null}
+                    </TD>
+                  </TR>
+                ))}
+              </tbody>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((record) => (
+                <RowCard
+                  key={record.id}
+                  title={<>تقرير {tabLabel(record.reportType)} <span className="tabular text-muted">#{record.id}</span></>}
+                  badge={<ExportBadges record={record} />}
+                  meta={<p className="text-xs text-muted tabular">{formatDateTime(record.queuedAt)}</p>}
+                  aside={<p className="text-sm tabular">{rows(record)} سجل</p>}
+                  {...(menu(record).length ? { actions: <RowMenu items={menu(record)} label={`إجراءات التصدير ${record.id}`} /> } : {})}
+                />
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={exportsQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
+          </div>
         )}
       </Card>
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          persistenceKey="web:reports:exports"
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من{' '}
-              <span className="tabular">{meta.totalPages}</span>
-            </>
-          }
-        />
-      ) : null}
     </div>
   );
 }

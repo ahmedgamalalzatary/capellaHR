@@ -1,6 +1,6 @@
 import type { ListBonusesQuery } from '@capella/contracts';
 import { bonuses, branches, employeeBranchAssignments, employees, payrollMonths } from '@capella/database/schema';
-import { and, asc, count, eq, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 
 import {
   adjustmentLockState,
@@ -38,6 +38,21 @@ const rawFind = async (executor: Executor, id: number) => (
     .where(eq(bonuses.id, id)).limit(1)
 )[0] ?? null;
 const findRecord = async (executor: Executor, id: number): Promise<BonusRecord | null> => expose(await rawFind(executor, id));
+
+/** Sort for the list; the id breaks ties so a page never reshuffles between requests. */
+const listOrder = (query: ListBonusesQuery) => {
+  const direction = query.orderDir === undefined
+    ? (query.orderBy === undefined || query.orderBy === 'month' || query.orderBy === 'amount' ? desc : asc)
+    : query.orderDir === 'desc' ? desc : asc;
+  const column = {
+    month: sql`${bonuses.payrollMonth}`,
+    code: sql`${employees.employeeCode}`,
+    name: sql`${employees.fullName}`,
+    branch: sql`${branches.name}`,
+    amount: sql`${bonuses.amount}`,
+  }[query.orderBy ?? 'month'];
+  return [direction(column), direction(bonuses.id)];
+};
 
 export const createDrizzleBonusRepository = (
   database: Database,
@@ -91,9 +106,9 @@ export const createDrizzleBonusRepository = (
         .innerJoin(employees, eq(employees.id, bonuses.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation)
         .innerJoin(branches, eq(branches.id, branchIdAtCreation))
-        .where(where).orderBy(asc(bonuses.payrollMonth), asc(bonuses.id))
+        .where(where).orderBy(...listOrder(query))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
-      const totals = await database.select({ value: count() }).from(bonuses)
+      const totals = await database.select({ value: count(), amount: sql<string>`coalesce(sum(${bonuses.amount}), 0)` }).from(bonuses)
         .innerJoin(employees, eq(employees.id, bonuses.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation).where(where);
       return {
@@ -101,6 +116,8 @@ export const createDrizzleBonusRepository = (
           ...expose(row)!, ...adjustmentLockState({ employeeInactive, payrollFinalized }),
         })),
         total: totals[0]?.value ?? 0,
+        // Sum of every record the filters match, across all pages.
+        amountTotal: Number(totals[0]?.amount ?? 0).toFixed(2),
       };
     },
     async update(id, input) {

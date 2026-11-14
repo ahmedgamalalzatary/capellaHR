@@ -5,10 +5,11 @@ import {
   type ListReportExportsQuery,
 } from '@capella/contracts';
 import { reportExports } from '@capella/database/schema';
-import { and, asc, count, desc, eq, gte, isNotNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
 
 import type { Database } from '../payroll/financial-repository-helpers.js';
 import { currentAuditRequestId, writeAudit } from '../audit/index.js';
+import { reportTitles } from './reports-reader-helpers.js';
 import type { ReportExportRecord, ReportExportRepository } from './reports-service.js';
 
 type Executor = Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -61,6 +62,21 @@ const writeExportAudit = (
   relatedIds: { exportId: after.id }, createdAt,
 });
 
+/**
+ * The export number (with or without "#"), or the report's Arabic name or code: the
+ * names live here, not in the table, so a name search becomes a list of report types.
+ */
+const exportSearch = (search: string) => {
+  const term = search.replace(/^#/, '').trim();
+  const types = (Object.keys(reportTitles) as Array<keyof typeof reportTitles>)
+    .filter((type) => (reportTitles[type] ?? '').includes(term) || type.includes(term));
+  const matches = [
+    ...(/^\d+$/.test(term) ? [eq(reportExports.id, Number(term))] : []),
+    ...(types.length ? [inArray(reportExports.reportType, types)] : []),
+  ];
+  return matches.length ? or(...matches)! : sql`false`;
+};
+
 export const createDrizzleReportExportRepository = (
   database: Database,
 ): ReportExportRepository => ({
@@ -89,6 +105,7 @@ export const createDrizzleReportExportRepository = (
     const filters = [
       ...(query.reportType ? [eq(reportExports.reportType, query.reportType)] : []),
       ...(query.status ? [eq(reportExports.status, query.status)] : []),
+      ...(query.search ? [exportSearch(query.search)] : []),
     ];
     const where = filters.length ? and(...filters) : undefined;
     const rows = await database.select().from(reportExports).where(where)

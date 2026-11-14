@@ -83,7 +83,7 @@ export type PayrollResult =
   | { kind: 'employee_not_found' | 'month_not_eligible' | 'month_not_ended' | 'already_finalized' | 'chronology_conflict'; issues?: PayrollFinalizationIssue[] }
   | { kind: 'blocked'; reasons: string[]; missingDates?: string[]; issues?: PayrollFinalizationIssue[] };
 type PayrollListResult =
-  | { kind: 'success'; items: PayrollListItem[]; total: number }
+  | { kind: 'success'; items: PayrollListItem[]; total: number; netTotal?: string }
   | { kind: 'month_not_ended' }
   | { kind: 'blocked'; reasons: string[] };
 type BranchPayrollResult =
@@ -168,9 +168,9 @@ export const createPayrollService = (
       if (result.kind === 'success') return result.salary;
       throw error(result.kind === 'employee_deleted' ? 'PAYROLL_EMPLOYEE_DELETED' : 'PAYROLL_EMPLOYEE_NOT_FOUND');
     },
-    async list(query: ListPayrollMonthsQuery) {
+    async list(query: ListPayrollMonthsQuery): Promise<{ items: PayrollListItem[]; total: number; netTotal?: string }> {
       const result = await repository.list(query, requireAttendance());
-      if (result.kind === 'success') return { items: result.items, total: result.total };
+      if (result.kind === 'success') return { items: result.items, total: result.total, netTotal: result.netTotal ?? '0.00' };
       if (result.kind === 'month_not_ended') throw error('PAYROLL_MONTH_NOT_ENDED');
       throw error('PAYROLL_BLOCKED', result.reasons);
     },

@@ -63,6 +63,7 @@ export function downloadReportExcel(input: CreateReportExportInput): Promise<Blo
 }
 
 export interface ListReportExportsParams {
+  search?: string;
   reportType?: ReportType;
   status?: ReportExportStatus;
   page?: number;
@@ -72,6 +73,7 @@ export function listReportExports(
   params: ListReportExportsParams = {},
 ): Promise<{ items: ReportExport[]; meta: PageMeta }> {
   const query = new URLSearchParams();
+  if (params.search) query.set('search', params.search);
   if (params.reportType !== undefined) query.set('reportType', params.reportType);
   if (params.status !== undefined) query.set('status', params.status);
   if (params.page !== undefined) query.set('page', String(params.page));

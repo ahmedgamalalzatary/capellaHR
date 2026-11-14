@@ -2,11 +2,42 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { LocateFixed, MapPin, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { CircleDot, LocateFixed, MapPin, Pencil, Plus, Radar, Trash2, Users } from 'lucide-react';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 
-import { Badge, Button, Card, ConfirmDialog, EmptyState, Field, Input, Modal, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  Input,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -17,6 +48,7 @@ import {
   listBranches,
   updateBranch,
   type Branch,
+  type BranchOrderBy,
 } from '../api/branches-api';
 import { branchFormSchema, type BranchFormValues } from '../schemas/branch-form';
 import { branchQueryKeys } from '../query-keys';
@@ -136,24 +168,50 @@ function BranchForm({ branch, onDone }: { branch: Branch | null; onDone: () => v
   );
 }
 
+/** The list's address (D5): search, filters, sort and page. Empty sort = creation order. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'usage' | 'radius' | 'staff' | 'sort' | 'dir', string>> = {
+  q: '', usage: '', radius: '', staff: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly BranchOrderBy[] = ['name', 'location', 'radius', 'employees'];
+const USAGE_LABELS = { used: 'مستخدم (لا يمكن حذفه)', unused: 'غير مستخدم' } as const;
+const RADIUS_LABELS = { small: 'حتى 50 م', medium: 'من 51 إلى 100 م', large: 'أكثر من 100 م' } as const;
+const STAFF_LABELS = { with: 'به موظفون نشطون', without: 'بدون موظفين نشطين' } as const;
+const FILTER_RESET = { usage: '', radius: '', staff: '' } as const;
+
 export function BranchesView() {
   const queryClient = useQueryClient();
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+  const usage = values.usage in USAGE_LABELS ? values.usage as keyof typeof USAGE_LABELS : '';
+  const radius = values.radius in RADIUS_LABELS ? values.radius as keyof typeof RADIUS_LABELS : '';
+  const staff = values.staff in STAFF_LABELS ? values.staff as keyof typeof STAFF_LABELS : '';
   const [editing, setEditing] = useState<Branch | null>(null);
   const [creating, setCreating] = useState(false);
-  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [deleting, setDeleting] = useState<Branch | null>(null);
 
+  const params = {
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(sort ? { orderBy: sort.key as BranchOrderBy, orderDir: sort.direction } : {}),
+    ...(usage ? { usage } : {}),
+    ...(radius ? { radius } : {}),
+    ...(staff ? { staff } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const branchesQuery = useQuery({
-    queryKey: branchQueryKeys.list({ search, page }),
-    queryFn: () => listBranches({ ...(search ? { search } : {}), page }),
+    queryKey: branchQueryKeys.list(params),
+    queryFn: () => listBranches(params),
+    placeholderData: (previous) => previous,
   });
 
   const removal = useMutation({
     mutationFn: deleteBranch,
     onSuccess: async () => {
-      setConfirmDeleteId(null);
+      setDeleting(null);
       await queryClient.invalidateQueries({ queryKey: branchQueryKeys.all });
       notifySuccess('تم حذف الفرع.');
     },
@@ -164,46 +222,60 @@ export function BranchesView() {
     setCreating(false);
     setEditing(null);
   };
+  const beginEdit = (branch: Branch) => {
+    setCreating(false);
+    setDeleting(null);
+    setEditing(branch);
+  };
 
   const items = branchesQuery.data?.items ?? [];
-  const meta = branchesQuery.data?.meta;
+  const total = branchesQuery.data?.meta.total;
+  const menu = (branch: Branch): RowMenuItem[] => [
+    { label: 'تعديل', icon: Pencil, onSelect: () => beginEdit(branch) },
+    // A branch that anything has ever pointed at is kept for its history.
+    branch.hasEverBeenReferenced
+      ? { label: 'لا يمكن حذف فرع مستخدم', icon: Trash2, disabled: true, separated: true }
+      : { label: 'حذف', icon: Trash2, tone: 'danger', separated: true, onSelect: () => { removal.reset(); setDeleting(branch); } },
+  ];
+  const filters: FilterDef[] = [
+    {
+      kind: 'select', key: 'staff', label: 'الموظفون', icon: Users, allLabel: 'كل الفروع',
+      options: Object.entries(STAFF_LABELS).map(([value, label]) => ({ value, label })),
+      value: staff, onChange: (value) => list.set({ staff: value }),
+    },
+    {
+      kind: 'select', key: 'radius', label: 'نطاق الحضور', icon: Radar, allLabel: 'كل النطاقات',
+      options: Object.entries(RADIUS_LABELS).map(([value, label]) => ({ value, label })),
+      value: radius, onChange: (value) => list.set({ radius: value }),
+    },
+    {
+      kind: 'select', key: 'usage', label: 'الاستخدام', icon: CircleDot, allLabel: 'الكل',
+      options: Object.entries(USAGE_LABELS).map(([value, label]) => ({ value, label })),
+      value: usage, onChange: (value) => list.set({ usage: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', ...FILTER_RESET });
+  const employeeCount = (branch: Branch) => branch.activeEmployeeCount ?? '—';
+  const coordinates = (branch: Branch) => `${branch.latitude.toFixed(4)}, ${branch.longitude.toFixed(4)}`;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <form
-          role="search"
-          className="flex items-center gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPage(1);
-            setSearch(searchInput.trim());
-          }}
-        >
-          <Input
-            type="search"
-            value={searchInput}
-            onChange={(event) => setSearchInput(event.target.value)}
-            placeholder="ابحث بالاسم أو الموقع…"
-            className="w-56"
-          />
-          <Button type="submit" variant="secondary" size="sm">
-            <Search className="size-4" aria-hidden />
-            بحث
+    <section className="space-y-6">
+      <PageHeader
+        title="الفروع"
+        description="فروع الشركة ومواقعها ونطاق تسجيل الحضور لكل فرع."
+        actions={(
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setCreating(true);
+            }}
+          >
+            <Plus className="size-4" aria-hidden />
+            إضافة فرع
           </Button>
-        </form>
-
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditing(null);
-            setCreating(true);
-          }}
-        >
-          <Plus className="size-4" aria-hidden />
-          إضافة فرع
-        </Button>
-      </div>
+        )}
+      />
 
       {creating ? (
         <Modal title="فرع جديد" className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={closeForm}>
@@ -215,27 +287,40 @@ export function BranchesView() {
         </Modal>
       ) : null}
 
-      {confirmDeleteId !== null ? (
+      {deleting ? (
         <ConfirmDialog
           title="حذف الفرع"
-          description={`سيتم حذف الفرع "${items.find((branch) => branch.id === confirmDeleteId)?.name ?? ''}" نهائيًا. لا يمكن التراجع عن الحذف.`}
+          description={(
+            <>
+              <span>سيتم حذف الفرع &quot;{deleting.name}&quot; نهائيًا. لا يمكن التراجع عن الحذف.</span>
+              {removal.error ? <span role="alert" className="mt-2 block text-danger">{serverErrorMessage(removal.error)}</span> : null}
+            </>
+          )}
           confirmLabel="تأكيد الحذف"
           tone="danger"
           pending={removal.isPending}
-          onConfirm={() => removal.mutate(confirmDeleteId)}
-          onCancel={() => setConfirmDeleteId(null)}
+          onConfirm={() => removal.mutate(deleting.id)}
+          onCancel={() => setDeleting(null)}
         />
       ) : null}
 
-      {removal.error ? (
-        <p role="alert" className="text-sm text-danger">
-          {serverErrorMessage(removal.error)}
-        </p>
-      ) : null}
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في الفروع" placeholder="الاسم أو الموقع" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set(FILTER_RESET)} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="فرع"
+        />
+        <QuickViews views={[
+          { key: 'without', label: 'بدون موظفين', active: staff === 'without', onToggle: () => list.set({ staff: staff === 'without' ? '' : 'without' }) },
+          { key: 'unused', label: 'غير مستخدم', active: usage === 'unused', onToggle: () => list.set({ usage: usage === 'unused' ? '' : 'unused' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
 
-      <Card>
+      <Card className="overflow-hidden">
         {branchesQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل الفروع…</div>
+          <TableSkeleton columns={6} label="جارٍ تحميل الفروع…" />
         ) : branchesQuery.isError ? (
           <EmptyState
             title="تعذر تحميل الفروع"
@@ -247,86 +332,69 @@ export function BranchesView() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد فروع بعد"
-            description={search ? 'لا توجد نتائج مطابقة للبحث.' : 'ابدأ بإضافة أول فرع للشركة.'}
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد فروع مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={MapPin} title="لا توجد فروع بعد" description="ابدأ بإضافة أول فرع للشركة." />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-start text-xs text-muted">
-                  <th className="px-4 py-2.5 text-start font-medium">الاسم</th>
-                  <th className="px-4 py-2.5 text-start font-medium">الموقع</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium md:table-cell">نطاق الحضور</th>
-                  <th className="hidden px-4 py-2.5 text-start font-medium lg:table-cell">الإحداثيات</th>
-                  <th className="px-4 py-2.5 text-start font-medium">إجراءات</th>
-                </tr>
-              </thead>
+          <div aria-busy={branchesQuery.isFetching} className={branchesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الاسم</TH>
+                <TH sortKey="location" sort={sort} onSort={onSort} firstDirection="asc">الموقع</TH>
+                <TH numeric sortKey="employees" sort={sort} onSort={onSort}>الموظفون</TH>
+                <TH numeric sortKey="radius" sort={sort} onSort={onSort}>نطاق الحضور</TH>
+                <TH>الإحداثيات</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((branch) => (
-                  <tr key={branch.id} className="border-b border-line/60 last:border-b-0">
-                    <td className="px-4 py-3 font-medium">
-                      <span className="flex items-center gap-2">
-                        <MapPin className="size-4 shrink-0 text-muted" aria-hidden />
-                        {branch.name}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-muted">{branch.location}</td>
-                    <td className="hidden px-4 py-3 md:table-cell">
-                      <span className="tabular">{branch.attendanceRadiusMeters} م</span>
-                    </td>
-                    <td className="hidden px-4 py-3 lg:table-cell">
-                      <span className="tabular text-muted">
-                        {branch.latitude.toFixed(4)}, {branch.longitude.toFixed(4)}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setCreating(false);
-                            setConfirmDeleteId(null);
-                            setEditing(branch);
-                          }}
-                        >
-                          <Pencil className="size-4" aria-hidden />
-                          تعديل
-                        </Button>
-                        {branch.hasEverBeenReferenced ? (
-                          <Badge variant="neutral">مُستخدم</Badge>
-                        ) : (
-                          <Button variant="ghost" size="sm" onClick={() => setConfirmDeleteId(branch.id)}>
-                            <Trash2 className="size-4" aria-hidden />
-                            حذف
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
+                  <TR key={branch.id} className="cursor-pointer" onClick={() => beginEdit(branch)}>
+                    <TD className="font-medium">
+                      {branch.name}
+                      {branch.hasEverBeenReferenced ? <Badge variant="neutral" className="ms-2">مُستخدم</Badge> : null}
+                    </TD>
+                    <TD className="text-muted">{branch.location}</TD>
+                    <TD numeric>{employeeCount(branch)}</TD>
+                    <TD numeric>{branch.attendanceRadiusMeters} م</TD>
+                    <TD className="tabular text-muted" dir="ltr">{coordinates(branch)}</TD>
+                    <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                      <RowMenu items={menu(branch)} label={`إجراءات ${branch.name}`} />
+                    </TD>
+                  </TR>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((branch) => (
+                <RowCard
+                  key={branch.id}
+                  onSelect={() => beginEdit(branch)}
+                  title={branch.name}
+                  {...(branch.hasEverBeenReferenced ? { badge: <Badge variant="neutral">مُستخدم</Badge> } : {})}
+                  meta={(
+                    <>
+                      <p className="text-xs text-muted">{branch.location} · {employeeCount(branch)} موظف</p>
+                      <p className="text-xs text-muted tabular" dir="ltr">{coordinates(branch)}</p>
+                    </>
+                  )}
+                  aside={<p className="text-sm tabular">{branch.attendanceRadiusMeters} م</p>}
+                  actions={<RowMenu items={menu(branch)} label={`إجراءات ${branch.name}`} />}
+                />
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={branchesQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> فرع
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

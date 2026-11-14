@@ -1,6 +1,6 @@
 import { type createDatabase } from '@capella/database';
-import { branches } from '@capella/database/schema';
-import { and, asc, count, eq, or, sql } from 'drizzle-orm';
+import { branches, employees } from '@capella/database/schema';
+import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 
 import { writeAudit } from '../audit/index.js';
 import type { BranchRepository } from './branches-service.js';
@@ -37,13 +37,31 @@ export const createDrizzleBranchRepository = (database: Database, now: () => Dat
     return (await database.select({ id: branches.id }).from(branches).where(eq(branches.nameNormalized, name)).limit(1))[0] ?? null;
   },
   async list(query) {
-    const where = query.search ? or(
+    // Active, not deleted employees whose current branch is this one.
+    const activeEmployees = sql<number>`(select count(*) from ${employees}
+      where ${employees.branchId} = ${branches.id}
+        and ${employees.deletedAt} is null
+        and ${employees.employmentStatus} = 'active')`;
+    const filters = [];
+    if (query.search) filters.push(or(
       sql`locate(${query.search}, ${branches.name}) > 0`,
       sql`locate(${query.search}, ${branches.location}) > 0`,
-    ) : undefined;
-    const items = await database.select().from(branches).where(where).orderBy(asc(branches.id))
+    )!);
+    if (query.usage) filters.push(eq(branches.hasEverBeenReferenced, query.usage === 'used'));
+    if (query.radius === 'small') filters.push(sql`${branches.attendanceRadiusMeters} <= 50`);
+    if (query.radius === 'medium') filters.push(sql`${branches.attendanceRadiusMeters} > 50 and ${branches.attendanceRadiusMeters} <= 100`);
+    if (query.radius === 'large') filters.push(sql`${branches.attendanceRadiusMeters} > 100`);
+    if (query.staff) filters.push(query.staff === 'with' ? sql`${activeEmployees} > 0` : sql`${activeEmployees} = 0`);
+    const where = filters.length ? and(...filters) : undefined;
+    const direction = query.orderDir === 'desc' ? desc : asc;
+    const column = query.orderBy === 'name' ? sql`${branches.name}`
+      : query.orderBy === 'location' ? sql`${branches.location}`
+        : query.orderBy === 'radius' ? sql`${branches.attendanceRadiusMeters}`
+          : query.orderBy === 'employees' ? activeEmployees : sql`${branches.id}`;
+    const rows = await database.select({ branch: branches, activeEmployeeCount: activeEmployees }).from(branches).where(where).orderBy(direction(column), direction(branches.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(branches).where(where);
+    const items = rows.map((row) => ({ ...row.branch, activeEmployeeCount: Number(row.activeEmployeeCount) }));
     return { items, total: totals[0]?.value ?? 0 };
   },
   async update(id, input) {

@@ -212,6 +212,8 @@ export const createReportExportSchema = z.object({
 export const reportTypeParamsSchema = z.object({ reportType: reportTypeSchema }).strict();
 export const reportExportParamsSchema = z.object({ exportId: coercedMysqlIntSchema }).strict();
 export const listReportExportsQuerySchema = z.object({
+  /** Export number (with or without "#") or part of the report's name. */
+  search: z.string().trim().min(1).max(255).optional(),
   reportType: reportTypeSchema.optional(),
   status: reportExportStatusSchema.optional(),
   page: paginationPageSchema.default(1),

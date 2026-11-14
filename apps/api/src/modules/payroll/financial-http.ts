@@ -30,7 +30,7 @@ export const handleFinancialValidation = (error: unknown, response: Response) =>
 type CrudService<Create, Update, Query> = {
   create(input: Create): Promise<unknown>;
   get(id: number): Promise<unknown>;
-  list(query: Query): Promise<{ items: unknown[]; total: number }>;
+  list(query: Query): Promise<{ items: unknown[]; total: number; amountTotal?: string }>;
   update(id: number, input: Update): Promise<unknown>;
   remove(id: number): Promise<void>;
 };
@@ -70,6 +70,7 @@ export const createFinancialCrudRouter = <
         meta: {
           page: query.page, pageSize: query.pageSize, total: result.total,
           totalPages: Math.ceil(result.total / query.pageSize),
+          ...(result.amountTotal === undefined ? {} : { summary: { amountTotal: result.amountTotal } }),
         },
       });
     } catch (error) { handle(error, response); }

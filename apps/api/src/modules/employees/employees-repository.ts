@@ -136,7 +136,19 @@ export const createDrizzleEmployeeRepository = (
     const filters = [isNull(employees.deletedAt)]; if (query.branchId) filters.push(eq(employees.branchId, query.branchId));
     if (query.status !== 'all') filters.push(eq(employees.employmentStatus, query.status ?? 'active'));
     if (query.search) { filters.push(or(sql`locate(${query.search}, ${employees.fullName}) > 0`, sql`locate(${query.search}, ${employees.personalPhone}) > 0`, sql`locate(${query.search}, ${employees.whatsappPhone}) > 0`, sql`locate(${query.search}, cast(${employees.employeeCode} as char)) > 0`)!); }
-    const where = and(...filters); const rows = await database.select().from(employees).where(where).orderBy(asc(employees.employeeCode)).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
+    const where = and(...filters);
+    const sortColumn = {
+      code: sql`${employees.employeeCode}`,
+      name: sql`${employees.fullName}`,
+      branch: sql`(select ${branches.name} from ${branches} where ${branches.id} = ${employees.branchId})`,
+      shift: sql`${employees.shiftDurationMinutes}`,
+      salary: sql`${employees.monthlyBaseSalary}`,
+    }[query.orderBy ?? 'code'];
+    const direction = query.orderDir === 'desc' ? desc : asc;
+    // The code breaks ties so a page never reshuffles between requests.
+    const rows = await database.select().from(employees).where(where)
+      .orderBy(direction(sortColumn), direction(employees.employeeCode))
+      .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(employees).where(where);
     return { items: await Promise.all(rows.map((row) => hydrate(database, row))), total: totals[0]?.value ?? 0 };
   },

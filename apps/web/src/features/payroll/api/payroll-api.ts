@@ -74,8 +74,14 @@ export interface BaseSalaryRecord {
   deletedAt: string | null;
 }
 
+export type PayrollOrderBy = 'code' | 'name' | 'branch' | 'net';
+export type PayrollStatusFilter = 'open' | 'finalized' | 'blocked';
+
 export interface ListPayrollMonthsParams {
   month: string;
+  status?: PayrollStatusFilter;
+  orderBy?: PayrollOrderBy;
+  orderDir?: 'asc' | 'desc';
   search?: string;
   branchId?: number;
   page?: number;
@@ -84,14 +90,17 @@ export interface ListPayrollMonthsParams {
 
 export function listPayrollMonths(
   params: ListPayrollMonthsParams,
-): Promise<{ items: PayrollListItem[]; meta: PageMeta }> {
+): Promise<{ items: PayrollListItem[]; meta: PageMeta & { summary?: { netTotal?: string } } }> {
   const query = new URLSearchParams();
   query.set('month', params.month);
   if (params.search) query.set('search', params.search);
   if (params.branchId !== undefined) query.set('branchId', String(params.branchId));
+  if (params.status !== undefined) query.set('status', params.status);
+  if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
+  if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
-  return api.getPage<PayrollListItem>(`/payroll?${query.toString()}`);
+  return api.getPage<PayrollListItem>(`/payroll?${query.toString()}`) as Promise<{ items: PayrollListItem[]; meta: PageMeta & { summary?: { netTotal?: string } } }>;
 }
 
 /** Applies to the whole current Cairo month and future months; past months keep their periods. */

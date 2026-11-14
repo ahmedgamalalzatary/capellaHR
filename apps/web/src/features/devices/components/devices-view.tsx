@@ -1,11 +1,43 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Copy, History, Link2, Plus, Smartphone, X } from 'lucide-react';
+import { Building2, CircleDot, Copy, History, Link2, Plus, Smartphone, X } from 'lucide-react';
 import QRCode from 'qrcode';
 import { Fragment, useEffect, useState } from 'react';
 
-import { Badge, Button, Card, EmptyState, Field, Input, Modal, Select, SmartPagination } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  Input,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  QuickViews,
+  RowCard,
+  RowMenu,
+  type RowMenuItem,
+  SearchInput,
+  Select,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
 import { ApiError } from '@/lib/api/client';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -24,6 +56,7 @@ import {
   revokeDevice,
   type Device,
   type DeviceAssignmentType,
+  type DeviceOrderBy,
   type DeviceStatus,
   type PairingRequest,
 } from '../api/devices-api';
@@ -35,17 +68,6 @@ const EVENT_LABELS: Record<'paired' | 'verified' | 'revoked', string> = {
   verified: 'تم التحقق',
   revoked: 'تم الإلغاء',
 };
-
-// One structural source renders headers and determines spanning history rows.
-const deviceColumns = [
-  { key: 'assignment', label: 'التعيين', className: 'px-4 py-2.5 text-start font-medium' },
-  { key: 'type', label: 'النوع', className: 'px-4 py-2.5 text-start font-medium' },
-  { key: 'status', label: 'الحالة', className: 'px-4 py-2.5 text-start font-medium' },
-  { key: 'browser', label: 'المتصفح', className: 'hidden px-4 py-2.5 text-start font-medium md:table-cell' },
-  { key: 'pairedAt', label: 'تاريخ الربط', className: 'hidden px-4 py-2.5 text-start font-medium lg:table-cell' },
-  { key: 'lastUsedAt', label: 'آخر استخدام', className: 'hidden px-4 py-2.5 text-start font-medium lg:table-cell' },
-  { key: 'actions', label: 'إجراءات', className: 'px-4 py-2.5 text-start font-medium' },
-] as const;
 
 const serverErrorMessage = (error: unknown): string | null => {
   if (!error) return null;
@@ -220,7 +242,7 @@ function PairingCard({ options, onDone, onPairingCreated }: { options: Assignmen
   );
 }
 
-function DeviceHistoryRow({ deviceId }: { deviceId: number }) {
+function DeviceHistory({ deviceId }: { deviceId: number }) {
   const formatters = useDisplayFormatters();
   const historyQuery = useQuery({
     queryKey: deviceQueryKeys.history(deviceId),
@@ -228,51 +250,73 @@ function DeviceHistoryRow({ deviceId }: { deviceId: number }) {
   });
 
   return (
-    <tr className="border-b border-line/60 bg-ink/[0.02] last:border-b-0">
-      <td colSpan={deviceColumns.length} className="px-4 py-3">
-        <p className="mb-2 text-sm font-medium">سجل الجهاز</p>
-        {historyQuery.isPending ? (
-          <p className="text-sm text-muted">جارٍ تحميل السجل…</p>
-        ) : historyQuery.isError ? (
-          <p className="text-sm text-danger">{serverErrorMessage(historyQuery.error)}</p>
-        ) : historyQuery.data.length === 0 ? (
-          <p className="text-sm text-muted">لا توجد أحداث مسجلة.</p>
-        ) : (
-          <ul className="space-y-1 text-sm">
-            {historyQuery.data.map((entry, index) => (
-              <li key={index} className="flex items-center gap-2">
-                <span className="font-medium">{EVENT_LABELS[entry.event]}</span>
-                <span className="tabular text-muted">{formatters?.formatDateTime(entry.createdAt) ?? '—'}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </td>
-    </tr>
+    <>
+      <p className="mb-2 text-sm font-medium">سجل الجهاز</p>
+      {historyQuery.isPending ? (
+        <p className="text-sm text-muted">جارٍ تحميل السجل…</p>
+      ) : historyQuery.isError ? (
+        <p className="text-sm text-danger">{serverErrorMessage(historyQuery.error)}</p>
+      ) : historyQuery.data.length === 0 ? (
+        <p className="text-sm text-muted">لا توجد أحداث مسجلة.</p>
+      ) : (
+        <ul className="space-y-1 text-sm">
+          {historyQuery.data.map((entry, index) => (
+            <li key={index} className="flex items-center gap-2">
+              <span className="font-medium">{EVENT_LABELS[entry.event]}</span>
+              <span className="tabular text-muted">{formatters?.formatDateTime(entry.createdAt) ?? '—'}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
+}
+
+const STATUS_LABELS: Record<DeviceStatus, string> = { active: 'نشط', revoked: 'ملغي' };
+const TYPE_LABELS: Record<DeviceAssignmentType, string> = { employee: 'هاتف موظف', branch: 'هاتف فرع' };
+/** The list's address (D5): search, filters, sort and page. Empty sort = pairing order. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'status' | 'type' | 'branch' | 'from' | 'to' | 'sort' | 'dir', string>> = {
+  q: '', status: '', type: '', branch: '', from: '', to: '', sort: '', dir: '',
+};
+const ORDER_KEYS: readonly DeviceOrderBy[] = ['assignment', 'type', 'status', 'paired', 'lastUsed'];
+const FILTER_RESET = { status: '', type: '', branch: '', from: '', to: '' } as const;
+
+function DeviceStatusBadge({ device }: { device: Device }) {
+  return device.status === 'active' ? <Badge variant="success">نشط</Badge> : <Badge variant="neutral">ملغي</Badge>;
 }
 
 export function DevicesView() {
   const formatters = useDisplayFormatters();
   const queryClient = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<DeviceStatus | ''>('');
-  const [typeFilter, setTypeFilter] = useState<DeviceAssignmentType | ''>('');
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
+  const statusFilter = values.status in STATUS_LABELS ? values.status as DeviceStatus : '';
+  const typeFilter = values.type in TYPE_LABELS ? values.type as DeviceAssignmentType : '';
+  const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : undefined;
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [pairingOpen, setPairingOpen] = useState(false);
   const [pairingCreated, setPairingCreated] = useState(false);
-  const [confirmRevokeId, setConfirmRevokeId] = useState<number | null>(null);
+  const [revoking, setRevoking] = useState<Device | null>(null);
   const [historyId, setHistoryId] = useState<number | null>(null);
 
+  const params = {
+    ...(statusFilter ? { status: statusFilter } : {}),
+    ...(typeFilter ? { assignmentType: typeFilter } : {}),
+    ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
+    ...(values.from ? { dateFrom: values.from } : {}),
+    ...(values.to ? { dateTo: values.to } : {}),
+    ...(sort ? { orderBy: sort.key as DeviceOrderBy, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const devicesQuery = useQuery({
-    queryKey: deviceQueryKeys.list({ statusFilter, typeFilter, search, page }),
-    queryFn: () =>
-      listDevices({
-        ...(statusFilter ? { status: statusFilter } : {}),
-        ...(typeFilter ? { assignmentType: typeFilter } : {}),
-        ...(search ? { search } : {}),
-        page,
-      }),
+    queryKey: deviceQueryKeys.list(params),
+    queryFn: () => listDevices(params),
+    placeholderData: (previous) => previous,
   });
 
   const employeesQuery = useQuery({
@@ -296,7 +340,7 @@ export function DevicesView() {
     })),
   };
 
-  const assignmentLabel = (device: Device) =>
+  const assignmentLabel = (device: Device) => device.assignmentName ??
     (device.assignmentType === 'employee'
       ? options.employees.find((candidate) => candidate.id === device.assignmentId)
       : options.branches.find((candidate) => candidate.id === device.assignmentId)
@@ -305,7 +349,7 @@ export function DevicesView() {
   const revocation = useMutation({
     mutationFn: revokeDevice,
     onSuccess: async () => {
-      setConfirmRevokeId(null);
+      setRevoking(null);
       notifySuccess('تم إلغاء الجهاز.');
       await queryClient.invalidateQueries({ queryKey: deviceQueryKeys.all });
     },
@@ -313,54 +357,51 @@ export function DevicesView() {
   });
 
   const items = devicesQuery.data?.items ?? [];
-  const meta = devicesQuery.data?.meta;
-  return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <Input
-            aria-label="بحث"
-            className="w-48"
-            placeholder="بحث…"
-            value={search}
-            onChange={(event) => {
-              setPage(1);
-              setSearch(event.target.value);
-            }}
-          />
-          <Select
-            aria-label="تصفية حسب الحالة"
-            className="w-auto"
-            value={statusFilter}
-            onChange={(event) => {
-              setPage(1);
-              setStatusFilter(event.target.value as DeviceStatus | '');
-            }}
-          >
-            <option value="">كل الحالات</option>
-            <option value="active">نشط</option>
-            <option value="revoked">ملغي</option>
-          </Select>
-          <Select
-            aria-label="تصفية حسب النوع"
-            className="w-auto"
-            value={typeFilter}
-            onChange={(event) => {
-              setPage(1);
-              setTypeFilter(event.target.value as DeviceAssignmentType | '');
-            }}
-          >
-            <option value="">كل الأنواع</option>
-            <option value="employee">هاتف موظف</option>
-            <option value="branch">هاتف فرع</option>
-          </Select>
-        </div>
+  const total = devicesQuery.data?.meta.total;
+  const filters: FilterDef[] = [
+    {
+      kind: 'date-range', key: 'date', label: 'تاريخ الربط', allLabel: 'كل التواريخ',
+      from: values.from, to: values.to, onChange: (from, to) => list.set({ from, to }),
+    },
+    {
+      kind: 'select', key: 'branch', label: 'الفرع', icon: Building2, allLabel: 'كل الفروع',
+      options: options.branches.map((branch) => ({ value: String(branch.id), label: branch.label })),
+      value: branchFilter === undefined ? '' : String(branchFilter), onChange: (value) => list.set({ branch: value }),
+    },
+    {
+      kind: 'select', key: 'status', label: 'الحالة', icon: CircleDot, allLabel: 'كل الحالات',
+      options: Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+      value: statusFilter, onChange: (value) => list.set({ status: value }),
+    },
+    {
+      kind: 'select', key: 'type', label: 'النوع', icon: Smartphone, allLabel: 'كل الأنواع',
+      options: Object.entries(TYPE_LABELS).map(([value, label]) => ({ value, label })),
+      value: typeFilter, onChange: (value) => list.set({ type: value }),
+    },
+  ];
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const clearAll = () => list.set({ q: '', ...FILTER_RESET });
+  const toggleHistory = (device: Device) => setHistoryId((current) => (current === device.id ? null : device.id));
+  const menu = (device: Device): RowMenuItem[] => [
+    { label: 'سجل الجهاز', icon: History, onSelect: () => toggleHistory(device) },
+    ...(device.status === 'active'
+      ? [{ label: 'إلغاء التسجيل', icon: X, tone: 'danger' as const, separated: true, onSelect: () => { revocation.reset(); setRevoking(device); } }]
+      : []),
+  ];
+  const when = (value: string | null) => (value ? formatters?.formatDateTime(value) ?? '—' : '—');
 
-        <Button size="sm" onClick={() => { setPairingCreated(false); setPairingOpen(true); }}>
-          <Plus className="size-4" aria-hidden />
-          ربط جهاز جديد
-        </Button>
-      </div>
+  return (
+    <section className="space-y-6">
+      <PageHeader
+        title="الأجهزة"
+        description="هواتف الموظفين وهواتف الفروع المربوطة لتسجيل الحضور."
+        actions={(
+          <Button onClick={() => { setPairingCreated(false); setPairingOpen(true); }}>
+            <Plus className="size-4" aria-hidden />
+            ربط جهاز جديد
+          </Button>
+        )}
+      />
 
       {pairingOpen ? (
         <Modal title="ربط جهاز جديد" className="max-h-[90dvh] max-w-xl overflow-y-auto" onClose={() => { if (!pairingCreated) setPairingOpen(false); }}>
@@ -368,15 +409,40 @@ export function DevicesView() {
         </Modal>
       ) : null}
 
-      {revocation.error ? (
-        <p role="alert" className="text-sm text-danger">
-          {serverErrorMessage(revocation.error)}
-        </p>
+      {revoking ? (
+        <ConfirmDialog
+          title="إلغاء تسجيل الجهاز"
+          description={(
+            <>
+              <span>لن يتمكن {revoking.assignmentType === 'employee' ? 'هاتف' : 'هاتف فرع'} {assignmentLabel(revoking)} من تسجيل الحضور بعد الإلغاء، ويلزم ربطه من جديد.</span>
+              {revocation.error ? <span role="alert" className="mt-2 block text-danger">{serverErrorMessage(revocation.error)}</span> : null}
+            </>
+          )}
+          confirmLabel="تأكيد الإلغاء"
+          tone="danger"
+          pending={revocation.isPending}
+          onConfirm={() => revocation.mutate(revoking.id)}
+          onCancel={() => setRevoking(null)}
+        />
       ) : null}
 
-      <Card>
+      <div className="space-y-3">
+        <ListToolbar
+          search={<SearchInput shortcut label="بحث في الأجهزة" placeholder="الموظف أو الفرع أو المتصفح" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          filter={<FilterMenu filters={filters} onReset={() => list.set(FILTER_RESET)} {...(total === undefined ? {} : { resultCount: total })} />}
+          count={total}
+          noun="جهاز"
+        />
+        <QuickViews views={[
+          { key: 'active', label: 'النشطة', active: statusFilter === 'active', onToggle: () => list.set({ status: statusFilter === 'active' ? '' : 'active' }) },
+          { key: 'branch', label: 'هواتف الفروع', active: typeFilter === 'branch', onToggle: () => list.set({ type: typeFilter === 'branch' ? '' : 'branch' }) },
+        ]} />
+        <FilterTags tags={tags} onClearAll={clearAll} />
+      </div>
+
+      <Card className="overflow-hidden">
         {devicesQuery.isPending ? (
-          <div className="px-6 py-16 text-center text-sm text-muted">جارٍ تحميل الأجهزة…</div>
+          <TableSkeleton columns={7} label="جارٍ تحميل الأجهزة…" />
         ) : devicesQuery.isError ? (
           <EmptyState
             title="تعذر تحميل الأجهزة"
@@ -388,127 +454,78 @@ export function DevicesView() {
             }
           />
         ) : items.length === 0 ? (
-          <EmptyState
-            title="لا توجد أجهزة مسجلة بعد"
-            description={
-              statusFilter || typeFilter
-                ? 'لا توجد نتائج مطابقة للتصفية.'
-                : 'ابدأ بإنشاء طلب ربط لهاتف موظف أو فرع.'
-            }
-          />
+          tags.length ? (
+            <ListEmpty variant="filtered" title="لا توجد أجهزة مطابقة" onClear={clearAll} />
+          ) : (
+            <ListEmpty variant="empty" icon={Smartphone} title="لا توجد أجهزة مسجلة بعد" description="ابدأ بإنشاء طلب ربط لهاتف موظف أو فرع." />
+          )
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-line text-xs text-muted">
-                  {deviceColumns.map((column) => (
-                    <th key={column.key} className={column.className}>{column.label}</th>
-                  ))}
-                </tr>
-              </thead>
+          <div aria-busy={devicesQuery.isFetching} className={devicesQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="assignment" sort={sort} onSort={onSort} firstDirection="asc">التعيين</TH>
+                <TH sortKey="type" sort={sort} onSort={onSort} firstDirection="asc">النوع</TH>
+                <TH sortKey="status" sort={sort} onSort={onSort} firstDirection="asc">الحالة</TH>
+                <TH>المتصفح</TH>
+                <TH sortKey="paired" sort={sort} onSort={onSort}>تاريخ الربط</TH>
+                <TH sortKey="lastUsed" sort={sort} onSort={onSort}>آخر استخدام</TH>
+                <TH><span className="sr-only">إجراءات</span></TH>
+              </THead>
               <tbody>
                 {items.map((device) => (
                   <Fragment key={device.id}>
-                    <tr className="border-b border-line/60 last:border-b-0">
-                      <td className="px-4 py-3 font-medium">
-                        <span className="flex items-center gap-2">
-                          <Smartphone className="size-4 shrink-0 text-muted" aria-hidden />
-                          {assignmentLabel(device)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-muted">
-                        {device.assignmentType === 'employee' ? 'هاتف موظف' : 'هاتف فرع'}
-                      </td>
-                      <td className="px-4 py-3">
-                        {device.status === 'active' ? (
-                          <Badge variant="success">نشط</Badge>
-                        ) : (
-                          <Badge variant="neutral">ملغي</Badge>
-                        )}
-                      </td>
-                      <td className="hidden px-4 py-3 text-muted md:table-cell">
-                        {device.browser} — {device.platform}
-                      </td>
-                      <td className="hidden px-4 py-3 lg:table-cell">
-                        <span className="tabular">{formatters?.formatDateTime(device.pairedAt) ?? '—'}</span>
-                      </td>
-                      <td className="hidden px-4 py-3 lg:table-cell">
-                        {device.lastUsedAt ? (
-                          <span className="tabular">{formatters?.formatDateTime(device.lastUsedAt) ?? '—'}</span>
-                        ) : (
-                          <span className="text-muted">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              setHistoryId((current) => (current === device.id ? null : device.id))
-                            }
-                          >
-                            <History className="size-4" aria-hidden />
-                            السجل
-                          </Button>
-                          {device.status === 'active' ? (
-                            confirmRevokeId === device.id ? (
-                              <>
-                                <Button
-                                  variant="danger"
-                                  size="sm"
-                                  disabled={revocation.isPending}
-                                  onClick={() => revocation.mutate(device.id)}
-                                >
-                                  تأكيد الإلغاء
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  onClick={() => setConfirmRevokeId(null)}
-                                >
-                                  إلغاء
-                                </Button>
-                              </>
-                            ) : (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => setConfirmRevokeId(device.id)}
-                              >
-                                <X className="size-4" aria-hidden />
-                                إلغاء التسجيل
-                              </Button>
-                            )
-                          ) : null}
-                        </div>
-                      </td>
-                    </tr>
+                    <TR className="cursor-pointer" aria-expanded={historyId === device.id} onClick={() => toggleHistory(device)}>
+                      <TD className="font-medium">{assignmentLabel(device)}</TD>
+                      <TD className="text-muted">{TYPE_LABELS[device.assignmentType]}</TD>
+                      <TD><DeviceStatusBadge device={device} /></TD>
+                      <TD className="text-muted">{device.browser} — {device.platform}</TD>
+                      <TD className="tabular whitespace-nowrap">{when(device.pairedAt)}</TD>
+                      <TD className="tabular whitespace-nowrap text-muted">{when(device.lastUsedAt)}</TD>
+                      <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
+                        <RowMenu items={menu(device)} label={`إجراءات جهاز ${assignmentLabel(device)}`} />
+                      </TD>
+                    </TR>
                     {historyId === device.id ? (
-                      <DeviceHistoryRow deviceId={device.id} />
+                      <tr className="border-b border-line/60 bg-surface/60">
+                        <td colSpan={7} className="px-4 py-3"><DeviceHistory deviceId={device.id} /></td>
+                      </tr>
                     ) : null}
                   </Fragment>
                 ))}
               </tbody>
-            </table>
+            </DataTable>
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((device) => (
+                <Fragment key={device.id}>
+                  <RowCard
+                    onSelect={() => toggleHistory(device)}
+                    title={assignmentLabel(device)}
+                    badge={<DeviceStatusBadge device={device} />}
+                    meta={(
+                      <>
+                        <p className="text-xs text-muted">{TYPE_LABELS[device.assignmentType]} · {device.browser} — {device.platform}</p>
+                        <p className="text-xs text-muted tabular">آخر استخدام {when(device.lastUsedAt)}</p>
+                      </>
+                    )}
+                    actions={<RowMenu items={menu(device)} label={`إجراءات جهاز ${assignmentLabel(device)}`} />}
+                  />
+                  {historyId === device.id ? (
+                    <li className="rounded-card border border-line bg-paper p-4"><DeviceHistory deviceId={device.id} /></li>
+                  ) : null}
+                </Fragment>
+              ))}
+            </ul>
+            <SmartPagination
+              page={page}
+              totalPages={devicesQuery.data?.meta.totalPages ?? 0}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: <span className="tabular">{(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}</span>,
+              })}
+            />
           </div>
         )}
       </Card>
-
-      {meta && meta.totalPages > 1 ? (
-        <SmartPagination
-          page={meta.page}
-          totalPages={meta.totalPages}
-          onPage={setPage}
-          summary={
-            <>
-              صفحة <span className="tabular">{meta.page}</span> من <span className="tabular">{meta.totalPages}</span>
-              {' — '}
-              <span className="tabular">{meta.total}</span> جهاز
-            </>
-          }
-        />
-      ) : null}
-    </div>
+    </section>
   );
 }

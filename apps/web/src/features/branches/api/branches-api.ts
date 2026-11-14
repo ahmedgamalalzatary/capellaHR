@@ -11,12 +11,21 @@ export interface Branch {
   gpsAccuracyMeters: number;
   attendanceRadiusMeters: number;
   hasEverBeenReferenced: boolean;
+  /** Active employees working at the branch; sent with list rows. */
+  activeEmployeeCount?: number;
   createdAt: string;
   updatedAt: string;
 }
 
+export type BranchOrderBy = 'name' | 'location' | 'radius' | 'employees';
+
 export interface ListBranchesParams {
   search?: string;
+  orderBy?: BranchOrderBy;
+  orderDir?: 'asc' | 'desc';
+  usage?: 'used' | 'unused';
+  radius?: 'small' | 'medium' | 'large';
+  staff?: 'with' | 'without';
   page?: number;
   pageSize?: number;
 }
@@ -24,6 +33,11 @@ export interface ListBranchesParams {
 export function listBranches(params: ListBranchesParams = {}): Promise<{ items: Branch[]; meta: PageMeta }> {
   const query = new URLSearchParams();
   if (params.search) query.set('search', params.search);
+  if (params.orderBy) query.set('orderBy', params.orderBy);
+  if (params.usage) query.set('usage', params.usage);
+  if (params.radius) query.set('radius', params.radius);
+  if (params.staff) query.set('staff', params.staff);
+  if (params.orderDir) query.set('orderDir', params.orderDir);
   if (params.page) query.set('page', String(params.page));
   if (params.pageSize) query.set('pageSize', String(params.pageSize));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

@@ -1,6 +1,6 @@
 import type { ListDeductionsQuery } from '@capella/contracts';
 import { branches, deductions, employeeBranchAssignments, employees, payrollMonths } from '@capella/database/schema';
-import { and, asc, count, eq, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, or, sql } from 'drizzle-orm';
 
 import {
   adjustmentLockState,
@@ -38,6 +38,21 @@ const rawFind = async (executor: Executor, id: number) => (
 const expose = (record: Awaited<ReturnType<typeof rawFind>>): DeductionRecord | null => record
   ? { ...record, payrollMonth: record.payrollMonth.slice(0, 7) } : null;
 const findRecord = async (executor: Executor, id: number) => expose(await rawFind(executor, id));
+
+/** Sort for the list; the id breaks ties so a page never reshuffles between requests. */
+const listOrder = (query: ListDeductionsQuery) => {
+  const direction = query.orderDir === undefined
+    ? (query.orderBy === undefined || query.orderBy === 'month' || query.orderBy === 'amount' ? desc : asc)
+    : query.orderDir === 'desc' ? desc : asc;
+  const column = {
+    month: sql`${deductions.payrollMonth}`,
+    code: sql`${employees.employeeCode}`,
+    name: sql`${employees.fullName}`,
+    branch: sql`${branches.name}`,
+    amount: sql`${deductions.amount}`,
+  }[query.orderBy ?? 'month'];
+  return [direction(column), direction(deductions.id)];
+};
 
 export const createDrizzleDeductionRepository = (
   database: Database,
@@ -91,9 +106,9 @@ export const createDrizzleDeductionRepository = (
         .innerJoin(employees, eq(employees.id, deductions.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation)
         .innerJoin(branches, eq(branches.id, branchIdAtCreation))
-        .where(where).orderBy(asc(deductions.payrollMonth), asc(deductions.id))
+        .where(where).orderBy(...listOrder(query))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
-      const totals = await database.select({ value: count() }).from(deductions)
+      const totals = await database.select({ value: count(), amount: sql<string>`coalesce(sum(${deductions.amount}), 0)` }).from(deductions)
         .innerJoin(employees, eq(employees.id, deductions.employeeId))
         .leftJoin(employeeBranchAssignments, assignmentAtCreation).where(where);
       return {
@@ -101,6 +116,8 @@ export const createDrizzleDeductionRepository = (
           ...expose(row)!, ...adjustmentLockState({ employeeInactive, payrollFinalized }),
         })),
         total: totals[0]?.value ?? 0,
+        // Sum of every record the filters match, across all pages.
+        amountTotal: Number(totals[0]?.amount ?? 0).toFixed(2),
       };
     },
     async update(id, input) {

@@ -59,6 +59,11 @@ export const listPayrollMonthsQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
   branchId: coercedMysqlIntSchema.optional(),
   month: payrollMonthSchema,
+  /** `blocked` = cannot be computed yet (missing attendance or another blocker). */
+  status: z.enum(['open', 'finalized', 'blocked']).optional(),
+  /** Column to sort by; the default is the employee code, ascending. */
+  orderBy: z.enum(['code', 'name', 'branch', 'net']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict();

@@ -1,10 +1,10 @@
 'use client';
 
-import { Calendar, Check, ChevronDown, ListFilter, RotateCcw, SlidersHorizontal, type LucideIcon } from 'lucide-react';
+import { Calendar, CalendarRange, Check, ChevronDown, ListFilter, RotateCcw, SlidersHorizontal, type LucideIcon } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { cn } from '../lib/cn';
-import { dateRangeLabel, datePresets, matchDatePreset } from '../lib/date-presets';
+import { cairoToday, dateRangeLabel, datePresets, matchDatePreset } from '../lib/date-presets';
 import { Button } from './button';
 
 export interface FilterOption {
@@ -40,13 +40,38 @@ export interface DateRangeFilter extends FilterBase {
   onChange: (from: string, to: string) => void;
 }
 
-export type FilterDef = SelectFilter | DateRangeFilter;
+export interface MonthFilter extends FilterBase {
+  kind: 'month';
+  /** `YYYY-MM`, or '' for every month. */
+  value: string;
+  onChange: (value: string) => void;
+  /**
+   * The list always shows one month (e.g. payroll): there is no "all months"
+   * choice, and the month never counts as an active filter or gets a tag.
+   */
+  required?: boolean;
+}
+
+export type FilterDef = SelectFilter | DateRangeFilter | MonthFilter;
+
+const monthFormat = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'UTC', month: 'long', year: 'numeric' });
+/** `2026-11` → "نوفمبر 2026". */
+export const monthLabel = (month: string) => (
+  /^\d{4}-\d{2}$/.test(month) ? monthFormat.format(new Date(`${month}-01T00:00:00Z`)) : month
+);
+/** The Cairo month `offset` months from now, as `YYYY-MM`. */
+const cairoMonth = (offset = 0) => {
+  const [year = 0, month = 1] = cairoToday().split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+  return date.toISOString().slice(0, 7);
+};
 
 /** The value a filter shows while it is on, or `null` while it is off. */
 export function filterValueLabel(filter: FilterDef): string | null {
   if (filter.kind === 'date-range') {
     return filter.from || filter.to ? dateRangeLabel(filter.from, filter.to) : null;
   }
+  if (filter.kind === 'month') return filter.value && !filter.required ? monthLabel(filter.value) : null;
   if (!filter.value) return null;
   return filter.options.find((option) => option.value === filter.value)?.label ?? filter.value;
 }
@@ -59,6 +84,7 @@ export function activeFilterCount(filters: readonly FilterDef[]): number {
 /** Clears one filter. */
 export function clearFilter(filter: FilterDef): void {
   if (filter.kind === 'date-range') filter.onChange('', '');
+  else if (filter.kind === 'month' && filter.required) return;
   else filter.onChange('');
 }
 
@@ -200,8 +226,9 @@ function FilterRow({
   onToggle: () => void;
   onDone: () => void;
 }) {
-  const Icon = filter.icon ?? (filter.kind === 'date-range' ? Calendar : ListFilter);
-  const value = filterValueLabel(filter);
+  const Icon = filter.icon ?? (filter.kind === 'date-range' ? Calendar : filter.kind === 'month' ? CalendarRange : ListFilter);
+  // A required month is always set: it shows its month without counting as "on".
+  const value = filter.kind === 'month' && filter.required && filter.value ? monthLabel(filter.value) : filterValueLabel(filter);
   const listId = useId();
 
   return (
@@ -225,6 +252,8 @@ function FilterRow({
         <div id={listId} className="px-1.5 pb-1.5">
           {filter.kind === 'select' ? (
             <SelectOptions filter={filter} onDone={onDone} />
+          ) : filter.kind === 'month' ? (
+            <MonthOptions filter={filter} onDone={onDone} />
           ) : (
             <DateOptions filter={filter} onDone={onDone} />
           )}
@@ -283,6 +312,36 @@ function SelectOptions({ filter, onDone }: { filter: SelectFilter; onDone: () =>
         ))}
         {needle && options.length === 0 ? <p className="px-2.5 py-2 text-xs text-muted">لا توجد نتائج مطابقة.</p> : null}
       </div>
+    </div>
+  );
+}
+
+function MonthOptions({ filter, onDone }: { filter: MonthFilter; onDone: () => void }) {
+  const inputId = useId();
+  const current = cairoMonth();
+  const previous = cairoMonth(-1);
+  const pick = (value: string) => {
+    filter.onChange(value);
+    onDone();
+  };
+  return (
+    <div role="menu" aria-label={filter.label} className="grid gap-0.5">
+      {filter.required ? null : (
+        <OptionButton selected={!filter.value} onClick={() => pick('')}>{filter.allLabel}</OptionButton>
+      )}
+      <OptionButton selected={filter.value === current} onClick={() => pick(current)}>هذا الشهر</OptionButton>
+      <OptionButton selected={filter.value === previous} onClick={() => pick(previous)}>الشهر الماضي</OptionButton>
+      <label htmlFor={inputId} className="grid gap-1 px-1 pt-1 text-xs text-muted">
+        شهر محدد
+        <input
+          id={inputId}
+          type="month"
+          value={filter.value}
+          {...(filter.required ? { max: current } : {})}
+          onChange={(event) => { if (event.target.value || !filter.required) filter.onChange(event.target.value); }}
+          className="h-10 w-full rounded-control border border-line-strong bg-paper px-2 text-sm text-ink tabular"
+        />
+      </label>
     </div>
   );
 }
