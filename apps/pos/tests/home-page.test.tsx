@@ -8,7 +8,10 @@ const mocks = vi.hoisted(() => ({
   getCurrentCashierSession: vi.fn(async () => null),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('next/navigation', async () => ({
+  ...(await import('./support/navigation')).navigation,
+  useRouter: () => ({ push: mocks.push }),
+}));
 
 vi.mock('../src/features/auth/api/auth-api', async (importOriginal) => ({
   ...(await importOriginal<object>()),

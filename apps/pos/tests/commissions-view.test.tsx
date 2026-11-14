@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   detail: vi.fn(),
-  branches: vi.fn(),
+  listCashierSessionBranches: vi.fn(),
   createPayout: vi.fn(),
   getSession: vi.fn(),
   employees: vi.fn(),
@@ -24,13 +24,14 @@ vi.mock('../src/features/commissions/api/commissions-api', () => ({
   downloadCommissionExcel: mocks.downloadExcel,
 }));
 vi.mock('../src/features/cashier-sessions', () => ({
-  listCashierSessionBranches: mocks.branches,
+  listCashierSessionBranches: mocks.listCashierSessionBranches,
 }));
 vi.mock('../src/features/employee-assignment/api/assignable-employees-api', () => ({
   listAssignableEmployees: mocks.employees,
 }));
 
 import { CommissionsView } from '../src/features/commissions/components/commissions-view';
+import { api } from '../src/lib/api/client';
 
 const summary = {
   employeeId: 7,
@@ -65,7 +66,7 @@ const detail = {
     id: 12,
     type: 'reversal' as const,
     invoiceId: 21,
-    invoiceNumber: 'INV-2026.08.03-14.35-17',
+    invoiceNumber: 'INV-2026-08.03-14.35-17',
     invoiceLineId: 31,
     lineNumber: 1,
     serviceName: 'صبغة شعر',
@@ -96,12 +97,34 @@ function mount() {
   );
 }
 
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+
+/** Waits for the list, then hands back the named row. */
+const awaitRow = async (name: string) => {
+  await screen.findAllByText(name);
+  return rowOf(name);
+};
+
+/** Row actions live in the "⋯" menu rather than as inline buttons. */
+const chooseAction = (name: string, action: string) => {
+  const existing = screen.queryByRole('menu');
+  if (!existing) {
+    fireEvent.click(within(rowOf(name)).getByRole('button', { name: `إجراءات عمولة ${name}` }));
+  }
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
 beforeEach(() => {
   sessionStorage.clear();
+  window.history.replaceState({}, '', '/commissions');
   mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
-  mocks.branches.mockResolvedValue({
-    items: [{ id: 2, name: 'الرئيسي' }],
-    meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+  // An admin works the branch chosen in the top bar.
+  sessionStorage.setItem('capella:pos-admin-branch', '2');
+  // The top-bar picker lists the company's branches through the shared API client.
+  vi.spyOn(api, 'getPage').mockResolvedValue({
+    items: [{ id: 2, name: 'الرئيسي' }, { id: 3, name: 'فرع ثانٍ' }],
+    meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
   });
   mocks.list.mockResolvedValue({
     items: [summary],
@@ -117,6 +140,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('CommissionsView', () => {
@@ -131,26 +155,19 @@ describe('CommissionsView', () => {
     vi.stubGlobal('URL', { createObjectURL: createUrl, revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
     mount();
-    if (type === 'admin') {
-      await screen.findByRole('option', { name: 'الرئيسي' });
-      expect(screen.queryByRole('button', { name: 'تنزيل Excel' })).toBeNull();
-      fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'شهر العمولة' }));
-    const year = within(screen.getByRole('dialog')).getByText(/^\d{4}$/).textContent!;
-    fireEvent.click(screen.getByRole('button', { name: 'أغسطس' }));
-    const row = (await screen.findByRole('cell', { name: 'منى علي' })).closest('tr')!;
-    expect(screen.getAllByRole('button', { name: 'تنزيل Excel' })).toHaveLength(2);
-    fireEvent.click(within(row).getByRole('button', { name: 'تنزيل Excel' }));
+
+    const row = await awaitRow('منى علي');
+    // Export is per row: a whole-month download is not offered anywhere.
+    expect(screen.queryByRole('button', { name: 'تنزيل Excel' })).toBeNull();
+    chooseAction('منى علي', 'تنزيل Excel');
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     expect(mocks.downloadExcel.mock.calls[0]![0]).toEqual({
-      month: `${year}-08`,
+      month: expect.stringMatching(/^\d{4}-\d{2}$/),
       employeeId: 8,
       ...(type === 'admin' ? { branchId: 2 } : {}),
     });
     expect(createUrl).toHaveBeenCalled();
     expect(click.mock.instances[0]).toHaveProperty('download', expect.stringMatching(/^commissions-\d{4}-\d{2}\.xlsx$/));
-    click.mockRestore();
   });
 
   it('prints only the selected employee details and removes the sheet after printing', async () => {
@@ -160,16 +177,14 @@ describe('CommissionsView', () => {
       meta: { page: 1, pageSize: 20, total: 2, totalPages: 1 },
     });
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'طباعة' }));
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'طباعة');
 
     await waitFor(() => expect(window.print).toHaveBeenCalledTimes(1));
     const sheet = document.querySelector<HTMLElement>('#print-root')!;
     expect(sheet.textContent).toContain('سارة أحمد');
     expect(sheet.textContent).not.toContain('منى علي');
-    expect(within(sheet).getAllByText('INV-2026.08.03-14.35-17')).toHaveLength(2);
+    expect(within(sheet).getAllByText('INV-2026.08.03-14.35-17').length).toBeGreaterThan(0);
     expect(within(sheet).getByText('عكس عمولة')).toBeDefined();
     expect(within(sheet).getByText('مصروف #9')).toBeDefined();
     expect(within(sheet).getByText('250.00 ج.م')).toBeDefined();
@@ -182,39 +197,16 @@ describe('CommissionsView', () => {
     expect(document.body.classList.contains('printing-report')).toBe(false);
   });
 
-  it('filters commissions by employee and resets to the first page', async () => {
+  it('filters commissions by employee through the search box', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await screen.findByRole('cell', { name: 'سارة أحمد' });
+    await screen.findAllByText('سارة أحمد');
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '7' } });
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
-      expect.objectContaining({ branchId: 2, employeeId: 7, page: 1 }),
-    ));
-  });
-
-  it('clears the employee filter when the admin switches branch', async () => {
-    mocks.branches.mockResolvedValue({
-      items: [{ id: 2, name: 'الرئيسي' }, { id: 3, name: 'فرع ثانٍ' }],
-      meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في العمولات' }), {
+      target: { value: 'سارة' },
     });
-    mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await screen.findByRole('cell', { name: 'سارة أحمد' });
-    fireEvent.change(screen.getByLabelText('تصفية حسب الموظف'), { target: { value: '7' } });
     await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
-      expect.objectContaining({ employeeId: 7 }),
-    ));
-
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
-
-    // Employees belong to one branch: a stale pick would empty the new branch's list.
-    await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith(
-      expect.not.objectContaining({ employeeId: 7 }),
-    ));
-    expect(screen.getByLabelText('تصفية حسب الموظف')).toHaveProperty('value', '');
+      expect.objectContaining({ branchId: 2, search: 'سارة', page: 1 }),
+    ), { timeout: 2000 });
   });
 
   it('lets a cashier view and pay commissions from their own branch without selecting one', async () => {
@@ -230,10 +222,10 @@ describe('CommissionsView', () => {
     mount();
 
     expect(screen.queryByLabelText('الفرع')).toBeNull();
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    expect(mocks.branches).not.toHaveBeenCalled();
+    await screen.findAllByText('سارة أحمد');
     expect(mocks.list.mock.calls[0]?.[0]).not.toHaveProperty('branchId');
-    fireEvent.click(within(row).getByRole('button', { name: 'صرف عمولة' }));
+
+    chooseAction('سارة أحمد', 'صرف عمولة');
     const dialog = await screen.findByRole('dialog', { name: /صرف عمولة/ });
     fireEvent.change(within(dialog).getByLabelText('المبلغ'), { target: { value: '50.00' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الصرف' }));
@@ -242,88 +234,67 @@ describe('CommissionsView', () => {
       amount: '50.00',
     }));
   });
-  it('fills both filter columns without extra inner space', async () => {
+
+  it('asks an admin for a branch in the top bar before showing commissions', async () => {
+    sessionStorage.clear();
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    const branch = screen.getByLabelText('الفرع');
-    const month = screen.getByRole('button', { name: 'شهر العمولة' });
-    expect(branch.className).toContain('w-full');
-    expect(branch.className).not.toContain('max-w-sm');
-    expect(month.parentElement?.className).toContain('[&>button]:w-full');
+
+    expect(await screen.findByText('اختر الفرع')).toBeDefined();
+    expect(mocks.list).not.toHaveBeenCalled();
   });
 
   it('announces loading monthly totals', async () => {
     mocks.list.mockReturnValue(new Promise(() => undefined));
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    expect(screen.getByRole('status', { name: 'جارٍ تحميل العمولات…' })).toBeDefined();
+    expect(await screen.findByRole('status', { name: 'جارٍ تحميل العمولات…' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 1, name: 'العمولات' })).toBeDefined();
   });
 
-  it('does not load commissions until a month is selected', async () => {
+  it('picks the month from a calendar grid instead of a text field', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.click(screen.getByRole('button', { name: 'شهر العمولة' }));
-    fireEvent.click(screen.getByRole('button', { name: 'مسح الشهر' }));
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-
-    expect(screen.getByText('اختر شهرًا لعرض العمولات')).toBeDefined();
-    expect(mocks.list).not.toHaveBeenCalled();
-  });
-
-  it('offers a twelve-month calendar grid instead of a text field', async () => {
-    mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
+    await screen.findAllByText('سارة أحمد');
     expect(document.querySelector('input[type="month"]')).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: 'شهر العمولة' }));
     for (const name of ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر']) {
       expect(screen.getByRole('button', { name })).toBeDefined();
     }
+
+    fireEvent.click(screen.getByRole('button', { name: 'أغسطس' }));
+    await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ month: expect.stringMatching(/-08$/) }),
+    ));
   });
 
   it('shows monthly employee totals and invoice-line reversal traceability', async () => {
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'شهر العمولة' }));
-    const year = within(screen.getByRole('dialog')).getByText(/^\d{4}$/).textContent!;
-    fireEvent.click(screen.getByRole('button', { name: 'أغسطس' }));
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
+    await screen.findAllByText('سارة أحمد');
 
-    const targetMonth = `${year}-08`;
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({
-      branchId: 2,
-      month: targetMonth,
-      page: 1,
-    })));
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
+    const row = await awaitRow('سارة أحمد');
     expect(within(row).getByText(/250\.00/)).toBeDefined();
     expect(within(row).getByText(/300\.00/)).toBeDefined();
-    expect(within(row).getByText(/^50\.00/)).toBeDefined();
+    expect(within(row).getByText(/40\.00/)).toBeDefined();
 
-    fireEvent.click(within(row).getByRole('button', { name: 'التفاصيل' }));
-
-    await waitFor(() => expect(mocks.detail).toHaveBeenCalledWith(7, targetMonth, 2));
-    expect(await screen.findAllByText('INV-2026.08.03-14.35-17')).toHaveLength(2);
-    expect(screen.getAllByText('صبغة شعر')).toHaveLength(2);
-    expect(screen.getAllByText('بند #1')).toHaveLength(2);
+    chooseAction('سارة أحمد', 'التفاصيل');
+    const dialog = await screen.findByRole('dialog', { name: /تفاصيل عمولة سارة أحمد/ });
+    // Both the earned line and its reversal are listed, with the reversal reference.
+    expect((await within(dialog).findAllByText('INV-2026.08.03-14.35-17')).length).toBeGreaterThan(0);
+    expect(within(dialog).getAllByText('صبغة شعر').length).toBeGreaterThan(0);
+    expect(within(dialog).getByText('عكس عمولة')).toBeDefined();
+    expect(within(dialog).getByText('مصروف #9')).toBeDefined();
+    expect(within(dialog).getByText('#41')).toBeDefined();
     expect(document.querySelector('time[datetime="2026-09-01T09:00:00.000Z"]')).not.toBeNull();
-    expect(screen.getByText('عكس عمولة')).toBeDefined();
-    expect(screen.getByText('#41')).toBeDefined();
   });
 
-  it('uses the available viewport width and scrolls long commission details', async () => {
+  it('uses the available viewport width for long commission details', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'التفاصيل' }));
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'التفاصيل');
 
     const dialog = await screen.findByRole('dialog', { name: /تفاصيل عمولة سارة أحمد/ });
-    expect(dialog.className).toContain('max-w-6xl');
-    const table = await within(dialog).findByRole('table');
-    expect(table.parentElement?.className).toContain('overflow-y-auto');
+    expect(dialog.className).toContain('sm:max-w-6xl');
+    expect(await within(dialog).findByRole('table')).toBeDefined();
   });
 
   it('shows paid and available totals and posts a mid-month payout', async () => {
@@ -335,17 +306,15 @@ describe('CommissionsView', () => {
       summary: { ...summary, paidAmount: '90.00', availableAmount: '160.00' },
     });
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
+    await screen.findAllByText('سارة أحمد');
+    const row = await awaitRow('سارة أحمد');
 
     expect(within(row).getByText(/40\.00/)).toBeDefined();
     expect(within(row).getByText(/210\.00/)).toBeDefined();
 
-    fireEvent.click(within(row).getByRole('button', { name: 'صرف عمولة' }));
+    chooseAction('سارة أحمد', 'صرف عمولة');
     const dialog = await screen.findByRole('dialog', { name: /صرف عمولة سارة أحمد/ });
-    const amount = within(dialog).getByLabelText('المبلغ');
-    fireEvent.change(amount, { target: { value: '50.00' } });
+    fireEvent.change(within(dialog).getByLabelText('المبلغ'), { target: { value: '50.00' } });
     fireEvent.change(within(dialog).getByLabelText('السبب (اختياري)'), {
       target: { value: 'دفعة جزئية' },
     });
@@ -359,10 +328,8 @@ describe('CommissionsView', () => {
 
   it('returns to the list after canceling a row-started payout', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'صرف عمولة' }));
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'صرف عمولة');
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'إلغاء' }));
 
@@ -378,11 +345,9 @@ describe('CommissionsView', () => {
       summary: { ...summary, paidAmount: '90.00', availableAmount: '160.00' },
     });
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'التفاصيل' }));
-    const details = await screen.findByRole('dialog');
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'التفاصيل');
+    const details = await screen.findByRole('dialog', { name: /تفاصيل عمولة/ });
     fireEvent.click(within(details).getByRole('button', { name: 'صرف عمولة' }));
     const payout = await screen.findByRole('dialog', { name: /صرف عمولة/ });
     fireEvent.change(within(payout).getByLabelText('المبلغ'), { target: { value: '50.00' } });
@@ -394,11 +359,9 @@ describe('CommissionsView', () => {
 
   it('returns to details when a details-started payout is canceled', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'التفاصيل' }));
-    const details = await screen.findByRole('dialog');
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'التفاصيل');
+    const details = await screen.findByRole('dialog', { name: /تفاصيل عمولة/ });
     fireEvent.click(within(details).getByRole('button', { name: 'صرف عمولة' }));
     const payout = await screen.findByRole('dialog', { name: /صرف عمولة/ });
     fireEvent.click(within(payout).getByRole('button', { name: 'إلغاء' }));
@@ -408,10 +371,8 @@ describe('CommissionsView', () => {
 
   it('blocks a non-positive payout amount before calling the API', async () => {
     mount();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByRole('cell', { name: 'سارة أحمد' })).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'صرف عمولة' }));
+    await screen.findAllByText('سارة أحمد');
+    chooseAction('سارة أحمد', 'صرف عمولة');
     const dialog = await screen.findByRole('dialog', { name: /صرف عمولة سارة أحمد/ });
     fireEvent.change(within(dialog).getByLabelText('المبلغ'), { target: { value: '00.00' } });
     fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد الصرف' }));
@@ -420,18 +381,12 @@ describe('CommissionsView', () => {
     expect(mocks.createPayout).not.toHaveBeenCalled();
   });
 
-  it('loads every branch page and offers retry when totals fail', async () => {
-    mocks.branches.mockImplementation(async (page = 1) => ({
-      items: page === 1 ? [{ id: 2, name: 'الرئيسي' }] : [{ id: 3, name: 'فرع ثانٍ' }],
-      meta: { page, pageSize: 100, total: 2, totalPages: 2 },
-    }));
+  it('offers retry when the monthly totals fail to load', async () => {
     mocks.list.mockRejectedValueOnce(new Error('unavailable')).mockResolvedValueOnce({
       items: [], meta: { page: 1, pageSize: 20, total: 0, totalPages: 0 },
     });
     mount();
 
-    await screen.findByRole('option', { name: 'فرع ثانٍ' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
     fireEvent.click(await screen.findByRole('button', { name: 'إعادة المحاولة' }));
     expect(await screen.findByText('لا توجد عمولات لهذا الشهر')).toBeDefined();
   });

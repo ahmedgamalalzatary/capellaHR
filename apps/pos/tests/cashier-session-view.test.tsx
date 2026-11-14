@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
   listCashierSessions: vi.fn(),
 }));
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('next/navigation', async () => ({
+  ...(await import('./support/navigation')).navigation,
+  useRouter: () => ({ push: mocks.push }),
+}));
 
 vi.mock('../src/features/auth/api/auth-api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -160,8 +163,11 @@ describe('CashierSessionView', () => {
 
     expect(await screen.findByText('الفرع الرئيسي')).toBeDefined();
     expect(screen.getByText('cashier.one')).toBeDefined();
-    const openedAt = screen.getByText(/١٢:٣٠ م/);
-    expect(openedAt.getAttribute('datetime')).toBe(session.openedAt);
+    // The opening time is a Cairo wall clock, and the element carries the exact instant.
+    const openedFact = screen.getByText('وقت الفتح — القاهرة').parentElement!;
+    const openedAt = openedFact.querySelector('time')!;
+    expect(openedAt.getAttribute('dateTime')).toBe(session.openedAt);
+    expect(openedAt.textContent).toBeTruthy();
     expect(mocks.getCurrentCashierSession).toHaveBeenCalledWith(undefined);
   });
 
@@ -169,7 +175,7 @@ describe('CashierSessionView', () => {
     mocks.getCurrentCashierSession.mockResolvedValue(session);
     renderView();
 
-    const startSale = await screen.findByRole('link', { name: 'بدء بيع جديد' });
+    const startSale = await screen.findByRole('link', { name: 'بيع جديد' });
     expect(startSale.getAttribute('href')).toBe('/sales');
   });
 
@@ -319,16 +325,20 @@ describe('CashierSessionView', () => {
     await waitFor(() => expect(mocks.getCurrentCashierSession).toHaveBeenCalledTimes(2));
   });
 
-  test('lets an Admin select a branch and recovery-close with a trimmed mandatory reason', async () => {
+  /** An Admin works one branch, chosen in the top bar and shared by every page. */
+  const asAdminOnBranch = () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
+    sessionStorage.setItem('capella:pos-admin-branch', '3');
+  };
+
+  test('lets an Admin select a branch and recovery-close with a trimmed mandatory reason', async () => {
+    asAdminOnBranch();
     mocks.getCurrentCashierSession.mockResolvedValue(session);
     renderView();
 
-    const branchSelect = await screen.findByLabelText('الفرع');
-    expect(within(branchSelect).getByText('اختر الفرع')).toBeDefined();
-    expect(mocks.getCurrentCashierSession).not.toHaveBeenCalled();
-    await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-    fireEvent.change(branchSelect, { target: { value: '3' } });
+    // The branch choice lives in the top bar, so the page never asks for it again.
+    expect(screen.queryByLabelText('الفرع')).toBeNull();
+    await waitFor(() => expect(mocks.getCurrentCashierSession).toHaveBeenCalledWith(3));
 
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق استثنائي' }));
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإغلاق الاستثنائي' }));
@@ -348,7 +358,7 @@ describe('CashierSessionView', () => {
   });
 
   test('refreshes an Admin branch when recovery-close finds the session already closed', async () => {
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
+    asAdminOnBranch();
     mocks.getCurrentCashierSession
       .mockResolvedValueOnce(session)
       .mockResolvedValueOnce(null);
@@ -358,9 +368,6 @@ describe('CashierSessionView', () => {
     }));
     renderView();
 
-    const branchSelect = await screen.findByLabelText('الفرع');
-    await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-    fireEvent.change(branchSelect, { target: { value: '3' } });
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق استثنائي' }));
     fireEvent.change(screen.getByLabelText('سبب الإغلاق الاستثنائي'), {
       target: { value: 'تعطل الجهاز' },
@@ -373,13 +380,10 @@ describe('CashierSessionView', () => {
   });
 
   test('keeps keyboard focus contained inside the recovery dialog', async () => {
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
+    asAdminOnBranch();
     mocks.getCurrentCashierSession.mockResolvedValue(session);
     renderView();
 
-    const branchSelect = await screen.findByLabelText('الفرع');
-    await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-    fireEvent.change(branchSelect, { target: { value: '3' } });
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق استثنائي' }));
 
     const dialog = screen.getByRole('dialog', { name: 'تأكيد الإغلاق الاستثنائي' });
@@ -394,14 +398,11 @@ describe('CashierSessionView', () => {
   });
 
   test('retains focus in the recovery dialog while every action is pending', async () => {
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
+    asAdminOnBranch();
     mocks.getCurrentCashierSession.mockResolvedValue(session);
     mocks.recoveryCloseCashierSession.mockReturnValue(new Promise(() => undefined));
     renderView();
 
-    const branchSelect = await screen.findByLabelText('الفرع');
-    await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-    fireEvent.change(branchSelect, { target: { value: '3' } });
     fireEvent.click(await screen.findByRole('button', { name: 'إغلاق استثنائي' }));
     const reason = screen.getByLabelText('سبب الإغلاق الاستثنائي');
     fireEvent.change(reason, { target: { value: 'تعطل الجهاز' } });

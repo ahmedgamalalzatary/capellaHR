@@ -47,19 +47,32 @@ const pageOf = (items: unknown[], page = 1, total = items.length) => ({
   meta: { page, pageSize: 10, total, totalPages: Math.ceil(total / 10) },
 });
 
-function renderView() {
+function renderView(props: { branchId?: number } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ShiftHistoryView />
+      <ShiftHistoryView {...props} />
     </QueryClientProvider>,
   );
 }
 
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (id: number) => screen.getAllByText(`#${id}`)[0]!.closest('tr')!;
+
+/** Opens a row's menu and returns the named item without selecting it. */
+const rowAction = (id: number, action: string) => {
+  const existing = screen.queryByRole('menu');
+  const trigger = within(rowOf(id)).getByRole('button', { name: `إجراءات الوردية ${id}` });
+  if (!existing) fireEvent.click(trigger);
+  return screen.getByRole('menuitem', { name: action });
+};
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  sessionStorage.clear();
+  window.history.replaceState({}, '', '/cashier-sessions');
   for (const mock of Object.values(mocks)) mock.mockReset();
   mocks.getSession.mockResolvedValue({ actor: { type: 'cashier', accountId: 8, employeeId: 7 } });
   mocks.listCashierSessions.mockResolvedValue(pageOf([shift]));
@@ -72,19 +85,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe('ShiftHistoryView', () => {
   test('lists a past shift with how long it ran and what it netted', async () => {
     renderView();
 
-    const row = await screen.findByRole('listitem');
+    const row = (await screen.findAllByText('#14'))[0]!.closest('tr')!;
     expect(within(row).getByText('8 س 0 د')).toBeDefined();
-    expect(within(row).getByText('مصروفات: 30.00 ج.م')).toBeDefined();
-    expect(within(row).getByText('الصافي: 420.00 ج.م')).toBeDefined();
-    expect(within(row).getByRole('link', { name: /تفاصيل الوردية/ }).getAttribute('href'))
+    expect(within(row).getByText('30.00 ج.م')).toBeDefined();
+    expect(within(row).getByText('420.00 ج.م')).toBeDefined();
+
+    // Actions are links inside the row menu, so they keep their destinations.
+    expect(rowAction(14, 'تفاصيل الوردية').getAttribute('href'))
       .toBe('/cashier-sessions/14');
-    expect(within(row).getByRole('link', { name: 'تقرير نهاية الوردية' }).getAttribute('href'))
+    expect(rowAction(14, 'تقرير نهاية الوردية').getAttribute('href'))
       .toBe('/cashier-sessions/14/report');
   });
 
@@ -108,33 +124,6 @@ describe('ShiftHistoryView', () => {
     ));
   });
 
-  test('offers branches beyond the first page of the branch list', async () => {
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin', accountId: 1 } });
-    mocks.listCashierSessionBranches.mockImplementation(async (page = 1) => (page === 1
-      ? { items: [{ id: 2, name: 'الفرع الرئيسي' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 } }
-      : { items: [{ id: 9, name: 'فرع الصفحة الثانية' }], meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 } }));
-    renderView();
-
-    expect(await screen.findByRole('option', { name: 'فرع الصفحة الثانية' })).toBeDefined();
-  });
-
-  test('lets an Admin retry when the branch list will not load', async () => {
-    // Without the branch list no branch can be chosen, and without a branch the shifts
-    // query never runs — so a silent failure leaves the screen permanently empty.
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin', accountId: 1 } });
-    mocks.listCashierSessionBranches.mockRejectedValueOnce(new Error('network'));
-    renderView();
-
-    expect(await screen.findByText('تعذر تحميل الفروع.')).toBeDefined();
-    mocks.listCashierSessionBranches.mockResolvedValue({
-      items: [{ id: 3, name: 'الفرع الرئيسي' }],
-      meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة تحميل الفروع' }));
-
-    expect(await screen.findByRole('option', { name: 'الفرع الرئيسي' })).toBeDefined();
-  });
-
   test('says plainly when a till has no history yet', async () => {
     mocks.listCashierSessions.mockResolvedValue(pageOf([]));
     renderView();
@@ -143,19 +132,38 @@ describe('ShiftHistoryView', () => {
   });
 
   test('asks no second branch question when the screen around it already did', async () => {
-    mocks.getSession.mockResolvedValue({ actor: { type: 'admin', accountId: 1 } });
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    render(
-      <QueryClientProvider client={queryClient}>
-        <ShiftHistoryView branchId={3} />
-      </QueryClientProvider>,
-    );
+    renderView({ branchId: 3 });
 
     await waitFor(() => expect(mocks.listCashierSessions)
       .toHaveBeenCalledWith(expect.objectContaining({ branchId: 3 })));
+    // The branch is chosen in the top bar, never again inside the history.
     expect(screen.queryByLabelText('الفرع')).toBeNull();
     expect(mocks.listCashierSessionBranches).not.toHaveBeenCalled();
+  });
+
+  test('shows a retryable error when the shifts themselves will not load', async () => {
+    mocks.listCashierSessions.mockRejectedValueOnce(new Error('network'));
+    renderView();
+
+    expect(await screen.findByText('تعذر تحميل الورديات.')).toBeDefined();
+    mocks.listCashierSessions.mockResolvedValue(pageOf([shift]));
+    fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
+
+    expect(await screen.findAllByText('#14')).toBeDefined();
+  });
+
+  test('filters the history by state from the filter menu', async () => {
+    mocks.listCashierSessions.mockResolvedValue(pageOf([shift]));
+    renderView();
+    await screen.findAllByText('#14');
+
+    fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+    const dialog = screen.getByRole('dialog', { name: 'تصفية' });
+    fireEvent.click(within(dialog).getByRole('button', { name: /الحالة/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'أُغلقت تلقائيًا' }));
+
+    await waitFor(() => expect(mocks.listCashierSessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ state: 'auto_closed', page: 1 }),
+    ));
   });
 });

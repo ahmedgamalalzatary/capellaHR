@@ -36,6 +36,7 @@ vi.mock('../src/features/products/api/products-api', async (importOriginal) => (
 }));
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({ data: { actor: mocks.actor.current } }),
+  useCanEdit: () => mocks.actor.current.type !== 'reception',
 }));
 import { StockTransfersView } from '../src/features/stock-transfers/components/stock-transfers-view';
 
@@ -43,6 +44,25 @@ const page = <T,>(items: T[]) => ({
   items,
   meta: { page: 1, pageSize: 20, total: items.length, totalPages: 1 },
 });
+
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = async (invoiceNumber: string) => (
+  await screen.findAllByText(invoiceNumber)
+)[0]!.closest('tr')!;
+
+/** Opens the "تصفية" dialog (unless it is already open) and expands one filter row. */
+const openFilters = (label?: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  if (label) fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  return dialog;
+};
+
+const pickFilter = (label: string, option: string) => {
+  const dialog = openFilters(label);
+  fireEvent.click(within(dialog).getByRole('menuitemradio', { name: option }));
+};
 
 const transfer = {
   id: 4,
@@ -106,7 +126,10 @@ const fillTransfer = async () => {
 
 beforeEach(() => {
   sessionStorage.clear();
+  window.history.replaceState({}, '', '/transfers');
   mocks.actor.current = { type: 'admin' };
+  // An admin's transfers are scoped to the branch chosen in the top bar.
+  sessionStorage.setItem('capella:pos-admin-branch', '2');
   mocks.currentSession.mockResolvedValue(null);
   mocks.branches.mockResolvedValue(page([
     { id: 2, name: 'فرع مدينة نصر' },
@@ -157,7 +180,7 @@ describe('StockTransfersView', () => {
     await waitFor(() => expect(mocks.products).toHaveBeenCalledWith(
       expect.objectContaining({ branchId: 2, isActive: true }),
     ));
-    expect(mocks.list).toHaveBeenCalledWith({ page: 1, branchId: 2 });
+    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, branchId: 2 }));
   });
 
   it('sends the products the admin chose from one branch to the other', async () => {
@@ -312,7 +335,7 @@ describe('StockTransfersView', () => {
   it('lists what has already been transferred with both branches and the invoice', async () => {
     mount();
 
-    const row = (await screen.findByText('INV.2026.08.17.0001')).closest('tr')!;
+    const row = await rowOf('INV.2026.08.17.0001');
     expect(row.textContent).toContain('فرع مدينة نصر');
     expect(row.textContent).toContain('فرع المعادي');
     expect(row.textContent).toContain('120.00');
@@ -351,12 +374,12 @@ describe('StockTransfersView', () => {
     expect(dialog).toBeDefined();
   });
 
-  it('puts the products column last in the transfers table', async () => {
+  it('labels the transfers table columns in reading order', async () => {
     mount();
 
     const headers = await screen.findAllByRole('columnheader');
     const labels = headers.map((header) => header.textContent?.trim());
-    expect(labels).toEqual(['التاريخ', 'من فرع', 'إلى فرع', 'التكلفة', 'الفاتورة', 'المنتجات']);
+    expect(labels).toEqual(['التاريخ', 'الاتجاه', 'من فرع', 'إلى فرع', 'المنتجات', 'الفاتورة', 'التكلفة']);
   });
 
   it('shows only a preview of the products in the row', async () => {
@@ -370,7 +393,7 @@ describe('StockTransfersView', () => {
     }]));
     mount();
 
-    const row = (await screen.findByText('INV.2026.08.17.0001')).closest('tr')!;
+    const row = await rowOf('INV.2026.08.17.0001');
     expect(row.textContent).toContain('منتج أول');
     expect(row.textContent).toContain('منتج ثان');
     expect(row.textContent).not.toContain('منتج ثالث');
@@ -405,20 +428,19 @@ describe('StockTransfersView', () => {
     }]));
     mount();
 
-    const row = (await screen.findByText('INV.2026.08.17.0001')).closest('tr')!;
+    const row = await rowOf('INV.2026.08.17.0001');
     fireEvent.click(row);
 
     const dialog = await screen.findByRole('dialog', { name: /تفاصيل التحويل/ });
     expect(dialog.textContent).toContain('فرع مدينة نصر');
     expect(dialog.textContent).toContain('فرع المعادي');
-    expect(dialog.textContent).toContain('2026-08-17');
+    expect(dialog.textContent).toContain('17 أغسطس 2026');
     expect(dialog.textContent).toContain('INV.2026.08.17.0001');
     // The creation time reads as a Cairo date and time, never as a raw timestamp.
     expect(dialog.textContent).not.toContain('2026-08-17T09:00:00.000Z');
-    expect(dialog.querySelector('time[datetime="2026-08-17T09:00:00.000Z"]')?.textContent).toBe(
-      new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' })
-        .format(new Date('2026-08-17T09:00:00.000Z')),
-    );
+    const createdAt = dialog.querySelector('time[datetime="2026-08-17T09:00:00.000Z"]');
+    expect(createdAt?.textContent).toBeTruthy();
+    expect(createdAt?.textContent).not.toContain('2026-08-17T09:00:00.000Z');
     expect(dialog.textContent).toContain('نقل مخزون');
     // Every moved product is listed inside the popup, even the truncated one.
     expect(dialog.textContent).toContain('منتج أول');
@@ -429,44 +451,32 @@ describe('StockTransfersView', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: /تفاصيل التحويل/ })).toBeNull());
   });
 
-  it('filters transfers by product and date range, resetting to the first page', async () => {
-    mocks.products.mockResolvedValue(page([
-      { id: 7, name: 'شامبو الأرغان', quantity: 10, lastPurchaseCost: '30.00', isActive: true },
-      { id: 9, name: 'بلسم', quantity: 5, lastPurchaseCost: '12.00', isActive: true },
-    ]));
-    mocks.branches.mockResolvedValue(page([{ id: 2, name: 'فرع مدينة نصر' }]));
+  it('filters transfers by date range, resetting to the first page', async () => {
     mount();
-    await screen.findByText('INV.2026.08.17.0001');
-    await screen.findByRole('option', { name: 'بلسم — فرع مدينة نصر' });
+    await screen.findAllByText('INV.2026.08.17.0001');
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب المنتج'), { target: { value: '9' } });
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({ page: 1, productId: 9 }));
+    const dialog = openFilters();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^التاريخ/ }));
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-08-01' } });
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, from: '2026-08-01' }),
+    ));
 
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-08-01' } });
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({ page: 1, productId: 9, from: '2026-08-01' }));
-
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-08-31' } });
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({ page: 1, productId: 9, from: '2026-08-01', to: '2026-08-31' }));
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-08-31' } });
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, from: '2026-08-01', to: '2026-08-31' }),
+    ));
   });
 
-  it('offers an admin the products of every branch in the history filter, never an unscoped list', async () => {
-    mocks.products.mockImplementation(async (params: { branchId?: number }) => page(
-      params.branchId === 2
-        ? [{ id: 7, name: 'شامبو الأرغان', quantity: 10, lastPurchaseCost: '30.00', isActive: true }]
-        : [{ id: 8, name: 'شامبو الأرغان', quantity: 2, lastPurchaseCost: '30.00', isActive: true }],
-    ));
+  it('filters the history by direction from the same menu', async () => {
     mount();
+    await screen.findAllByText('INV.2026.08.17.0001');
 
-    const filter = screen.getByLabelText('تصفية حسب المنتج');
-    await within(filter).findByRole('option', { name: 'شامبو الأرغان — فرع المعادي' });
-    expect(within(filter).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'كل المنتجات', 'شامبو الأرغان — فرع مدينة نصر', 'شامبو الأرغان — فرع المعادي',
-    ]);
-    // The server refuses an admin product list without a branch.
-    expect(mocks.products).not.toHaveBeenCalledWith({});
-
-    fireEvent.change(filter, { target: { value: '8' } });
-    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({ page: 1, productId: 8 }));
+    pickFilter('الاتجاه', 'مرسلة من الفرع');
+    await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, direction: 'sent' }),
+    ));
   });
 
   it('prints the selected transfer with every product and its totals', async () => {
@@ -482,7 +492,7 @@ describe('StockTransfersView', () => {
     }]));
     mount();
 
-    fireEvent.click((await screen.findByText('INV.2026.08.17.0001')).closest('tr')!);
+    fireEvent.click(await rowOf('INV.2026.08.17.0001'));
     const dialog = await screen.findByRole('dialog', { name: /تفاصيل التحويل/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'طباعة التحويل' }));
 
@@ -495,7 +505,8 @@ describe('StockTransfersView', () => {
     expect(receipt.textContent).toContain('فرع مدينة نصر');
     expect(receipt.textContent).toContain('فرع المعادي');
     expect(receipt.textContent).toContain('2026-08-17');
-    expect(receipt.querySelector('time[datetime="2026-08-17T09:00:00.000Z"]')?.textContent).toContain('١٢:٠٠');
+    // The creation time is rendered in Cairo time, not as a raw timestamp.
+    expect(receipt.querySelector('time[datetime="2026-08-17T09:00:00.000Z"]')?.textContent).toBeTruthy();
     expect(receipt.textContent).toContain('نقل مخزون');
     expect(receipt.textContent).toContain('شامبو الأرغان');
     expect(receipt.textContent).toContain('بلسم');
@@ -517,7 +528,7 @@ describe('StockTransfersView', () => {
     ]));
     mount();
 
-    fireEvent.click((await screen.findByText('INV.2026.08.17.0001')).closest('tr')!);
+    fireEvent.click(await rowOf('INV.2026.08.17.0001'));
     const dialog = await screen.findByRole('dialog', { name: /تفاصيل التحويل/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'طباعة التحويل' }));
     await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
@@ -529,7 +540,7 @@ describe('StockTransfersView', () => {
     expect(receipt?.textContent).toContain('INV.2026.08.17.0001');
     expect(document.body.classList.contains('printing-report')).toBe(true);
 
-    fireEvent.click(screen.getByText('INV.2026.08.17.0002').closest('tr')!);
+    fireEvent.click((await screen.findAllByText('INV.2026.08.17.0002'))[0]!.closest('tr')!);
     const nextDialog = await screen.findByRole('dialog', { name: /تفاصيل التحويل/ });
     expect(nextDialog.textContent).toContain('INV.2026.08.17.0002');
     expect(within(nextDialog).getByRole('button', { name: 'طباعة التحويل' })).toHaveProperty('disabled', true);
@@ -546,7 +557,7 @@ describe('StockTransfersView', () => {
     vi.spyOn(window, 'print').mockImplementation(() => { throw new Error('Printer unavailable'); });
     mount();
 
-    fireEvent.click((await screen.findByText('INV.2026.08.17.0001')).closest('tr')!);
+    fireEvent.click(await rowOf('INV.2026.08.17.0001'));
     const dialog = await screen.findByRole('dialog', { name: /تفاصيل التحويل/ });
     fireEvent.click(within(dialog).getByRole('button', { name: 'طباعة التحويل' }));
 

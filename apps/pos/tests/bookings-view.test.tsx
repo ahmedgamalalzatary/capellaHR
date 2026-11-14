@@ -38,7 +38,10 @@ vi.mock('../src/features/bookings/api/bookings-api', () => ({
   rescheduleBooking: mocks.reschedule,
   quoteBookingCancellation: mocks.quoteCancel,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: mocks.push }) }));
+vi.mock('next/navigation', async () => ({
+  ...(await import('./support/navigation')).navigation,
+  useRouter: () => ({ push: mocks.push }),
+}));
 
 import { BookingsView } from '../src/features/bookings/components/bookings-view';
 
@@ -89,6 +92,10 @@ describe('appointment book', () => {
   });
   afterEach(cleanup);
   beforeEach(() => {
+    // The diary day lives in the address, so a leftover day from another test would
+    // silently replace the initial date here.
+    window.history.replaceState({}, '', '/bookings');
+    sessionStorage.clear();
     mocks.list.mockReset().mockResolvedValue([booking]);
     mocks.updateStatus.mockReset().mockResolvedValue({ ...booking, status: 'arrived' });
     mocks.listBranches.mockReset().mockResolvedValue({
@@ -193,36 +200,22 @@ describe('appointment book', () => {
     await waitFor(() => expect(mocks.list).toHaveBeenCalledWith({ date: '2026-09-02' }));
   });
 
-  it('disables the admin branch selector while branches load', async () => {
+  it('asks an Admin for a branch in the top bar instead of inside the diary', async () => {
     mocks.session = { data: { actor: { type: 'admin', accountId: 1 } }, isPending: false, isError: false, refetch: vi.fn() };
-    mocks.listBranches.mockReturnValue(new Promise(() => undefined));
     renderView();
 
-    expect(await screen.findByLabelText('الفرع')).toHaveProperty('disabled', true);
+    expect(await screen.findByText('اختر الفرع')).toBeDefined();
+    expect(screen.queryByLabelText('الفرع')).toBeNull();
+    expect(mocks.list).not.toHaveBeenCalled();
   });
 
-  it('offers branches beyond the first page of the branch list', async () => {
+  it('lists the branch diary once the Admin picked a branch in the top bar', async () => {
     mocks.session = { data: { actor: { type: 'admin', accountId: 1 } }, isPending: false, isError: false, refetch: vi.fn() };
-    mocks.listBranches.mockImplementation(async (page = 1) => (page === 1
-      ? { items: [{ id: 2, name: 'الفرع الرئيسي' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 } }
-      : { items: [{ id: 9, name: 'فرع الصفحة الثانية' }], meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 } }));
+    sessionStorage.setItem('capella:pos-admin-branch', '2');
     renderView();
 
-    expect(await screen.findByRole('option', { name: 'فرع الصفحة الثانية' })).toBeDefined();
-  });
-
-  it('retries branch loading when it fails', async () => {
-    mocks.session = { data: { actor: { type: 'admin', accountId: 1 } }, isPending: false, isError: false, refetch: vi.fn() };
-    mocks.listBranches.mockRejectedValueOnce(new Error('network'));
-    renderView();
-
-    expect((await screen.findByText('تعذر تحميل الفروع.')).textContent).toBeDefined();
-    mocks.listBranches.mockResolvedValueOnce({
-      items: [{ id: 2, name: 'الفرع الرئيسي' }],
-      meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
-    expect(await screen.findByRole('option', { name: 'الفرع الرئيسي' })).toBeDefined();
+    expect((await screen.findAllByText('منى أحمد')).length).toBeGreaterThan(0);
+    expect(mocks.list).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-08-25', branchId: 2 }));
   });
 
   it('shows a retry when session verification fails', () => {

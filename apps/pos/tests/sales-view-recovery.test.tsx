@@ -1,11 +1,11 @@
 import { saleFixtures } from '@capella/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StrictMode, useEffect } from 'react';
 
-import { ApiError } from '../src/lib/api/client';
+import { ApiError, api } from '../src/lib/api/client';
 
 const mocks = vi.hoisted(() => ({
   actor: { current: { type: 'cashier', accountId: 3 } as
@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({ data: { actor: mocks.actor.current } }),
+  useCanEdit: () => mocks.actor.current.type !== 'reception',
 }));
 vi.mock('../src/features/cashier-sessions/api/cashier-sessions-api', () => ({
   getCurrentCashierSession: mocks.getCurrentSession,
@@ -104,6 +105,7 @@ vi.mock('../src/features/sales/offline-sale-sync', async (importOriginal) => {
 });
 
 import { SalesView } from '../src/features/sales/components/sales-view';
+import { useAdminBranch } from '../src/hooks/use-admin-branch';
 import { cashierAccountQueryKeys } from '../src/features/cashier-accounts/query-keys';
 import {
   enqueueOfflineSale,
@@ -642,64 +644,65 @@ describe('ERP service-sale view', () => {
     expect(readOfflineQueue()).toEqual([]);
   });
 
-  it('passes the Admin selected branch to client and service pickers', async () => {
+  it('passes the Admin branch chosen in the top bar to client and service pickers', async () => {
     mocks.actor.current = { type: 'admin', accountId: 1 };
+    sessionStorage.setItem('capella:pos-admin-branch', '2');
     renderView();
 
-    await screen.findByRole('option', { name: 'Main' });
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: '2' } });
-
-    await waitFor(() => expect(mocks.clientPickerProps).toHaveBeenCalledWith(expect.objectContaining({ branchId: 2 })));
+    await waitFor(() => expect(mocks.clientPickerProps).toHaveBeenCalledWith(
+      expect.objectContaining({ branchId: 2 }),
+    ));
     expect(mocks.servicePickerProps).toHaveBeenCalledWith(expect.objectContaining({ branchId: 2 }));
+    // The branch is never asked for inside the sale screen.
+    expect(screen.queryByLabelText('الفرع')).toBeNull();
   });
 
-  it('keeps the branch selectable so an Admin can correct a wrong pick', async () => {
+  it('lets an Admin correct a wrong pick from the top bar', async () => {
     mocks.actor.current = { type: 'admin', accountId: 1 };
-    mocks.listBranches.mockResolvedValue({
-      items: [{ id: 2, name: 'Main' }, { id: 3, name: 'Second' }],
-      meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
-    });
+    sessionStorage.setItem('capella:pos-admin-branch', '2');
+    const topBar = { current: null as ReturnType<typeof useAdminBranch> | null };
+    renderHook(() => { topBar.current = useAdminBranch(); });
     renderView();
 
-    await screen.findByRole('option', { name: 'Main' });
-    fireEvent.change(await screen.findByLabelText('الفرع'), { target: { value: '2' } });
     await waitFor(() => expect(mocks.clientPickerProps).toHaveBeenCalledWith(
       expect.objectContaining({ branchId: 2 }),
     ));
 
-    // The picker is still on screen above the workspace, so the branch can change.
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
+    // The top bar writes the shared branch through useAdminBranch, and every mounted
+    // view is told at once — no remount needed.
+    mocks.clientPickerProps.mockClear();
+    act(() => {
+      topBar.current?.setBranchId(3);
+    });
 
     await waitFor(() => expect(mocks.clientPickerProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ branchId: 3 }),
     ));
   });
 
-  it('offers a branch change instead of a dead end when the branch has no open shift', async () => {
+  it('points an Admin at the top bar when the branch has no open shift', async () => {
     mocks.actor.current = { type: 'admin', accountId: 1 };
     mocks.getCurrentSession.mockResolvedValue(null);
+    sessionStorage.setItem('capella:pos-admin-branch', '2');
     renderView();
 
-    await screen.findByRole('option', { name: 'Main' });
-    fireEvent.change(await screen.findByLabelText('الفرع'), { target: { value: '2' } });
-
     expect(await screen.findByText('لا توجد وردية بيع متاحة لهذا الحساب')).toBeDefined();
-    expect(screen.getByLabelText('الفرع')).toBeDefined();
+    expect(screen.getByText(/اختر فرعًا آخر من الشريط العلوي/)).toBeDefined();
     expect(screen.getByRole('link', { name: 'فتح الوردية' }).getAttribute('href')).toBe('/');
   });
 
-  it('shows and retries an Admin branch-loading error', async () => {
+  it('asks an Admin for a branch in the top bar before selling', async () => {
     mocks.actor.current = { type: 'admin', accountId: 1 };
-    mocks.listBranches.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
+    mocks.listBranches.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({
       items: [{ id: 2, name: 'Main' }],
       meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
     });
     renderView();
 
-    expect(await screen.findByText('تعذر تحميل الفروع')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
-
-    expect(await screen.findByRole('option', { name: 'Main' })).toBeDefined();
+    // Without a branch there is nothing to sell for, so the prompt replaces the screen.
+    expect(await screen.findByText('اختر الفرع')).toBeDefined();
+    expect(screen.queryByLabelText('الفرع')).toBeNull();
+    expect(mocks.getCurrentSession).not.toHaveBeenCalled();
   });
 
   it('sends each service line to the employee chosen on that line', async () => {
@@ -828,15 +831,16 @@ describe('ERP service-sale view', () => {
     expect(queryClient.getQueryState(['catalog', 'services'])?.isInvalidated).toBe(true);
   });
 
-  it('shows feedback when an Admin has no branches', async () => {
+  it('tells an Admin the company has no branches', async () => {
     mocks.actor.current = { type: 'admin', accountId: 1 };
-    mocks.listBranches.mockResolvedValue({
+    // The top-bar picker reads the company's branches through the shared API client.
+    vi.spyOn(api, 'getPage').mockResolvedValue({
       items: [],
       meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 },
     });
     renderView();
 
-    expect(await screen.findByText('لا توجد فروع متاحة')).toBeDefined();
+    expect(await screen.findByText('لا توجد فروع')).toBeDefined();
   });
 
   it('submits immediately from the review-and-print button without a confirmation dialog', async () => {

@@ -26,6 +26,7 @@ vi.mock('../src/features/auth', () => ({
       ? { type: 'admin', accountId: 1 }
       : { type: 'cashier', accountId: 2, employeeId: 3 } },
   }),
+  useCanEdit: () => actor.current !== 'reception',
 }));
 vi.mock('../src/features/cashier-sessions', () => ({
   listCashierSessionBranches: listBranches,

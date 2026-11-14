@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { ApiError } from '../src/lib/api/client';
 
@@ -24,15 +24,28 @@ const pageOf = (items: unknown[], meta: Record<string, number> = {}) => ({ items
 function renderView() {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><CashierAccountsView /></QueryClientProvider>);
 }
+
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const rowOf = (username: string) => screen.getAllByText(username)[0]!.closest('tr')!;
+
+/** Row actions live in the "⋯" menu rather than as inline buttons. */
+const chooseAction = (username: string, action: string) => {
+  const existing = screen.queryByRole('menu');
+  if (!existing) {
+    fireEvent.click(within(rowOf(username)).getByRole('button', { name: `إجراءات ${username}` }));
+  }
+  fireEvent.click(screen.getByRole('menuitem', { name: action }));
+};
+
 async function edit() {
-  const row = (await screen.findByText('nasr')).closest('tr')!;
-  fireEvent.click(within(row).getByRole('button', { name: 'تعديل' }));
+  await screen.findAllByText('nasr');
+  chooseAction('nasr', 'تعديل');
   const dialog = screen.getByRole('dialog', { name: 'تعديل حساب الكاشير' });
   await waitFor(() => expect(within(dialog).getByRole('button', { name: 'حفظ التغييرات' }).hasAttribute('disabled')).toBe(false));
   return dialog;
 }
 async function create() {
-  fireEvent.click(screen.getByRole('button', { name: 'إضافة حساب' }));
+  fireEvent.click(screen.getByRole('button', { name: 'حساب جديد' }));
   const dialog = screen.getByRole('dialog', { name: 'إضافة حساب' });
   const branch = within(dialog).getByLabelText(/^الفرع/) as HTMLSelectElement;
   await waitFor(() => expect(branch.options.length).toBeGreaterThan(1));
@@ -44,6 +57,8 @@ async function create() {
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   vi.resetAllMocks();
+  window.history.replaceState({}, '', '/cashier-accounts');
+  sessionStorage.clear();
   mocks.listCashierAccounts.mockResolvedValue(pageOf([account, disabled]));
   mocks.saveCashierAccount.mockResolvedValue(account);
   mocks.listCashierSessionBranches.mockResolvedValue(pageOf([{ id: 3, name: account.branchName }, { id: 4, name: disabled.branchName }, { id: 5, name: 'فرع جديد' }, { id: 6, name: 'فرع آخر' }]));
@@ -68,11 +83,11 @@ describe('unified cashier account management', () => {
     mocks.listCashierAccounts.mockRejectedValue(new ApiError(500, { code: 'ERROR', message: 'تعذر الاتصال' }));
     renderView();
     expect(screen.getByRole('status', { name: 'جارٍ تحميل الحسابات…' })).toBeDefined();
-    expect(await screen.findByText('تعذر تحميل الحسابات')).toBeDefined();
+    expect(await screen.findByText('تعذر الاتصال')).toBeDefined();
     mocks.listCashierAccounts.mockResolvedValue(pageOf([]));
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
     expect(await screen.findByText('لا توجد حسابات فروع بعد')).toBeDefined();
-    expect(screen.getByRole('button', { name: 'إضافة حساب' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'إضافة أول حساب' })).toBeDefined();
   });
   test('edits username without employee selection while keeping a blank password', async () => {
     renderView();
@@ -99,14 +114,15 @@ describe('unified cashier account management', () => {
       account, { ...account, id: 8, username: 'desk', role: 'reception' as const },
     ]));
     renderView();
-    const desk = (await screen.findByText('desk')).closest('tr')!;
+    await screen.findAllByText('desk');
+    const desk = rowOf('desk');
     expect(within(desk).getByText('استقبال')).toBeDefined();
-    expect(within(screen.getByText('nasr').closest('tr')!).getByText('كاشير')).toBeDefined();
+    expect(within(rowOf('nasr')).getByText('كاشير')).toBeDefined();
   });
   test('creates a read-only reception login for a branch that already has a cashier', async () => {
     renderView();
-    await screen.findByText('nasr');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة حساب' }));
+    await screen.findAllByText('nasr');
+    fireEvent.click(screen.getByRole('button', { name: 'حساب جديد' }));
     const dialog = screen.getByRole('dialog', { name: 'إضافة حساب' });
     fireEvent.change(within(dialog).getByLabelText(/^نوع الحساب/), { target: { value: 'reception' } });
     const branch = within(dialog).getByLabelText(/^الفرع/) as HTMLSelectElement;
@@ -123,8 +139,8 @@ describe('unified cashier account management', () => {
   test('keeps the kind of an existing login fixed while editing it', async () => {
     mocks.listCashierAccounts.mockResolvedValue(pageOf([{ ...account, username: 'desk', role: 'reception' as const }]));
     renderView();
-    const row = (await screen.findByText('desk')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'تعديل' }));
+    await screen.findAllByText('desk');
+    chooseAction('desk', 'تعديل');
     const dialog = screen.getByRole('dialog', { name: 'تعديل حساب الاستقبال' });
     expect((within(dialog).getByLabelText(/^نوع الحساب/) as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(within(dialog).getByRole('button', { name: 'حفظ التغييرات' }));
@@ -140,7 +156,7 @@ describe('unified cashier account management', () => {
   test('shows branch load errors with retry before allowing creation', async () => {
     mocks.listCashierSessionBranches.mockRejectedValue(new ApiError(500, { code: 'ERROR', message: 'تعذر تحميل الفروع' }));
     renderView();
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة حساب' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حساب جديد' }));
     const dialog = screen.getByRole('dialog');
     expect(await within(dialog).findByText('تعذر تحميل الفروع')).toBeDefined();
     expect(within(dialog).getByRole('button', { name: 'حفظ الحساب' }).hasAttribute('disabled')).toBe(true);
@@ -167,29 +183,31 @@ describe('unified cashier account management', () => {
     mocks.setCashierAccountStatus.mockResolvedValue(account);
     mocks.deleteCashierAccount.mockResolvedValue(disabled);
     renderView();
-    const row = (await screen.findByText('nasr')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'تعطيل' }));
+    await screen.findAllByText('nasr');
+    chooseAction('nasr', 'تعطيل');
     expect(mocks.setCashierAccountStatus).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد التعطيل' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'تأكيد التعطيل' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(mocks.setCashierAccountStatus).toHaveBeenCalledWith(1, false);
-    fireEvent.click(within(screen.getByText('maadi').closest('tr')!).getByRole('button', { name: 'تفعيل' }));
+
+    chooseAction('maadi', 'تفعيل');
     await waitFor(() => expect(mocks.setCashierAccountStatus).toHaveBeenCalledWith(2, true));
-    fireEvent.click(within(row).getByRole('button', { name: 'حذف' }));
+
+    chooseAction('nasr', 'حذف');
     expect(mocks.deleteCashierAccount).not.toHaveBeenCalled();
     expect(screen.getByRole('dialog').textContent).toContain('الفواتير');
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(mocks.deleteCashierAccount).toHaveBeenCalledWith(1));
   });
   test('steps back when deleting the last account on a later page', async () => {
     mocks.listCashierAccounts.mockResolvedValue(pageOf([account], { total: 21, totalPages: 2 }));
     mocks.deleteCashierAccount.mockResolvedValue(account);
     renderView();
-    await screen.findByText('nasr');
+    await screen.findAllByText('nasr');
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => expect(mocks.listCashierAccounts.mock.calls.at(-1)?.[0]).toMatchObject({ page: 2 }));
-    fireEvent.click(within((await screen.findByText('nasr')).closest('tr')!).getByRole('button', { name: 'حذف' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تأكيد الحذف' }));
+    chooseAction('nasr', 'حذف');
+    fireEvent.click(await screen.findByRole('button', { name: 'تأكيد الحذف' }));
     await waitFor(() => expect(mocks.listCashierAccounts.mock.calls.at(-1)?.[0]).toMatchObject({ page: 1 }));
   });
 });

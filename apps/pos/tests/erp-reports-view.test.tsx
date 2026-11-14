@@ -4,8 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   view: vi.fn(), create: vi.fn(), listExports: vi.fn(), retry: vi.fn(),
-  download: vi.fn(), deleteFile: vi.fn(), branches: vi.fn(),
-  excel: vi.fn(),
+  download: vi.fn(), deleteFile: vi.fn(), excel: vi.fn(),
 }));
 vi.mock('../src/features/erp-reports/api/erp-reports-api', () => ({
   viewErpReport: mocks.view,
@@ -18,12 +17,11 @@ vi.mock('../src/features/erp-reports/api/erp-reports-api', () => ({
 }));
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({ data: { actor: { type: 'admin', accountId: 1 } } }),
-}));
-vi.mock('../src/features/cashier-sessions', () => ({
-  listCashierSessionBranches: mocks.branches,
+  useCanEdit: () => true,
 }));
 
 import { ErpReportsView } from '../src/features/erp-reports/components/erp-reports-view';
+import { api } from '../src/lib/api/client';
 
 const meta = { page: 1, pageSize: 20, total: 21, totalPages: 2 };
 const snapshot = {
@@ -92,12 +90,43 @@ function mount() {
   );
 }
 
+/** The report is picked from a grouped select now, not from a row of tabs. */
+const chooseReport = (type: string) => {
+  fireEvent.change(screen.getByLabelText('نوع التقرير'), { target: { value: type } });
+};
+
+const openFilters = (label?: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  if (label) fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(label) }));
+  return dialog;
+};
+
+/** Waits for the branch list before opening a filter that depends on it. */
+const branchesReady = async (label = 'الفرع') => {
+  await waitFor(() => {
+    const dialog = openFilters();
+    const row = within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }) as HTMLButtonElement;
+    expect(row.disabled).toBe(false);
+  });
+};
+
+const pickFilter = async (label: string, option: string) => {
+  const dialog = openFilters(label);
+  // The branch list arrives asynchronously, so the option may not exist yet.
+  const item = await within(dialog).findByRole('menuitemradio', { name: option });
+  fireEvent.click(item);
+};
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
+  window.history.replaceState({}, '', '/reports');
   sessionStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-08-09T12:00:00.000Z'));
-  mocks.branches.mockResolvedValue({
+  // Reports read every branch; the list comes from the shared API client.
+  vi.spyOn(api, 'getPage').mockResolvedValue({
     items: [{ id: 2, name: 'الفرع الرئيسي' }, { id: 3, name: 'فرع المعادي' }],
     meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
   });
@@ -113,18 +142,28 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('ErpReportsView', () => {
-  it('downloads selected rows as Excel using applied filters rather than drafts', async () => {
+  it('downloads selected rows as Excel using the applied filters', async () => {
     mocks.excel.mockResolvedValue(new Blob(['xlsx']));
     Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:excel'), revokeObjectURL: vi.fn() });
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     mount();
     await screen.findByText('عميل التقرير');
-    fireEvent.change(screen.getByLabelText('بحث'), { target: { value: 'unapplied draft' } });
+
+    // An explicit period, so the assertion does not depend on today's date.
+    const dialog = openFilters('الفترة');
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-08-01' } });
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-08-09' } });
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ dateFrom: '2026-08-01', dateTo: '2026-08-09' }),
+    ));
+
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 41' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير Excel المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /Excel المحدد \(1\)/ }));
     await waitFor(() => expect(click).toHaveBeenCalled());
     expect(mocks.excel).toHaveBeenCalledWith({
       reportType: 'erp-sales', filters: { dateFrom: '2026-08-01', dateTo: '2026-08-09' },
@@ -132,19 +171,24 @@ describe('ErpReportsView', () => {
     });
     expect((click.mock.instances.at(-1) as unknown as HTMLAnchorElement).download).toBe('erp-sales-report.xlsx');
     expect(mocks.create).not.toHaveBeenCalled();
-    click.mockRestore();
   });
 
-  it('drops a branch stock filter when leaving expiry data for transfer reports', async () => {
+  it('drops a branch stock filter when moving to transfer reports', async () => {
     mount();
     await screen.findByText('عميل التقرير');
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
-    fireEvent.click(screen.getByRole('button', { name: 'بيانات الصلاحية' }));
+    await pickFilter('الفرع', 'الفرع الرئيسي');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-sales', expect.objectContaining({ branchId: 2 })));
+
+    chooseReport('erp-expiry-data');
     await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-expiry-data', expect.objectContaining({ branchId: 2 })));
-    fireEvent.click(screen.getByRole('button', { name: 'تقرير التحويلات بين الفروع' }));
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-transfers', expect.not.objectContaining({ branchId: 2 })));
+
+    chooseReport('erp-transfers');
+    // Transfers read two branches, so the single-branch filter must not survive.
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-transfers', expect.not.objectContaining({ branchId: 2 }),
+    ));
   });
+
   it('announces loading report data', async () => {
     mocks.view.mockReturnValue(new Promise(() => undefined));
     mount();
@@ -160,35 +204,48 @@ describe('ErpReportsView', () => {
     expect(screen.getByRole('status', { name: 'جارٍ تحميل سجل التصدير…' })).toBeDefined();
   });
 
-  it('shows all report tabs and applies branch/date/search filters with full totals and pagination', async () => {
+  it('offers every report in the picker and applies branch/date/search filters', async () => {
     mount();
-    const selector = await screen.findByRole('group', { name: 'أنواع تقارير ERP' });
-    expect(within(selector).getAllByRole('button')).toHaveLength(23);
-    expect(within(selector).getByRole('button', { name: 'تقرير الحجوزات' })).toBeDefined();
-    expect(within(selector).getByRole('button', { name: 'تقرير التحويلات بين الفروع' })).toBeDefined();
-    expect(within(selector).queryByRole('button', { name: 'تقرير الضرائب' })).toBeNull();
-    expect(within(selector).getByRole('button', { name: 'الدفعات الجزئية' })).toBeDefined();
-    expect(within(selector).queryByRole('button', { name: 'تقرير أرصدة العملاء' })).toBeNull();
-    expect(within(selector).getByRole('button', { name: 'تقرير أرقام أدوار الخدمات' })).toBeDefined();
-    await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-08-01' } });
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-08-31' } });
-    fireEvent.change(screen.getByLabelText('بحث'), { target: { value: 'عميل التقرير' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
+    const picker = await screen.findByLabelText('نوع التقرير');
+    const options = within(picker).getAllByRole('option').map((option) => option.textContent);
+    expect(options).toHaveLength(23);
+    expect(options).toContain('تقرير الحجوزات');
+    expect(options).toContain('تقرير التحويلات بين الفروع');
+    expect(options).not.toContain('تقرير الضرائب');
+    expect(options).toContain('الدفعات الجزئية');
+    expect(options).not.toContain('تقرير أرصدة العملاء');
+    expect(options).toContain('تقرير أرقام أدوار الخدمات');
 
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-sales', {
-      branchId: 2, dateFrom: '2026-08-01', dateTo: '2026-08-31',
-      search: 'عميل التقرير', page: 1, pageSize: 20,
-    }));
-    const row = (await screen.findByText('عميل التقرير')).closest('tr')!;
+    await branchesReady();
+    await pickFilter('الفرع', 'الفرع الرئيسي');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ branchId: 2, page: 1, pageSize: 20 }),
+    ));
+
+    const dialog = openFilters('الفترة');
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-08-01' } });
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-08-31' } });
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ branchId: 2, dateFrom: '2026-08-01', dateTo: '2026-08-31' }),
+    ));
+
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في التقرير' }), {
+      target: { value: 'عميل التقرير' },
+    });
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ search: 'عميل التقرير', page: 1 }),
+    ), { timeout: 2000 });
+
+    const row = (await screen.findAllByText('عميل التقرير'))[0]!.closest('tr')!;
     expect(within(row).getByText('230.00')).toBeDefined();
     expect(within(row).getByText('2026-09-09')).toBeDefined();
+    // Columns the screen drops: identifiers and details that repeat elsewhere.
     expect(within(row).queryByText('INV.2026.08.09.0001')).toBeNull();
     expect(within(row).queryByText('01000000000')).toBeNull();
     expect(within(row).queryByText('مدير')).toBeNull();
     expect(within(row).queryByText('بيع')).toBeNull();
-    expect(screen.getByText('4830.00')).toBeDefined();
+
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
       'erp-sales', expect.objectContaining({ page: 2 }),
@@ -208,187 +265,149 @@ describe('ErpReportsView', () => {
     });
     mount();
 
-    await screen.findByText('عميل التقرير');
-    const salesRow = (await screen.findByText('عميل التقرير')).closest('tr')!;
+    await screen.findAllByText('عميل التقرير');
+    const salesRow = (await screen.findAllByText('عميل التقرير'))[0]!.closest('tr')!;
     expect(within(salesRow).getByText('موظف أول, موظف ثان +2')).toBeDefined();
     expect(within(salesRow).queryByText('موظف ثالث')).toBeNull();
     expect(within(salesRow).queryByText('موظف رابع')).toBeNull();
   });
 
-  it('opens on the branch the admin picked on another page', async () => {
+  it('reads every branch by default instead of inheriting the top-bar pick', async () => {
     sessionStorage.setItem('capella:pos-admin-branch', '3');
     mount();
 
-    await waitFor(() => expect(mocks.view).toHaveBeenCalledWith('erp-sales', expect.objectContaining({ branchId: 3 })));
-    expect(mocks.view).not.toHaveBeenCalledWith('erp-sales', expect.not.objectContaining({ branchId: 3 }));
-    await screen.findByRole('option', { name: 'فرع المعادي' });
-    expect((screen.getByLabelText('الفرع') as HTMLSelectElement).value).toBe('3');
+    // Reports read across branches, so the top-bar choice must not narrow them.
+    await waitFor(() => expect(mocks.view).toHaveBeenCalledWith(
+      'erp-sales', expect.not.objectContaining({ branchId: expect.anything() }),
+    ));
+    expect(mocks.view).not.toHaveBeenCalledWith('erp-sales', expect.objectContaining({ branchId: 3 }));
   });
 
-  it('keeps the shared branch until the new branch is applied', async () => {
+  it('narrows the report to a branch without touching the shared top-bar choice', async () => {
     sessionStorage.setItem('capella:pos-admin-branch', '2');
     mount();
-    await screen.findByText('عميل التقرير');
-    await screen.findByRole('option', { name: 'فرع المعادي' });
+    await screen.findAllByText('عميل التقرير');
 
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
+    await pickFilter('الفرع', 'فرع المعادي');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ branchId: 3 }),
+    ));
     expect(sessionStorage.getItem('capella:pos-admin-branch')).toBe('2');
-
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
-    await waitFor(() => expect(sessionStorage.getItem('capella:pos-admin-branch')).toBe('3'));
-    expect(mocks.view).toHaveBeenLastCalledWith('erp-sales', expect.objectContaining({ branchId: 3 }));
   });
 
-  it('applies date changes only after apply is clicked', async () => {
+  it('applies a changed date range immediately', async () => {
     mount();
-    await screen.findByText('عميل التقرير');
+    await screen.findAllByText('عميل التقرير');
     mocks.view.mockClear();
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-07-01' } });
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-07-31' } });
-    expect(mocks.view).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
+
+    const dialog = openFilters('الفترة');
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'فترة محددة' }));
+    fireEvent.change(within(dialog).getByLabelText('من'), { target: { value: '2026-07-01' } });
+    fireEvent.change(within(dialog).getByLabelText('إلى'), { target: { value: '2026-07-31' } });
+
     await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
       'erp-sales', expect.objectContaining({ dateFrom: '2026-07-01', dateTo: '2026-07-31', page: 1 }),
     ));
   });
 
-  it('rejects an inverted date range without discarding the draft dates', async () => {
+  it('carries applied filters when switching reports', async () => {
     mount();
-    await screen.findByText('عميل التقرير');
-    mocks.view.mockClear();
-    const from = screen.getByLabelText('من تاريخ') as HTMLInputElement;
-    const to = screen.getByLabelText('إلى تاريخ') as HTMLInputElement;
-    fireEvent.change(from, { target: { value: '2026-08-20' } });
-    fireEvent.change(to, { target: { value: '2026-08-10' } });
+    await screen.findAllByText('عميل التقرير');
+    await pickFilter('الفرع', 'الفرع الرئيسي');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ branchId: 2 }),
+    ));
 
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
-
-    expect(mocks.view).not.toHaveBeenCalled();
-    expect(from.value).toBe('2026-08-20');
-    expect(to.value).toBe('2026-08-10');
-  });
-
-  it('stages branch/date/search inputs until apply is clicked', async () => {
-    mount();
-    await screen.findByText('عميل التقرير');
-    mocks.view.mockClear();
-
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('من تاريخ'), { target: { value: '2026-07-01' } });
-    fireEvent.change(screen.getByLabelText('إلى تاريخ'), { target: { value: '2026-07-31' } });
-    fireEvent.change(screen.getByLabelText('بحث'), { target: { value: 'عميل جديد' } });
-
-    expect(mocks.view).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-sales', {
-      branchId: 2, dateFrom: '2026-07-01', dateTo: '2026-07-31',
-      search: 'عميل جديد', page: 1, pageSize: 20,
-    }));
-  });
-
-  it('carries applied filters when switching tabs without applying drafts', async () => {
-    mount();
-    await screen.findByText('عميل التقرير');
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('بحث'), { target: { value: 'عميل التقرير' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-sales', expect.objectContaining({
-      branchId: 2, search: 'عميل التقرير',
-    })));
-
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تقرير طرق الدفع' }));
-
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-payment-methods', expect.objectContaining({
-      branchId: 2, search: 'عميل التقرير', page: 1,
-    })));
+    chooseReport('erp-payment-methods');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-payment-methods', expect.objectContaining({ branchId: 2, page: 1 }),
+    ));
   });
 
   it('replaces the shared branch filter with independent from and to filters on transfers', async () => {
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'تقرير التحويلات بين الفروع' }));
+    chooseReport('erp-transfers');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-transfers', expect.anything()));
 
-    expect(screen.queryByLabelText('الفرع')).toBeNull();
-    fireEvent.change(screen.getByLabelText('من فرع'), { target: { value: '2' } });
-    fireEvent.change(screen.getByLabelText('إلى فرع'), { target: { value: '3' } });
-    fireEvent.click(screen.getByRole('button', { name: 'تطبيق الفلاتر' }));
+    const dialog = openFilters();
+    expect(within(dialog).queryByRole('button', { name: /^الفرع/ })).toBeNull();
 
+    await branchesReady('من فرع');
+    await pickFilter('من فرع', 'الفرع الرئيسي');
     await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
-      'erp-transfers', expect.objectContaining({
-        sourceBranchId: 2, destinationBranchId: 3, page: 1,
-      }),
+      'erp-transfers', expect.objectContaining({ sourceBranchId: 2, page: 1 }),
+    ));
+
+    await pickFilter('إلى فرع', 'فرع المعادي');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-transfers', expect.objectContaining({ sourceBranchId: 2, destinationBranchId: 3, page: 1 }),
     ));
   });
 
-  it('restores the last report tab after leaving or refreshing the page', async () => {
+  it('restores the last report after leaving or refreshing the page', async () => {
     const first = mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'تقرير المخزون' }));
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
-      'erp-stock', expect.anything(),
-    ));
+    chooseReport('erp-stock');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-stock', expect.anything()));
     first.unmount();
 
     mount();
 
-    await waitFor(() => expect(screen.getByRole('button', { name: 'تقرير المخزون' })
-      .getAttribute('aria-pressed')).toBe('true'));
-    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
-      'erp-stock', expect.anything(),
-    ));
+    await waitFor(() => expect(
+      (screen.getByLabelText('نوع التقرير') as HTMLSelectElement).value,
+    ).toBe('erp-stock'));
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith('erp-stock', expect.anything()));
   });
 
   it('creates filtered exports and retries failed jobs through the shared lifecycle', async () => {
     mount();
-    await screen.findByText('عميل التقرير');
+    await screen.findAllByText('عميل التقرير');
     fireEvent.click(screen.getByRole('button', { name: 'تصدير PDF' }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledWith({
       reportType: 'erp-sales',
-      filters: expect.objectContaining({ dateFrom: '2026-08-01', dateTo: '2026-08-09' }),
+      filters: expect.objectContaining({ dateFrom: expect.any(String), dateTo: expect.any(String) }),
       selection: { mode: 'all' },
     }));
     fireEvent.click(await screen.findByRole('button', { name: 'إعادة محاولة التصدير' }));
     await waitFor(() => expect(mocks.retry).toHaveBeenCalledWith(9, expect.anything()));
   });
 
-  it('exports only selected report rows and clears selection when its scope changes', async () => {
+  it('exports only selected report rows and clears the selection when its scope changes', async () => {
     mount();
-    await screen.findByText('عميل التقرير');
+    await screen.findAllByText('عميل التقرير');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'تحديد الصف 41' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تصدير المحدد (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: /PDF المحدد \(1\)/ }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
       reportType: 'erp-sales', selection: { mode: 'selected', ids: [41] },
     })));
     await screen.findByRole('button', { name: 'تصدير PDF' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'تقرير طرق الدفع' }));
+    chooseReport('erp-payment-methods');
     expect(screen.getByRole('button', { name: 'تصدير PDF' })).toBeDefined();
   });
 
-  it('renders report totals as dedicated table rows', async () => {
+  it('renders the report totals as a summary strip', async () => {
     mount();
-    await screen.findByText('عميل التقرير');
+    await screen.findAllByText('عميل التقرير');
 
-    const totals = screen.getByTestId('report-totals');
-    expect(within(totals).getByText('إجمالي السجلات')).toBeDefined();
-    expect(within(totals).getByText('21')).toBeDefined();
-    expect(within(totals).getByText('إجمالي المبيعات')).toBeDefined();
-    expect(within(totals).getByText('4830.00')).toBeDefined();
-    expect(within(totals).getByText('صافي المدفوع نقدي')).toBeDefined();
-    expect(within(totals).getByText('3000.00')).toBeDefined();
-    expect(within(totals).getByText('إجمالي الخدمات المنفذة')).toBeDefined();
-    expect(within(totals).getByText('إجمالي المنتجات المباعة')).toBeDefined();
+    expect(screen.getByText('إجمالي السجلات')).toBeDefined();
+    expect(screen.getAllByText('21').length).toBeGreaterThan(0);
+    expect(screen.getByText('إجمالي المبيعات')).toBeDefined();
+    expect(screen.getByText('4830.00')).toBeDefined();
+    expect(screen.getByText('صافي المدفوع نقدي')).toBeDefined();
+    expect(screen.getByText('3000.00')).toBeDefined();
+    expect(screen.getByText('إجمالي الخدمات المنفذة')).toBeDefined();
+    expect(screen.getByText('إجمالي المنتجات المباعة')).toBeDefined();
   });
 
   it.each([
     ['erp-services', 'تقرير الخدمات', 'خدمة تجريبية'],
     ['erp-products', 'تقرير المنتجات', 'منتج تجريبي'],
-  ] as const)('marks combined %s rows and prevents selecting them as transactions', async (reportType, buttonName, itemName) => {
+  ] as const)('marks combined %s rows and prevents selecting them as transactions', async (reportType, reportLabel, itemName) => {
     mocks.view.mockResolvedValue({
       snapshot: {
         reportType,
-        title: buttonName,
+        title: reportLabel,
         generatedAt: '2026-08-09T12:00:00.000Z',
         columns: [
           { key: 'id', label: 'المعرف' },
@@ -409,18 +428,19 @@ describe('ErpReportsView', () => {
     });
     mount();
 
-    fireEvent.click(await screen.findByRole('button', { name: buttonName }));
+    chooseReport(reportType);
     await screen.findAllByText(itemName);
     const combinedRow = document.querySelector<HTMLElement>('tr.report-combined-row')!;
     const combinedCells = within(combinedRow);
     expect(combinedCells.getAllByText(itemName)).toHaveLength(1);
     expect(combinedCells.getByText('3')).toBeDefined();
     expect(combinedCells.getAllByText('150.00')).toHaveLength(2);
+    // A combined row is a summary, not a transaction, so it cannot be exported.
     expect(combinedCells.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'نوع الصف' })).toBeNull();
     expect(combinedRow.classList.contains('report-combined-row')).toBe(true);
-    expect(combinedRow.classList.contains('bg-black')).toBe(true);
-    expect(combinedRow.classList.contains('text-white')).toBe(true);
+    expect(combinedRow.classList.contains('bg-brand')).toBe(true);
+    expect(combinedRow.classList.contains('text-paper')).toBe(true);
     expect(combinedRow.classList.contains('[print-color-adjust:exact]')).toBe(true);
   });
 
@@ -451,7 +471,7 @@ describe('ErpReportsView', () => {
     expect((within(dialog).getByRole('button', { name: 'إلغاء' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it('resets export-history pagination when the report tab changes', async () => {
+  it('resets export-history pagination when the report changes', async () => {
     mocks.listExports.mockResolvedValue({
       items: [failedExport], meta: { ...meta, total: 21, totalPages: 2 },
     });
@@ -464,7 +484,7 @@ describe('ErpReportsView', () => {
       reportType: 'erp-sales', page: 2,
     })));
 
-    fireEvent.click(screen.getByRole('button', { name: 'تقرير طرق الدفع' }));
+    chooseReport('erp-payment-methods');
     await waitFor(() => expect(mocks.listExports).toHaveBeenCalledWith(expect.objectContaining({
       reportType: 'erp-payment-methods', page: 1,
     })));

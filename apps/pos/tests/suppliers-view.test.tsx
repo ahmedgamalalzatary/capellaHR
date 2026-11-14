@@ -11,6 +11,7 @@ vi.mock('../src/features/auth', () => ({
     isSuccess: true,
     data: { actor: actor.current === 'admin' ? { type: 'admin', accountId: 1 } : { type: 'cashier', accountId: 2 } },
   }),
+  useCanEdit: () => actor.current !== 'reception',
 }));
 vi.mock('../src/features/catalog', () => ({ listCatalogBranches: mocks.branches }));
 vi.mock('../src/features/products/api/products-api', () => ({ listAllProducts: mocks.listProducts }));

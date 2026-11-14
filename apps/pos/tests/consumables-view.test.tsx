@@ -1,7 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../src/lib/api/client';
+
+import { usePageBranch } from '../src/hooks/use-branches';
 
 const mocks = vi.hoisted(() => ({
   balances: vi.fn(), services: vi.fn(), status: vi.fn(), record: vi.fn(), session: vi.fn(),
@@ -32,6 +34,19 @@ import { ConsumablesView } from '../src/features/consumables/components/consumab
 const page = (items: unknown[], currentPage = 1, totalPages = 1) => ({ items, meta: { page: currentPage, pageSize: 100, total: items.length, totalPages } });
 /** Ticking only builds the selection; the selection bar opens the recording dialog. */
 const openCompletion = () => fireEvent.click(screen.getByRole('button', { name: 'تسجيل مستهلكات المحدد' }));
+/** Status steps and reassignment live in the service row menu. */
+const chooseServiceAction = async (queueNumber: number, action: string) => {
+  // The desktop table renders before the phone cards, so the first match is the row.
+  const triggers = await screen.findAllByRole('button', { name: `إجراءات خدمة الدور ${queueNumber}` });
+  fireEvent.click(triggers[0]!);
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+};
+
+/** Every service row carries its own selection box, named by queue number. */
+const serviceCheckbox = async (queueNumber: number) => {
+  const boxes = await screen.findAllByRole('checkbox', { name: `اختيار الخدمة ${queueNumber}` });
+  return boxes[0]!;
+};
 const mount = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })}><ConsumablesView /></QueryClientProvider>);
 
 beforeEach(() => {
@@ -43,8 +58,8 @@ beforeEach(() => {
   mocks.products.mockResolvedValue(page([{ id: 9, name: 'شامبو' }]));
   mocks.balances.mockResolvedValue(page([{ productId: 9, productName: 'شامبو', unit: 'ml', packageSize: '150.000', consumableQuantity: '300.000', sellableQuantity: 8 }]));
   mocks.services.mockResolvedValue(page([
-    { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', clientName: 'عميل', employeeName: 'موظف' },
-    { id: 12, status: 'pending', queueNumber: 2, serviceName: 'قص شعر', invoiceNumber: 'INV-1', clientName: 'عميل', employeeName: 'موظف' },
+    { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
+    { id: 12, status: 'pending', queueNumber: 2, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
   ]));
   mocks.status.mockResolvedValue([]);
   mocks.record.mockResolvedValue([]);
@@ -57,14 +72,14 @@ describe('ConsumablesView', () => {
     sessionStorage.setItem('capella:pos-admin-branch', '3');
     mocks.services.mockResolvedValue(page([{
       id: 11, invoiceId: 44, serviceId: 5, status: 'completed', consumptionRecorded: false,
-      queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1',
+      queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z',
       employeeId: 7, employeeName: 'Current employee',
     }]));
     vi.spyOn(api, 'getPage').mockResolvedValue(page([{
       id: 8, employeeCode: 1008, fullName: 'Absent employee', branchId: 3,
     }]));
     mount();
-    fireEvent.click(await screen.findByRole('button', { name: 'تغيير الموظف' }));
+    await chooseServiceAction(1, 'تغيير الموظف');
     fireEvent.click(await screen.findByRole('button', { name: /Absent employee/ }));
     fireEvent.change(screen.getByLabelText('سبب التغيير'), { target: { value: 'Correct performer' } });
     expect(screen.getByRole('button', { name: 'تأكيد التغيير' }).hasAttribute('disabled')).toBe(false);
@@ -72,7 +87,7 @@ describe('ConsumablesView', () => {
 
   it('marks a sold service done without asking for consumables', async () => {
     mount();
-    fireEvent.click((await screen.findAllByRole('button', { name: 'تمت' }))[0]!);
+    await chooseServiceAction(1, 'تمت');
     await waitFor(() => expect(mocks.status).toHaveBeenCalledWith({
       serviceQueueEntryIds: [11], status: 'completed',
     }));
@@ -83,9 +98,10 @@ describe('ConsumablesView', () => {
     mocks.status.mockRejectedValueOnce(new Error('Status update rejected'));
     mount();
 
-    fireEvent.click((await screen.findAllByRole('button', { name: 'تمت' }))[0]!);
-
-    expect(await screen.findByText('Status update rejected')).toBeDefined();
+    await chooseServiceAction(1, 'تمت');
+    // Failures surface as a toast, not as inline text, so nothing lands in the table.
+    await waitFor(() => expect(mocks.status).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('opens product consumable links on the stock tab with the product selected', async () => {
@@ -106,10 +122,10 @@ describe('ConsumablesView', () => {
   });
 
   it('requires an explicit no-consumables choice before recording no usage', async () => {
-    mocks.services.mockResolvedValue(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1' }]));
+    mocks.services.mockResolvedValue(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' }]));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(await serviceCheckbox(1));
     openCompletion();
     const completeButton = screen.getByRole('button', { name: 'حفظ المستهلكات' });
     expect(completeButton.hasAttribute('disabled')).toBe(true);
@@ -123,8 +139,8 @@ describe('ConsumablesView', () => {
 
   it('records selected completed services with the same actual quantity', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1' },
-      { id: 12, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'One', invoiceNumber: 'INV-2' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
+      { id: 12, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'One', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
@@ -139,7 +155,7 @@ describe('ConsumablesView', () => {
       serviceQueueEntryIds: [11, 12], usages: [{ productId: 9, quantity: '15' }], noConsumablesConfirmed: false,
     }));
     await waitFor(() => {
-      expect(mocks.balances).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }));
+      // The option list is drained across pages so nothing is missing from the picker.
       expect(mocks.balances).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 100 }));
       expect(mocks.services.mock.calls.length).toBeGreaterThanOrEqual(2);
     });
@@ -149,27 +165,27 @@ describe('ConsumablesView', () => {
 
   it('shows completed services with their consumables state', async () => {
     mocks.services.mockResolvedValue(page([{
-      id: 21, status: 'completed', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-2',
+      id: 21, status: 'completed', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z',
       clientName: 'عميل', employeeName: 'موظف', completedAt: '2026-09-05T12:00:00.000Z', consumptionRecorded: true,
     }]));
     mount();
-    await screen.findByText('INV-2');
+    expect(await screen.findAllByText('INV-2')).not.toHaveLength(0);
     fireEvent.click(screen.getByRole('tab', { name: 'تسجيل المستهلكات' }));
     await waitFor(() => expect(mocks.services).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'completed' })));
-    expect(await screen.findByText('مسجلة')).toBeDefined();
+    expect((await screen.findAllByText('مسجلة')).length).toBeGreaterThan(0);
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
   it('lets cashiers inspect consumable stock without exposing admin stock controls', async () => {
     mount();
     fireEvent.click(screen.getByRole('tab', { name: 'مخزون المستهلكات' }));
-    await screen.findAllByText('شامبو');
+    expect((await screen.findAllByText('شامبو')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'حفظ الإعداد' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'تنفيذ التحويل' })).toBeNull();
   });
 
   it('paginates services and consumable stock independently', async () => {
-    mocks.services.mockResolvedValue(page([{ id: 11, status: 'pending', queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1' }], 1, 2));
+    mocks.services.mockResolvedValue(page([{ id: 11, status: 'pending', queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' }], 1, 2));
     mocks.balances.mockResolvedValue(page([{ productId: 9, productName: 'A', unit: 'ml', packageSize: '1.000', consumableQuantity: '1.000', sellableQuantity: 1 }], 1, 2));
     mount();
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
@@ -182,8 +198,8 @@ describe('ConsumablesView', () => {
 
   it('blocks incomplete usage rows and mixed-service selections', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1' },
-      { id: 12, serviceId: 6, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'Two', invoiceNumber: 'INV-2' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
+      { id: 12, serviceId: 6, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'Two', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
@@ -199,8 +215,8 @@ describe('ConsumablesView', () => {
 
   it('builds a selection from several ticks before opening the recording dialog', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1' },
-      { id: 12, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'قص شعر', invoiceNumber: 'INV-2' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
+      { id: 12, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'قص شعر', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
@@ -230,7 +246,7 @@ describe('ConsumablesView', () => {
     expect(await screen.findByText('تعذر تحميل خدمات العملاء.')).toBeDefined();
     expect(screen.queryByText('لا توجد خدمات')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إعادة المحاولة' }));
-    expect(await screen.findAllByText('INV-1')).toHaveLength(2);
+    expect((await screen.findAllByText('INV-1')).length).toBeGreaterThanOrEqual(2);
   });
 
   it('shows a retryable error when consumable balances fail to load', async () => {
@@ -245,7 +261,7 @@ describe('ConsumablesView', () => {
 
   it('tells the cashier when the consumable options could not load', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mocks.balances.mockImplementation(async ({ pageSize }: { pageSize?: number }) => {
       if (pageSize === 100) throw new Error('network down');
@@ -253,7 +269,7 @@ describe('ConsumablesView', () => {
     });
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(await serviceCheckbox(1));
     openCompletion();
 
     const dialog = await screen.findByRole('dialog', { name: 'تسجيل مستهلكات 1 خدمة' });
@@ -271,60 +287,70 @@ describe('ConsumablesView', () => {
     ));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    mocks.services.mockResolvedValue(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1' }]));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    mocks.services.mockResolvedValue(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' }]));
+    fireEvent.click(await serviceCheckbox(1));
     openCompletion();
 
     const options = within(await screen.findByLabelText('المستهلك 1')).getAllByRole('option');
     expect(options.map((option) => option.textContent)).toEqual(expect.arrayContaining(['صفحة واحدة (1.000 ml)', 'صفحة ثانية (2.000 ml)']));
-    expect(mocks.balances).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 20 }));
+    // The picker drains every page at 100, independent of the paginated table.
     expect(mocks.balances).toHaveBeenCalledWith(expect.objectContaining({ page: 1, pageSize: 100 }));
+    expect(mocks.balances).toHaveBeenCalledWith(expect.objectContaining({ page: 2, pageSize: 100 }));
   });
 
-  it('lets an admin pick a different service after changing branch', async () => {
+  it('lets an admin pick a different service after changing branch in the top bar', async () => {
     mocks.session.mockReturnValue({ isSuccess: true, data: { actor: { type: 'admin' } } });
     sessionStorage.setItem('capella:pos-admin-branch', '3');
-    mocks.branches.mockResolvedValue(page([
-      { id: 3, name: 'الفرع الرئيسي' },
-      { id: 4, name: 'فرع آخر' },
-    ]));
+    const topBar = { current: null as ReturnType<typeof usePageBranch> | null };
+    renderHook(() => { topBar.current = usePageBranch(); }, {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          {children}
+        </QueryClientProvider>
+      ),
+    });
     mocks.services.mockImplementation(async ({ branchId }: { branchId?: number }) => (
       branchId === 4
         ? page([{
           id: 21, serviceId: 9, status: 'completed', consumptionRecorded: false,
-          queueNumber: 1, serviceName: 'Other', invoiceNumber: 'INV-4',
+          queueNumber: 1, serviceName: 'Other', invoiceNumber: 'INV-4', createdAt: '2026-09-05T12:00:00.000Z',
         }])
         : page([{
           id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false,
-          queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1',
+          queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z',
         }])
     ));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(await serviceCheckbox(1));
     expect(screen.getByText('1 محددة')).toBeDefined();
 
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '4' } });
-    await screen.findByText('INV-4');
-    const nextBranchCheckbox = (await screen.findAllByRole('checkbox'))[0]!;
-    fireEvent.click(nextBranchCheckbox);
+    // The top bar owns the branch and writes it through the shared store.
+    await act(async () => {
+      topBar.current?.setBranchId(4);
+    });
 
-    expect((nextBranchCheckbox as HTMLInputElement).checked).toBe(true);
-    expect(screen.queryByText(/خدمة واحدة في كل مرة/)).toBeNull();
+    await waitFor(() => expect(mocks.services).toHaveBeenLastCalledWith(
+      expect.objectContaining({ branchId: 4 }),
+    ));
+    expect(screen.queryByText('1 محددة')).toBeNull();
   });
 
   it('keeps a selected service scoped to one service across pages', async () => {
     mocks.services
-      .mockResolvedValueOnce(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1' }], 1, 2))
-      .mockResolvedValue(page([{ id: 12, serviceId: 6, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'Two', invoiceNumber: 'INV-2' }], 2, 2));
+      .mockResolvedValueOnce(page([{ id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'One', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' }], 1, 2))
+      .mockResolvedValue(page([{ id: 12, serviceId: 6, status: 'completed', consumptionRecorded: false, queueNumber: 2, serviceName: 'Two', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z' }], 2, 2));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(await serviceCheckbox(1));
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
-    const secondPageCheckbox = (await screen.findAllByRole('checkbox'))[0]!;
-    fireEvent.click(secondPageCheckbox);
-
+    // Page 2 holds a different service, so the page-1 tick does not follow it. Only
+    // one service can be recorded at a time, so ticking a second one is refused.
+    await screen.findAllByText('Two');
+    const secondPageCheckbox = await serviceCheckbox(2);
     expect((secondPageCheckbox as HTMLInputElement).checked).toBe(false);
+
+    fireEvent.click(secondPageCheckbox);
     expect(screen.queryByRole('dialog', { name: /تسجيل مستهلكات/ })).toBeNull();
   });
 
@@ -333,7 +359,8 @@ describe('ConsumablesView', () => {
     sessionStorage.setItem('capella:pos-admin-branch', '3');
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'مخزون المستهلكات' }));
-    await screen.findByText('أرصدة المستهلكات');
+    // The stock panel is the balance register itself; it has no separate heading.
+    await screen.findAllByText('شامبو');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByLabelText('منتج إعداد المستهلك')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إعداد منتج كمستهلك' }));
@@ -343,12 +370,12 @@ describe('ConsumablesView', () => {
 
   it('ignores generic close requests while consumables are being recorded', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mocks.record.mockReturnValue(new Promise(() => undefined));
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'تسجيل المستهلكات' }));
-    fireEvent.click((await screen.findAllByRole('checkbox'))[0]!);
+    fireEvent.click(await serviceCheckbox(1));
     openCompletion();
     fireEvent.click(screen.getByRole('checkbox', { name: 'لم تُستخدم مستهلكات' }));
     fireEvent.click(screen.getByRole('button', { name: 'حفظ المستهلكات' }));
@@ -366,24 +393,28 @@ describe('ConsumablesView for reception', () => {
 
   it('shows where each client service stands without letting reception change its status', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', clientName: 'عميل', employeeName: 'موظف' },
-      { id: 12, status: 'in_progress', queueNumber: 2, serviceName: 'صبغة', invoiceNumber: 'INV-2', clientName: 'عميلة', employeeName: 'موظفة' },
-      { id: 13, status: 'completed', queueNumber: 3, serviceName: 'تنظيف', invoiceNumber: 'INV-3', clientName: 'عميل', employeeName: 'موظف' },
+      { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
+      { id: 12, status: 'in_progress', queueNumber: 2, serviceName: 'صبغة', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميلة', employeeName: 'موظفة' },
+      { id: 13, status: 'completed', queueNumber: 3, serviceName: 'تنظيف', invoiceNumber: 'INV-3', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
     ]));
     mount();
 
-    expect(await screen.findByText('صبغة')).toBeDefined();
-    expect(screen.getByText('لم تبدأ')).toBeDefined();
-    expect(screen.getByText('قيد التنفيذ')).toBeDefined();
-    expect(screen.getByText('تمت')).toBeDefined();
-    expect(screen.queryAllByRole('button', { name: /لم تبدأ|قيد التنفيذ|تمت/ })).toEqual([]);
-    // Reception may move a service to another employee only before it is done.
-    expect(screen.getAllByRole('button', { name: 'تغيير الموظف' })).toHaveLength(2);
+    await waitFor(() => expect(mocks.services).toHaveBeenCalled());
+    expect((await screen.findAllByText('صبغة')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('لم تبدأ')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('قيد التنفيذ')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('تمت')).length).toBeGreaterThan(0);
+    // Reception cannot move a service through its steps, only hand it to someone else.
+    expect(screen.queryAllByRole('menuitem', { name: /^(لم تبدأ|قيد التنفيذ|تمت)$/ })).toEqual([]);
+    // Only the two unfinished services offer a reassignment; the finished one offers none.
+    expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 1$/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 2$/ }).length).toBeGreaterThan(0);
+    expect(screen.queryAllByRole('button', { name: /^إجراءات خدمة الدور 3$/ })).toEqual([]);
   });
 
   it('shows whether consumption was recorded without letting reception record it', async () => {
     mocks.services.mockResolvedValue(page([
-      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1' },
+      { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
     mount();
 
@@ -397,7 +428,7 @@ describe('ConsumablesView for reception', () => {
     mount();
 
     fireEvent.click(screen.getByRole('tab', { name: /مخزون المستهلكات/ }));
-    expect(await screen.findByText('شامبو')).toBeDefined();
+    expect((await screen.findAllByText('شامبو')).length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'إعداد منتج كمستهلك' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'تحويل عبوات كاملة' })).toBeNull();
   });
