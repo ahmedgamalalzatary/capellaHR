@@ -13,7 +13,9 @@ import {
   invoices,
   serviceQueueEntries,
 } from '@capella/database/schema';
-import { and, asc, countDistinct, eq, gt, gte, inArray, like, lt, or, sql } from 'drizzle-orm';
+import {
+  and, asc, count, countDistinct, desc, eq, exists, gt, gte, inArray, like, lt, or, sql,
+} from 'drizzle-orm';
 
 import type { ReverseInvoiceOperation } from '../sales/index.js';
 import { planBookingCancellation } from './booking-cancellation-plan.js';
@@ -185,6 +187,95 @@ const bookingPaymentsTotals = async (
     totals.set(row.bookingId!, entry);
   }
   return totals;
+};
+
+const bookingListColumns = {
+  id: erpBookings.id,
+  branchId: erpBookings.branchId,
+  clientId: clients.id,
+  clientName: clients.fullName,
+  clientPhone: clients.phone,
+  scheduledAt: erpBookings.scheduledAt,
+  status: erpBookings.status,
+  note: erpBookings.note,
+  createdAt: erpBookings.createdAt,
+  updatedAt: erpBookings.updatedAt,
+};
+
+interface BookingListRow {
+  id: number;
+  branchId: number;
+  clientId: number;
+  clientName: string | null;
+  clientPhone: string | null;
+  scheduledAt: Date;
+  status: (typeof erpBookings.$inferSelect)['status'];
+  note: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+/** Services, preferred employees, invoice links and money for a set of booking rows (one query each). */
+const toBookingRecords = async (database: Database, branchId: number, rows: BookingListRow[]) => {
+  if (rows.length === 0) return [];
+  const bookingIds = rows.map(({ id }) => id);
+  const services = await database.select({
+    bookingId: erpBookingServices.bookingId,
+    serviceId: erpBookingServices.serviceId,
+    serviceName: erpServices.name,
+    servicePrice: erpServices.price,
+    employeeId: employees.id,
+    employeeName: employees.fullName,
+    status: erpBookingServices.status,
+    invoiceId: erpBookingServices.invoiceId,
+    invoiceNumber: invoices.invoiceNumber,
+    queueStatus: serviceQueueEntries.status,
+  }).from(erpBookingServices)
+    .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
+    .leftJoin(employees, eq(employees.id, erpBookingServices.preferredEmployeeId))
+    .leftJoin(invoices, and(
+      eq(invoices.id, erpBookingServices.invoiceId),
+      eq(invoices.branchId, erpBookingServices.branchId),
+    ))
+    .leftJoin(serviceQueueEntries, eq(serviceQueueEntries.invoiceLineId, erpBookingServices.invoiceLineId))
+    .where(and(eq(erpBookingServices.branchId, branchId), inArray(erpBookingServices.bookingId, bookingIds)))
+    .orderBy(asc(erpBookingServices.id));
+  const servicesByBooking = new Map<number, typeof services>();
+  for (const service of services) {
+    const list = servicesByBooking.get(service.bookingId) ?? [];
+    list.push(service);
+    servicesByBooking.set(service.bookingId, list);
+  }
+  const totalsByBooking = await bookingPaymentsTotals(database, branchId, bookingIds);
+  return rows.map((row) => {
+    const bookingServices = servicesByBooking.get(row.id) ?? [];
+    return {
+      id: row.id,
+      branchId: row.branchId,
+      client: { id: row.clientId, fullName: row.clientName, phone: row.clientPhone },
+      scheduledAt: row.scheduledAt,
+      status: row.status,
+      note: row.note,
+      money: buildBookingMoney({
+        ...(totalsByBooking.get(row.id) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n }),
+        pendingValueTotal: sumServicePrices(
+          bookingServices.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
+        ),
+      }),
+      services: bookingServices.map((service) => ({
+        serviceId: service.serviceId,
+        serviceName: service.serviceName,
+        servicePrice: service.servicePrice,
+        preferredEmployee: service.employeeId === null ? null : { id: service.employeeId, name: service.employeeName ?? '' },
+        status: service.status,
+        invoiceId: service.invoiceId,
+        invoiceNumber: service.invoiceNumber,
+        queueStatus: service.queueStatus,
+      })),
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  });
 };
 
 const hydrate = async (
@@ -657,83 +748,52 @@ export const createDrizzleBookingRepository = (
   async listDay(branchId, date) {
     const start = startOfCairoDate(date);
     const end = startOfCairoDate(nextDate(date));
-    const rows = await database.select({
-      id: erpBookings.id,
-      branchId: erpBookings.branchId,
-      clientId: clients.id,
-      clientName: clients.fullName,
-      clientPhone: clients.phone,
-      scheduledAt: erpBookings.scheduledAt,
-      status: erpBookings.status,
-      note: erpBookings.note,
-      createdAt: erpBookings.createdAt,
-      updatedAt: erpBookings.updatedAt,
-    }).from(erpBookings).innerJoin(clients, eq(clients.id, erpBookings.clientId)).where(and(
-      eq(erpBookings.branchId, branchId),
-      gte(erpBookings.scheduledAt, start),
-      lt(erpBookings.scheduledAt, end),
-    )).orderBy(asc(erpBookings.scheduledAt), asc(erpBookings.id));
-    if (rows.length === 0) return [];
-    const bookingIds = rows.map(({ id }) => id);
-    const services = await database.select({
-      bookingId: erpBookingServices.bookingId,
-      serviceId: erpBookingServices.serviceId,
-      serviceName: erpServices.name,
-      servicePrice: erpServices.price,
-      employeeId: employees.id,
-      employeeName: employees.fullName,
-      status: erpBookingServices.status,
-      invoiceId: erpBookingServices.invoiceId,
-      invoiceNumber: invoices.invoiceNumber,
-      queueStatus: serviceQueueEntries.status,
-    }).from(erpBookingServices)
-      .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
-      .leftJoin(employees, eq(employees.id, erpBookingServices.preferredEmployeeId))
-      .leftJoin(invoices, and(
-        eq(invoices.id, erpBookingServices.invoiceId),
-        eq(invoices.branchId, erpBookingServices.branchId),
-      ))
-      .leftJoin(serviceQueueEntries, eq(serviceQueueEntries.invoiceLineId, erpBookingServices.invoiceLineId))
-      .where(and(eq(erpBookingServices.branchId, branchId), inArray(erpBookingServices.bookingId, bookingIds)))
-      .orderBy(asc(erpBookingServices.id));
-    const servicesByBooking = new Map<number, typeof services>();
-    for (const service of services) {
-      const list = servicesByBooking.get(service.bookingId) ?? [];
-      list.push(service);
-      servicesByBooking.set(service.bookingId, list);
-    }
-    const totalsByBooking = await bookingPaymentsTotals(database, branchId, bookingIds);
-    return rows.map((row) => {
-      const bookingServices = servicesByBooking.get(row.id) ?? [];
-      return {
-        id: row.id,
-        branchId: row.branchId,
-        client: { id: row.clientId, fullName: row.clientName, phone: row.clientPhone },
-        scheduledAt: row.scheduledAt,
-        status: row.status,
-        note: row.note,
-        money: buildBookingMoney({
-          ...(totalsByBooking.get(row.id) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n }),
-          pendingValueTotal: sumServicePrices(
-            bookingServices.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
-          ),
-        }),
-        services: bookingServices.map((service) => ({
-          serviceId: service.serviceId,
-          serviceName: service.serviceName,
-          servicePrice: service.servicePrice,
-          preferredEmployee: service.employeeId === null ? null : { id: service.employeeId, name: service.employeeName ?? '' },
-          status: service.status,
-          invoiceId: service.invoiceId,
-          invoiceNumber: service.invoiceNumber,
-          queueStatus: service.queueStatus,
-        })),
-        createdAt: row.createdAt,
-        updatedAt: row.updatedAt,
-      };
-    });
+    const rows = await database.select(bookingListColumns)
+      .from(erpBookings).innerJoin(clients, eq(clients.id, erpBookings.clientId)).where(and(
+        eq(erpBookings.branchId, branchId),
+        gte(erpBookings.scheduledAt, start),
+        lt(erpBookings.scheduledAt, end),
+      )).orderBy(asc(erpBookings.scheduledAt), asc(erpBookings.id));
+    return toBookingRecords(database, branchId, rows);
   },
 
+  async listPage(branchId, query) {
+    const escaped = query.search?.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+    const where = and(
+      eq(erpBookings.branchId, branchId),
+      query.from ? gte(erpBookings.scheduledAt, startOfCairoDate(query.from)) : undefined,
+      query.to ? lt(erpBookings.scheduledAt, startOfCairoDate(nextDate(query.to))) : undefined,
+      query.status ? eq(erpBookings.status, query.status) : undefined,
+      query.employeeId === undefined ? undefined : exists(database.select({ id: erpBookingServices.id })
+        .from(erpBookingServices).where(and(
+          eq(erpBookingServices.bookingId, erpBookings.id),
+          eq(erpBookingServices.preferredEmployeeId, query.employeeId),
+        ))),
+      // A client's booking by their name or phone, or by the invoice it became.
+      escaped ? or(
+        like(clients.fullName, `%${escaped}%`),
+        like(clients.phone, `%${escaped}%`),
+        exists(database.select({ id: erpBookingServices.id }).from(erpBookingServices)
+          .innerJoin(invoices, and(
+            eq(invoices.id, erpBookingServices.invoiceId),
+            eq(invoices.branchId, erpBookingServices.branchId),
+          ))
+          .where(and(
+            eq(erpBookingServices.bookingId, erpBookings.id),
+            like(invoices.invoiceNumber, `%${escaped}%`),
+          ))),
+      ) : undefined,
+    );
+    const [{ total = 0 } = { total: 0 }] = await database.select({ total: count() })
+      .from(erpBookings).innerJoin(clients, eq(clients.id, erpBookings.clientId)).where(where);
+    const order = query.dir === 'desc'
+      ? [desc(erpBookings.scheduledAt), desc(erpBookings.id)]
+      : [asc(erpBookings.scheduledAt), asc(erpBookings.id)];
+    const rows = await database.select(bookingListColumns)
+      .from(erpBookings).innerJoin(clients, eq(clients.id, erpBookings.clientId)).where(where)
+      .orderBy(...order).limit(query.pageSize).offset((query.page - 1) * query.pageSize);
+    return { items: await toBookingRecords(database, branchId, rows), total };
+  },
   async hasAny(branchId) {
     const row = await database.select({ id: erpBookings.id }).from(erpBookings)
       .where(eq(erpBookings.branchId, branchId)).limit(1);

@@ -13,7 +13,7 @@ export const storedPaymentLabels: Record<PaymentMethod | 'booking_credit', strin
   booking_credit: 'مدفوع من المقدم',
 };
 
-export const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+export const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo',
   dateStyle: 'medium',
   timeStyle: 'short',

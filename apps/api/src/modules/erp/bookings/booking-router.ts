@@ -3,6 +3,7 @@ import {
   bookingServiceParamsSchema,
   cancelBookingServicesSchema,
   createBookingSchema,
+  listBookingsPageQuerySchema,
   listBookingsQuerySchema,
   recordBookingPaymentSchema,
   rescheduleBookingSchema,
@@ -84,6 +85,22 @@ export const createErpBookingsRouter = (service: BookingService) => {
       response.json({ data: await service.listDay(actorFrom(response), query) });
     } catch (cause) { handle(cause, response); }
   });
+  router.get('/list', async (request, response) => {
+    try {
+      const query = listBookingsPageQuerySchema.parse(request.query);
+      const result = await service.listPage(actorFrom(response), query);
+      response.json({
+        data: result.items,
+        meta: {
+          page: query.page,
+          pageSize: query.pageSize,
+          total: result.total,
+          totalPages: Math.ceil(result.total / query.pageSize),
+        },
+      });
+    } catch (cause) { handle(cause, response); }
+  });
+
   router.get('/exists', async (request, response) => {
     try {
       const branchId = request.query.branchId === undefined ? undefined : bookingIdParamsSchema.shape.id.parse(request.query.branchId);

@@ -10,7 +10,8 @@ export const salesQueryKeys = {
     branchId: number | undefined,
     page: number,
     search?: string,
-    filters?: InvoiceHistoryFilterValues,
+    /** `refundable` keeps the refunds list apart from the history list for the same filters. */
+    filters?: InvoiceHistoryFilterValues & { refundable?: boolean },
   ) => (
     ['erp-sales', 'invoices', branchId ?? null, page, search ?? null, filters ?? null] as const
   ),

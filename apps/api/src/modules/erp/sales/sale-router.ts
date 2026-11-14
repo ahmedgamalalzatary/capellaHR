@@ -141,6 +141,7 @@ export const createErpSalesRouter = (service: SaleService) => {
           pageSize: query.pageSize,
           total: result.total,
           totalPages: Math.ceil(result.total / query.pageSize),
+          ...('summary' in result ? { summary: result.summary } : {}),
         },
       });
     } catch (error) {

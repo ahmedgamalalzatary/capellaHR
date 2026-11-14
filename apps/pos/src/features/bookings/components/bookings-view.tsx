@@ -3,26 +3,37 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Trash2, Wallet, X } from 'lucide-react';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { Badge, Button, buttonVariants, Card, CardContent, ConfirmDialog, EmptyState, Input, PageHeader, Select } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  buttonVariants,
+  cairoToday,
+  Card,
+  CardContent,
+  cn,
+  ConfirmDialog,
+  EmptyState,
+  Input,
+  PageHeader,
+  SearchInput,
+  Select,
+  useListState,
+  useTickingNow,
+} from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
 import type { BookingRefundInput, PaymentMethod } from '@capella/contracts';
 
 import { useCanEdit, useSession } from '@/features/auth';
-import {
-  cashierSessionQueryKeys,
-  getCurrentCashierSession,
-  listCashierSessionBranches,
-} from '@/features/cashier-sessions';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
+import { cashierSessionQueryKeys, getCurrentCashierSession } from '@/features/cashier-sessions';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { notifyError, notifySuccess } from '@/lib/notify';
-import { useTickingNow } from '@/lib/use-ticking-now';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 
 import {
   cancelBookingServices,
@@ -38,8 +49,10 @@ import {
 } from '../api/bookings-api';
 import { canCancelBookingService, excessAfterCancelling } from '../booking-money';
 import { isOverdueBooked, orderBookingsForDiary } from '../order-bookings';
+import { BOOKINGS_PAGE_DEFAULTS, bookingDay, bookingStatusLabel, bookingStatusTone } from '../booking-labels';
 import { bookingQueryKeys } from '../query-keys';
 import { BookingForm } from './booking-form';
+import { BookingsListPanel } from './bookings-list-panel';
 import { BookingPaymentDialog, BookingRefundConfirm, RescheduleDialog } from './booking-money-dialogs';
 
 const moveDate = (date: string, days: number) => {
@@ -47,22 +60,12 @@ const moveDate = (date: string, days: number) => {
   const moved = new Date(Date.UTC(year, month - 1, day + days));
   return moved.toISOString().slice(0, 10);
 };
-const time = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const time = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit',
 }).format(new Date(value));
 const clientName = (booking: BookingDto) => (
   booking.client.fullName ?? booking.client.phone ?? 'عميل'
 );
-const statusLabel = {
-  booked: 'محجوز', arrived: 'وصل', converted: 'تم البيع', cancelled: 'ملغي', no_show: 'لم يحضر',
-} as const;
-const statusTone = {
-  booked: 'warning',
-  arrived: 'success',
-  converted: 'success',
-  cancelled: 'danger',
-  no_show: 'danger',
-} as const;
 
 type BookingService = BookingDto['services'][number];
 const serviceStateLabel = (service: BookingService) => {
@@ -78,8 +81,7 @@ type Cancelling =
   | { bookingId: number; kind: 'cancelled' | 'no_show' }
   | { bookingId: number; kind: 'service'; serviceId: number };
 
-const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
-const dayHeading = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const dayHeading = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric',
 }).format(new Date(`${value}T00:00:00Z`));
 
@@ -90,31 +92,31 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
   // Cashier and Reception both work in their own branch; Reception only reads.
   const ownBranch = actor?.type === 'cashier' || actor?.type === 'reception';
   const canEdit = useCanEdit();
-  const [date, setDate] = useState(initialDate);
+  const list = useListState(BOOKINGS_PAGE_DEFAULTS);
+  const view = list.values.view === 'all' ? 'all' : 'day';
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(list.values.day) ? list.values.day : initialDate;
+  // The diary day lives in the address, so refresh and Back return to the same day.
+  const setDate = (next: string) => list.set({ day: next === initialDate ? '' : next });
+  const [highlightId, setHighlightId] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<BookingDto | null>(null);
-  const { branchId: adminBranchId, setBranchId: setAdminBranchId } = useAdminBranch();
+  const { branchId, ready: branchReady } = usePageBranch();
   const [error, setError] = useState<string>();
   const [confirming, setConfirming] = useState<Cancelling | null>(null);
   const [paying, setPaying] = useState<number | null>(null);
   const [moving, setMoving] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<BookingDto | null>(null);
 
-  const branchId = actor?.type === 'admin' ? adminBranchId : undefined;
-  const branches = useQuery({
-    queryKey: ['booking-branches'],
-    queryFn: () => fetchAllPages((page) => listCashierSessionBranches(page)),
-    enabled: actor?.type === 'admin',
-  });
   const diary = useQuery({
     queryKey: bookingQueryKeys.day(date, branchId),
     queryFn: () => listBookings({ date, ...(branchId === undefined ? {} : { branchId }) }),
-    enabled: ownBranch || branchId !== undefined,
+    enabled: view === 'day' && (ownBranch || branchId !== undefined),
   });
   const employees = useQuery({
     queryKey: ['erp-bookings', 'employee-options', branchId ?? 'own'],
     queryFn: () => listBookingEmployeeOptions(branchId),
-    enabled: canEdit && (ownBranch || branchId !== undefined),
+    // Also the options of the all-bookings employee filter.
+    enabled: (canEdit || view === 'all') && (ownBranch || branchId !== undefined),
   });
   // Money moves through the open shift's drawer; without one, paying and
   // refunding are unavailable.
@@ -210,6 +212,11 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
       notifyError(cause, message);
     },
   });
+  // A booking opened from the all-bookings list is brought into view once its day has loaded.
+  useEffect(() => {
+    if (highlightId === null || view !== 'day' || !diary.data) return;
+    document.getElementById(`booking-${highlightId}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [highlightId, view, diary.data]);
   const now = useTickingNow();
   const overdueCount = diary.data?.filter((booking) => isOverdueBooked(booking, now)).length ?? 0;
   const orderedBookings = diary.data ? orderBookingsForDiary(diary.data, now) : [];
@@ -230,27 +237,26 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
   return <section className="space-y-5">
     <PageHeader
       title="دفتر المواعيد"
-      description="مواعيد الفرع يومًا بيوم."
+      description="مواعيد الفرع يومًا بيوم، وكل الحجوزات للبحث عن أي موعد."
       {...(canEdit ? { actions: <Button disabled={actor?.type === 'admin' && branchId === undefined} onClick={() => setCreating(true)}><CalendarPlus className="size-4" />حجز جديد</Button> } : {})}
     />
-    {actor?.type === 'admin' ? <Select
-      aria-label="الفرع"
-      className="max-w-sm"
-      disabled={branches.isPending || branches.isError}
-      value={branchId ?? ''}
-      onChange={(event) => setAdminBranchId(event.target.value ? Number(event.target.value) : undefined)}
-    >
-      <option value="">اختر الفرع</option>
-      {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-    </Select> : null}
-    {actor?.type === 'admin' && branches.isError ? (
-      <Notice tone="danger" role="alert">
-        <p>تعذر تحميل الفروع.</p>
-        <Button variant="secondary" size="sm" className="mt-2" onClick={() => void branches.refetch()}>
-          إعادة المحاولة
-        </Button>
-      </Notice>
-    ) : null}
+    <div role="tablist" aria-label="عرض الحجوزات" className="inline-flex gap-1 rounded-control border border-line bg-paper p-1">
+      {([['day', 'دفتر اليوم'], ['all', 'كل الحجوزات']] as const).map(([key, label]) => (
+        <button
+          key={key}
+          type="button"
+          role="tab"
+          aria-selected={view === key}
+          onClick={() => list.set({ view: key })}
+          className={cn(
+            'min-h-11 rounded-control px-4 text-sm font-medium transition-colors',
+            view === key ? 'bg-brand text-paper' : 'text-muted hover:bg-gold-soft hover:text-ink',
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
     {error ? <Notice tone="danger">{error}</Notice> : null}
     {shift.isError ? (
       // Not the same as "no open shift": paying and refunding stay off until the
@@ -262,6 +268,26 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
         </Button>
       </Notice>
     ) : null}
+    {!branchReady ? <Card><BranchRequired what="المواعيد" /></Card> : view === 'all' ? (
+      <BookingsListPanel
+        list={list}
+        branchId={branchId}
+        ready={branchReady}
+        employees={employees.data}
+        onOpenInDiary={(booking) => {
+          list.set({ view: 'day', day: bookingDay(booking.scheduledAt) === initialDate ? '' : bookingDay(booking.scheduledAt) });
+          setHighlightId(booking.id);
+        }}
+      />
+    ) : <>
+    {/* Searching finds a booking on any day, so it opens the all-bookings view. */}
+    <SearchInput
+      label="بحث في كل الحجوزات"
+      placeholder="ابحث عن حجز في أي يوم: اسم العميل أو هاتفه أو رقم الفاتورة"
+      value=""
+      onChange={(q) => { if (q) list.set({ q, view: 'all' }); }}
+      className="max-w-xl"
+    />
     <Card className="shadow-card"><CardContent className="flex items-center justify-between gap-3 p-4">
       <Button variant="secondary" aria-label="اليوم السابق" onClick={() => setDate(moveDate(date, -1))}>
         <ChevronRight className="size-4" />
@@ -286,21 +312,20 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
         <ChevronLeft className="size-4" />
       </Button>
     </CardContent></Card>
-    {actor?.type === 'admin' && branchId === undefined ? <EmptyState title="اختر فرعًا لعرض مواعيده" />
-      : diary.isPending ? <LoadingState label="جارٍ تحميل المواعيد…" />
+    {diary.isPending ? <LoadingState label="جارٍ تحميل المواعيد…" />
       : diary.isError ? <EmptyState title="تعذر تحميل المواعيد" action={<Button onClick={() => void diary.refetch()}>إعادة المحاولة</Button>} />
       : diary.data?.length === 0 ? <EmptyState title="لا توجد مواعيد في هذا اليوم" />
-      : <div className="space-y-3">{orderedBookings.map((booking, index) => <div key={booking.id} className="space-y-3">
-          {index === 0 && overdueCount > 0 ? <h2 className="font-semibold text-danger">لم يحضروا بعد</h2> : null}
-          {index === overdueCount && overdueCount > 0 ? <h2 className="font-semibold">المواعيد الأخرى</h2> : null}
-          <Card className="overflow-hidden shadow-card">
+      : <div className="grid gap-3 xl:grid-cols-2">{orderedBookings.map((booking, index) => <div key={booking.id} className="contents">
+          {index === 0 && overdueCount > 0 ? <h2 className="font-semibold text-danger xl:col-span-2">لم يحضروا بعد</h2> : null}
+          {index === overdueCount && overdueCount > 0 ? <h2 className="font-semibold xl:col-span-2">المواعيد الأخرى</h2> : null}
+          <Card id={`booking-${booking.id}`} className={cn('scroll-mt-20 overflow-hidden shadow-card', highlightId === booking.id && 'ring-2 ring-gold-text ring-offset-2')}>
           <CardContent className="p-0">
             <div className="flex flex-col gap-4 p-4 sm:p-5">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h3 className="text-base font-bold">{clientName(booking)}</h3>
-                    <Badge variant={statusTone[booking.status]}>{statusLabel[booking.status]}</Badge>
+                    <Badge variant={bookingStatusTone[booking.status]}>{bookingStatusLabel[booking.status]}</Badge>
                   </div>
                   {booking.client.phone ? <p dir="ltr" className="tabular mt-0.5 text-right text-sm text-muted">{booking.client.phone}</p> : null}
                 </div>
@@ -407,6 +432,7 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
             </div>
           </CardContent>
         </Card></div>)}</div>}
+    </>}
     {creating ? <BookingForm cashierSessionId={cashierSessionId} {...(branchId === undefined ? {} : { branchId })} onClose={() => setCreating(false)} onSaved={async () => {
       await invalidateErpCaches(cache, 'booking-money');
     }} /> : null}

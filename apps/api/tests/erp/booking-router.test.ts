@@ -12,6 +12,7 @@ const service = () => ({
   create: vi.fn().mockResolvedValue({ id: 9 }),
   get: vi.fn().mockResolvedValue({ id: 9 }),
   listDay: vi.fn().mockResolvedValue([{ id: 9 }]),
+  listPage: vi.fn(),
   updateStatus: vi.fn().mockResolvedValue({ id: 9, status: 'arrived' }),
   remove: vi.fn().mockResolvedValue({ id: 9 }),
   countFutureForEmployee: vi.fn(),

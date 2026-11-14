@@ -78,6 +78,11 @@ export const clientIdParamsSchema = z.object({ id: coercedMysqlIntSchema });
 export const listClientsQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
   debtStatus: z.enum(['with_debt', 'without_debt']).optional(),
+  /** Clients with no sale in the last N days (including clients who never bought). */
+  inactiveDays: z.coerce.number().int().min(1).max(3650).optional(),
+  /** Defaults to name, ascending. */
+  orderBy: z.enum(['name', 'phone', 'lastVisit', 'balanceDue', 'visits', 'createdAt']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
   ...branchScope,

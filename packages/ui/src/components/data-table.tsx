@@ -37,7 +37,10 @@ export function DataTable({
   minWidth?: string;
 }) {
   return (
-    <div className={cn('scroll-thin w-full overflow-x-auto', className)}>
+    // `relative` makes this box the containing block for anything absolutely positioned in
+    // the table (screen-reader labels, menus); otherwise those escape the scroll box and
+    // widen the whole page.
+    <div className={cn('scroll-thin relative w-full overflow-x-auto', className)}>
       <table className={cn('w-full text-sm', minWidth ?? 'min-w-max')}>{children}</table>
     </div>
   );
@@ -62,10 +65,11 @@ export interface THProps extends ThHTMLAttributes<HTMLTableCellElement> {
   pinned?: boolean;
   /** Makes the header a sort control for this key. */
   sortKey?: string;
-  /** The list's current sort. */
-  sort?: ColumnSort;
-  onSort?: (next: ColumnSort) => void;
-  /** Direction of the first click: `desc` for dates and amounts (newest / largest first). */
+  /** The list's current sort; `null` is the list's default order (no column highlighted). */
+  sort?: ColumnSort | null;
+  /** Receives the next state of the three-click cycle; `null` returns to the default order. */
+  onSort?: (next: ColumnSort | null) => void;
+  /** Direction of the first click: `desc` for dates and amounts (newest / largest first), `asc` for names. */
   firstDirection?: SortDirection;
 }
 
@@ -88,10 +92,13 @@ export function TH({ className, numeric, pinned, sortKey, sort, onSort, firstDir
       {sortable ? (
         <button
           type="button"
-          onClick={() => onSort({
-            key: sortKey,
-            direction: active ? (sort?.direction === 'asc' ? 'desc' : 'asc') : firstDirection,
-          })}
+          // Three clicks: first direction, then the opposite, then back to the default order.
+          onClick={() => onSort(
+            !active ? { key: sortKey, direction: firstDirection }
+              : sort?.direction === firstDirection
+                ? { key: sortKey, direction: firstDirection === 'asc' ? 'desc' : 'asc' }
+                : null,
+          )}
           className={cn('inline-flex min-h-8 items-center gap-1 rounded hover:text-ink', active && 'text-ink')}
         >
           {children}
@@ -216,6 +223,7 @@ export function RowMenu({ items, label }: { items: readonly RowMenuItem[]; label
  */
 export function RowCard({
   href,
+  onSelect,
   title,
   badge,
   meta,
@@ -224,6 +232,8 @@ export function RowCard({
   className,
 }: {
   href?: string;
+  /** Makes the whole card a button (when there is no page to link to). */
+  onSelect?: () => void;
   /** The record's identity, e.g. the invoice number. */
   title: ReactNode;
   /** Status badge at the top end. */
@@ -237,12 +247,12 @@ export function RowCard({
 }) {
   const body = (
     <>
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0 font-semibold text-ink">{title}</div>
-        {badge}
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="min-w-0 truncate font-semibold text-ink">{title}</div>
+        {badge ? <div className="shrink-0">{badge}</div> : null}
       </div>
       {meta || aside ? (
-        <div className="flex items-end justify-between gap-3">
+        <div className="flex min-w-0 items-end justify-between gap-3">
           <div className="min-w-0 space-y-0.5 text-sm">{meta}</div>
           {aside ? <div className="shrink-0 text-end">{aside}</div> : null}
         </div>
@@ -250,13 +260,18 @@ export function RowCard({
     </>
   );
   return (
-    <li className={cn('rounded-card border border-line bg-paper shadow-card', className)}>
+    // `min-w-0` + one shrinkable grid column: a long one-line name must truncate, not widen the card.
+    <li className={cn('min-w-0 rounded-card border border-line bg-paper shadow-card', className)}>
       {href ? (
-        <Link href={href} className="grid gap-2 rounded-card p-3.5 transition-colors hover:bg-surface/70">
+        <Link href={href} className="grid grid-cols-1 gap-2 rounded-card p-3.5 transition-colors hover:bg-surface/70">
           {body}
         </Link>
+      ) : onSelect ? (
+        <button type="button" onClick={onSelect} className="grid w-full grid-cols-1 gap-2 rounded-card p-3.5 text-start transition-colors hover:bg-surface/70">
+          {body}
+        </button>
       ) : (
-        <div className="grid gap-2 p-3.5">{body}</div>
+        <div className="grid grid-cols-1 gap-2 p-3.5">{body}</div>
       )}
       {actions ? <div className="flex justify-end gap-1 border-t border-line px-2 py-1.5">{actions}</div> : null}
     </li>

@@ -20,7 +20,7 @@ import { cashierSessionQueryKeys } from '../query-keys';
 import { formatShiftDuration } from './shift-money';
 import { paymentLabels } from '../../sales/components/invoice-format';
 
-const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
 

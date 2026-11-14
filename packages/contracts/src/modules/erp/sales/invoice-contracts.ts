@@ -422,7 +422,7 @@ export const invoiceHistoryQuerySchema = z.object({
    * Filtering on the server keeps the pager honest; the refunds page relies on it.
    */
   refundable: z.preprocess((value) => (value === 'true' ? true : value), z.literal(true)).optional(),
-  orderBy: z.enum(['soldAt', 'total', 'balanceDue', 'invoiceNumber']).default('soldAt'),
+  orderBy: z.enum(['soldAt', 'total', 'balanceDue', 'invoiceNumber', 'clientName', 'employeeName']).default('soldAt'),
   orderDir: z.enum(['asc', 'desc']).default('desc'),
 }).strict().refine((value) => !value.fromDate || !value.toDate || value.fromDate <= value.toDate, {
   path: ['toDate'], message: 'نهاية الفترة يجب ألا تسبق بدايتها',
@@ -473,6 +473,12 @@ export const invoiceHistoryItemSchema = z.object({
   }).strict(),
   employees: invoiceEmployeesSchema,
   soldAt: isoDateTimeSchema,
+}).strict();
+
+/** Totals for the whole filtered invoice list (sent in the list's `meta.summary`). Voided invoices are excluded. */
+export const invoiceHistorySummarySchema = z.object({
+  salesTotal: exactMoneySchema,
+  balanceDue: exactMoneySchema,
 }).strict();
 
 export const clientVisitSummarySchema = z.object({
@@ -608,3 +614,4 @@ export type ClientVisitHistoryQuery = z.infer<typeof clientVisitHistoryQuerySche
 export type ClientVisitSummary = z.infer<typeof clientVisitSummarySchema>;
 export type InvoiceHistoryQuery = z.infer<typeof invoiceHistoryQuerySchema>;
 export type InvoiceHistoryItem = z.infer<typeof invoiceHistoryItemSchema>;
+export type InvoiceHistorySummary = z.infer<typeof invoiceHistorySummarySchema>;

@@ -13,7 +13,7 @@ export function BookingTicket({ booking }: { booking: BookingDto }) {
     <PrintPageRule rule={RECEIPT_PAGE_RULE} />
     <h2 className="text-lg font-semibold">موعد كابيلا</h2>
     <p className="font-semibold">{client}</p>
-    <p className="tabular">{new Intl.DateTimeFormat('ar-EG', {
+    <p className="tabular">{new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
       timeZone: 'Africa/Cairo', dateStyle: 'full', timeStyle: 'short',
     }).format(new Date(booking.scheduledAt))}</p>
     <ul className="space-y-1">{booking.services.map((service) => <li key={service.serviceId}>{service.serviceName}</li>)}</ul>

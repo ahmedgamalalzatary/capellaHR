@@ -1,6 +1,6 @@
 import { type createDatabase } from '@capella/database';
 import {
-  clients, invoiceLines, invoices, serviceQueueEntries,
+  clients, employees, invoiceLines, invoices, serviceQueueEntries,
 } from '@capella/database/schema';
 import {
   and, asc, count, desc, eq, exists, gte, inArray, like, lt, ne, or, sql,
@@ -11,6 +11,11 @@ import { SaleError, type SaleRepository } from './sale-service.js';
 
 type Database = ReturnType<typeof createDatabase>;
 type InvoiceEmployees = Map<number, Array<{ id: number; name: string }>>;
+
+const employeeMatches = (escapedSearch: string, code: number | undefined) => or(
+  like(employees.fullName, `%${escapedSearch}%`),
+  code === undefined ? undefined : eq(employees.employeeCode, code),
+);
 
 const asIso = (value: Date) => value.toISOString();
 
@@ -55,6 +60,8 @@ export const createSaleRepositoryQueries = (
 
   async listInvoices(branchId, query) {
     const escapedSearch = query.search?.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
+    const trimmedSearch = query.search?.trim();
+    const searchCode = trimmedSearch && /^\d{1,9}$/.test(trimmedSearch) ? Number(trimmedSearch) : undefined;
     const where = and(
       eq(invoices.branchId, branchId),
       ne(invoices.status, 'draft'),
@@ -63,6 +70,15 @@ export const createSaleRepositoryQueries = (
         like(invoices.invoiceNumber, `%${escapedSearch}%`),
         like(invoices.clientNameSnapshot, `%${escapedSearch}%`),
         like(invoices.clientPhoneSnapshot, `%${escapedSearch}%`),
+        // The employee who served it: by name (partial) or by code (exact, so a short
+        // code does not also match every longer code that contains it). Service
+        // performers live on queue entries; product sellers on their lines.
+        exists(database.select({ id: serviceQueueEntries.id }).from(serviceQueueEntries)
+          .innerJoin(employees, eq(employees.id, serviceQueueEntries.employeeId))
+          .where(and(eq(serviceQueueEntries.invoiceId, invoices.id), employeeMatches(escapedSearch, searchCode)))),
+        exists(database.select({ id: invoiceLines.id }).from(invoiceLines)
+          .innerJoin(employees, eq(employees.id, invoiceLines.employeeId))
+          .where(and(eq(invoiceLines.invoiceId, invoices.id), employeeMatches(escapedSearch, searchCode)))),
       ) : undefined,
       query.status === undefined ? undefined : eq(invoices.status, query.status),
       // Mirrors the invoice eligibility: sales that are not fully reversed yet.
@@ -98,12 +114,29 @@ export const createSaleRepositoryQueries = (
       total: invoices.total,
       balanceDue: invoices.balanceDue,
       invoiceNumber: invoiceNumberOrder,
+      clientName: invoices.clientNameSnapshot,
+      // An invoice can have several employees; it sorts by the alphabetically first one,
+      // whether they performed a service (queue entry) or sold a product (line).
+      employeeName: sql`coalesce(
+        (select min(${employees.fullName}) from ${serviceQueueEntries}
+          inner join ${employees} on ${employees.id} = ${serviceQueueEntries.employeeId}
+          where ${serviceQueueEntries.invoiceId} = ${invoices.id}),
+        (select min(${employees.fullName}) from ${invoiceLines}
+          inner join ${employees} on ${employees.id} = ${invoiceLines.employeeId}
+          where ${invoiceLines.invoiceId} = ${invoices.id})
+      )`,
     }[query.orderBy];
     const orderBy = query.orderDir === 'asc'
       ? [asc(orderColumn), asc(invoices.id)]
       : [desc(orderColumn), desc(invoices.id)];
-    const [{ total = 0 } = { total: 0 }] = await database.select({ total: count() })
-      .from(invoices).where(where);
+    // Totals for the whole filtered set, not just this page. A voided sale never
+    // happened, so it does not count.
+    const [summary = { total: 0, salesTotal: '0', balanceDue: '0' }] = await database.select({
+      total: count(),
+      salesTotal: sql<string>`coalesce(sum(case when ${invoices.status} <> 'voided' then ${invoices.total} else 0 end), 0)`,
+      balanceDue: sql<string>`coalesce(sum(case when ${invoices.status} <> 'voided' then ${invoices.balanceDue} else 0 end), 0)`,
+    }).from(invoices).where(where);
+    const { total } = summary;
     const rows = await database.select({
       id: invoices.id,
       invoiceNumber: invoices.invoiceNumber,
@@ -133,6 +166,11 @@ export const createSaleRepositoryQueries = (
         soldAt: asIso(row.soldAt),
       })),
       total,
+      summary: {
+        // MySQL returns DECIMAL sums as exact two-place strings; never round-trip money through floats.
+        salesTotal: String(summary.salesTotal),
+        balanceDue: String(summary.balanceDue),
+      },
     };
   },
 

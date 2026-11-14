@@ -1,19 +1,55 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import { CalendarX, Pencil, Plus, Trash2, Users, Wallet } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, EmptyState, Input, Label, Modal, PageHeader, Select } from '@capella/ui';
-import { Pagination } from '@/components/data/pagination';
-import { LoadingState } from '@/components/feedback/loading-state';
-import { useCanEdit, useSession } from '@/features/auth';
-import { ApiError } from '@/lib/api/client';
-import { fetchAllPages } from '@/lib/api/fetch-all';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
+import {
+  Badge,
+  Button,
+  Card,
+  type ColumnSort,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  type FilterDef,
+  FilterMenu,
+  FilterTags,
+  filterTags,
+  LIST_PAGE_SIZE,
+  ListEmpty,
+  ListToolbar,
+  Modal,
+  PageHeader,
+  QuickViews,
+  RowActions,
+  RowCard,
+  SearchInput,
+  SmartPagination,
+  TableSkeleton,
+  TD,
+  TH,
+  THead,
+  TR,
+  useListState,
+} from '@capella/ui';
 
-import { deleteClient, listClientBranches, listClientDebtInvoices, listClients, type Client } from '../api/clients-api';
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { LoadingState } from '@/components/feedback/loading-state';
+import { Notice } from '@/components/feedback/notice';
+import { useCanEdit, useSession } from '@/features/auth';
+import { usePageBranch } from '@/hooks/use-branches';
+import { ApiError } from '@/lib/api/client';
+
+import {
+  deleteClient,
+  listClientDebtInvoices,
+  listClients,
+  type Client,
+  type ClientListItem,
+  type ClientOrderBy,
+} from '../api/clients-api';
 import { clientQueryKeys } from '../query-keys';
 import { ClientForm } from './client-form';
 import { notifyError, notifySuccess } from '@/lib/notify';
@@ -23,7 +59,7 @@ const serverErrorMessage = (error: unknown): string | null => {
   return error instanceof ApiError ? error.message : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 };
 
-const invoiceDate = new Intl.DateTimeFormat('ar-EG', {
+const invoiceDate = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo',
   dateStyle: 'medium',
 });
@@ -33,7 +69,7 @@ function ClientDebtInvoices({
   branchId,
   onClose,
 }: {
-  client: Client & { balanceDue: string };
+  client: ClientListItem;
   branchId?: number;
   onClose: () => void;
 }) {
@@ -83,48 +119,75 @@ function ClientDebtInvoices({
   );
 }
 
+const formatVisit = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium' });
+
+/** Everything this list keeps in the address (decision D5). An empty sort is the default order (name). */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'debt' | 'inactive' | 'sort' | 'dir', string>> = {
+  q: '',
+  debt: '',
+  inactive: '',
+  sort: '',
+  dir: '',
+};
+const SEARCH_AND_FILTER_KEYS = ['q', 'debt', 'inactive'] as const;
+const ORDER_KEYS: readonly ClientOrderBy[] = ['name', 'phone', 'lastVisit', 'balanceDue', 'visits', 'createdAt'];
+const INACTIVE_OPTIONS = [30, 60, 90, 180].map((days) => ({ value: String(days), label: `لم يزر منذ ${days} يومًا` }));
+const DEBT_OPTIONS = [
+  { value: 'with_debt', label: 'عليهم مستحقات' },
+  { value: 'without_debt', label: 'بدون مستحقات' },
+];
+
+const clientName = (client: ClientListItem) => client.fullName ?? client.phone ?? `#${client.id}`;
+
 export function ClientsView() {
   const cache = useQueryClient();
   const session = useSession();
-  const isAdmin = session.data?.actor.type === 'admin';
   // Reception reads only.
   const canEdit = useCanEdit();
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
-  const [page, setPage] = useState(1);
-  const [search, setSearch] = useState('');
-  const [debtStatus, setDebtStatus] = useState<'' | 'with_debt' | 'without_debt'>('');
+  const { branchId, ready: branchReady } = usePageBranch();
+  const list = useListState(LIST_DEFAULTS);
+  const { values, page } = list;
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Client | null>(null);
-  const [debtClient, setDebtClient] = useState<(Client & { balanceDue: string }) | null>(null);
-  const [deleting, setDeleting] = useState<(Client & { balanceDue: string }) | null>(null);
+  const [debtClient, setDebtClient] = useState<ClientListItem | null>(null);
+  const [deleting, setDeleting] = useState<ClientListItem | null>(null);
   const [formPending, setFormPending] = useState(false);
+  // Open forms belong to the branch they were opened in.
+  const [scopeBranchId, setScopeBranchId] = useState(branchId);
+  if (scopeBranchId !== branchId) {
+    setScopeBranchId(branchId);
+    setCreateOpen(false);
+    setEditing(null);
+  }
 
-  // Whitespace-only input must read as "no filter", so the trimmed term drives
-  // both the cache key and the request.
-  const trimmedSearch = search.trim();
-  const branchId = isAdmin ? selectedBranchId : undefined;
   const branchScope = branchId === undefined ? {} : { branchId };
-  const scopeReady = session.isSuccess && (!isAdmin || branchId !== undefined);
-
-  const branchesQuery = useQuery({
-    queryKey: ['clients', 'branches'],
-    queryFn: () => fetchAllPages((branchPage) => listClientBranches(branchPage)),
-    enabled: isAdmin,
-  });
+  const scopeReady = session.isSuccess && branchReady;
+  const debtStatus: '' | 'with_debt' | 'without_debt' = values.debt === 'with_debt' || values.debt === 'without_debt' ? values.debt : '';
+  const inactiveDays = /^\d+$/.test(values.inactive) ? Number(values.inactive) : undefined;
+  const orderBy = (ORDER_KEYS as readonly string[]).includes(values.sort) ? (values.sort as ClientOrderBy) : undefined;
+  const orderDir: 'asc' | 'desc' = values.dir === 'desc' ? 'desc' : 'asc';
+  const sort: ColumnSort | null = orderBy ? { key: orderBy, direction: orderDir } : null;
+  const search = values.q.trim();
+  const params = {
+    page,
+    pageSize: LIST_PAGE_SIZE,
+    ...branchScope,
+    ...(search ? { search } : {}),
+    ...(debtStatus ? { debtStatus } : {}),
+    ...(inactiveDays === undefined ? {} : { inactiveDays }),
+    ...(orderBy ? { orderBy, orderDir } : {}),
+  } as const;
 
   const clientsQuery = useQuery({
-    queryKey: clientQueryKeys.list({ page, search: trimmedSearch, debtStatus, branchId }),
-    queryFn: () => listClients({
-      page,
-      ...branchScope,
-      ...(trimmedSearch ? { search: trimmedSearch } : {}),
-      ...(debtStatus ? { debtStatus } : {}),
-    }),
+    queryKey: clientQueryKeys.list(params),
+    queryFn: () => listClients(params),
     enabled: scopeReady,
+    placeholderData: (previous) => previous,
   });
 
   const items = clientsQuery.data?.items ?? [];
-  const meta = clientsQuery.data?.meta;
+  const total = clientsQuery.data?.meta.total;
+  const totalPages = clientsQuery.data?.meta.totalPages ?? 0;
 
   const openCreate = () => { setCreateOpen(true); setEditing(null); };
 
@@ -140,62 +203,107 @@ export function ClientsView() {
     },
   });
 
+  const filters: FilterDef[] = [
+    {
+      kind: 'select', key: 'debt', label: 'المستحقات', icon: Wallet, allLabel: 'كل العملاء',
+      options: DEBT_OPTIONS, value: debtStatus, onChange: (value) => list.set({ debt: value }),
+    },
+    {
+      kind: 'select', key: 'inactive', label: 'آخر زيارة', icon: CalendarX, allLabel: 'أي وقت',
+      options: INACTIVE_OPTIONS, value: inactiveDays === undefined ? '' : String(inactiveDays),
+      onChange: (value) => list.set({ inactive: value }),
+    },
+  ];
+  const clearAll = () => list.reset(SEARCH_AND_FILTER_KEYS);
+  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
+  const quickViews = [
+    {
+      key: 'debt', label: 'عليهم مستحقات', active: debtStatus === 'with_debt',
+      onToggle: () => list.set(debtStatus === 'with_debt' ? { debt: '' } : { debt: 'with_debt', sort: 'balanceDue', dir: 'desc' }),
+    },
+    {
+      key: 'inactive', label: 'لم يزوروا منذ 60 يومًا', active: inactiveDays === 60,
+      onToggle: () => list.set(inactiveDays === 60 ? { inactive: '' } : { inactive: '60', sort: 'lastVisit', dir: 'asc' }),
+    },
+  ];
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+
+  const debtBadge = (client: ClientListItem) => (Number(client.balanceDue) > 0 ? (
+    <button
+      type="button"
+      aria-label={`عرض الفواتير غير المسددة ل${clientName(client)}`}
+      className="rounded-full"
+      onClick={() => setDebtClient(client)}
+    >
+      <Badge variant="danger" className="cursor-pointer tabular hover:opacity-80">{client.balanceDue} ج.م</Badge>
+    </button>
+  ) : <span className="text-muted">—</span>);
+  const rowActions = (client: ClientListItem) => (canEdit ? (
+    <RowActions>
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={formPending}
+        aria-label={`تعديل ${clientName(client)}`}
+        onClick={() => { setEditing(client); setCreateOpen(false); }}
+      >
+        <Pencil className="size-4" aria-hidden />
+        تعديل
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        disabled={formPending || removal.isPending || Number(client.balanceDue) > 0}
+        title={Number(client.balanceDue) > 0 ? 'لا يمكن حذف عميل عليه مستحقات' : 'حذف العميل'}
+        aria-label={`حذف ${clientName(client)}`}
+        onClick={() => setDeleting(client)}
+      >
+        <Trash2 className="size-4" aria-hidden />
+      </Button>
+    </RowActions>
+  ) : null);
+  const addButton = canEdit ? (
+    <Button disabled={!scopeReady || formPending} onClick={openCreate}>
+      <Plus className="size-4" aria-hidden />
+      إضافة عميل
+    </Button>
+  ) : null;
+
   return (
-    <section className="space-y-6">
+    <section className="space-y-4">
       <PageHeader
-        title="إدارة العملاء"
-        description={canEdit ? 'إضافة بيانات العملاء والبحث فيها وتحديثها.' : 'البحث في بيانات العملاء.'}
-        {...(canEdit ? {
-          actions: (
-            <Button
-              size="sm"
-              disabled={!scopeReady || formPending}
-              onClick={openCreate}
-            >
-              <Plus className="size-4" aria-hidden />
-              إضافة عميل
-            </Button>
-          ),
-        } : {})}
+        title="العملاء"
+        description={canEdit ? 'عملاء الفرع: البحث والمستحقات وآخر زيارة، والإضافة والتعديل.' : 'البحث في عملاء الفرع ومستحقاتهم.'}
+        {...(addButton ? { actions: addButton } : {})}
       />
 
-      {isAdmin ? (
-        <Card className="shadow-card">
-          <CardContent className="space-y-1.5 p-4 sm:p-5">
-            <Label htmlFor="clients-branch">الفرع</Label>
-            <Select
-              id="clients-branch"
-              className="max-w-sm"
-              value={selectedBranchId ?? ''}
-              disabled={formPending || branchesQuery.isPending || branchesQuery.isError}
-              onChange={(event) => {
-                if (formPending) return;
-                setSelectedBranchId(event.target.value ? Number(event.target.value) : undefined);
-                setPage(1);
-                setCreateOpen(false);
-                setEditing(null);
-              }}
-            >
-              <option value="">اختر الفرع</option>
-              {(branchesQuery.data ?? []).map((branch) => (
-                <option key={branch.id} value={branch.id}>{branch.name}</option>
-              ))}
-            </Select>
-            {branchesQuery.isError ? (
-              <EmptyState
-                title="تعذر تحميل الفروع"
-                description={serverErrorMessage(branchesQuery.error) ?? undefined}
-                className="py-8"
-                action={
-                  <Button variant="secondary" size="sm" onClick={() => void branchesQuery.refetch()}>
-                    إعادة المحاولة
-                  </Button>
-                }
+      {!scopeReady ? null : (
+        <div className="space-y-3">
+          <ListToolbar
+            search={(
+              <SearchInput
+                shortcut
+                label="بحث في العملاء"
+                placeholder="اسم العميل أو رقم هاتفه"
+                value={values.q}
+                onChange={(q) => list.set({ q })}
+                className="basis-60"
               />
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
+            )}
+            filter={(
+              <FilterMenu
+                filters={filters}
+                onReset={() => list.reset(['debt', 'inactive'])}
+                {...(total === undefined ? {} : { resultCount: total })}
+              />
+            )}
+            count={total}
+            noun="عميل"
+          />
+          <QuickViews views={quickViews} />
+          <FilterTags tags={tags} onClearAll={clearAll} />
+        </div>
+      )}
 
       {createOpen ? (
         <Modal title="إضافة عميل" className="max-h-[90dvh] overflow-y-auto" onClose={() => !formPending && setCreateOpen(false)}>
@@ -223,137 +331,94 @@ export function ClientsView() {
         />
       ) : null}
 
-      <Card className="overflow-hidden shadow-card">
-        <div className="flex flex-wrap gap-3 border-b border-line/70 p-3 sm:p-4">
-          <div className="relative min-w-64 flex-1">
-            <Search
-              className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted"
-              aria-hidden
-            />
-            <Input
-              aria-label="بحث بالاسم أو رقم الهاتف"
-              placeholder="بحث بالاسم أو رقم الهاتف"
-              className="ps-9"
-              value={search}
-              disabled={!scopeReady}
-              onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-            />
-          </div>
-          <div className="w-full sm:w-52">
-            <Label htmlFor="client-debt-status" className="sr-only">حالة المديونية</Label>
-            <Select
-              id="client-debt-status"
-              aria-label="حالة المديونية"
-              value={debtStatus}
-              disabled={!scopeReady}
-              onChange={(event) => {
-                setDebtStatus(event.target.value as typeof debtStatus);
-                setPage(1);
-              }}
-            >
-              <option value="">كل العملاء</option>
-              <option value="with_debt">عليهم مستحقات</option>
-              <option value="without_debt">بدون مستحقات</option>
-            </Select>
-          </div>
-        </div>
+      {clientsQuery.isError ? (
+        <Notice tone="danger" role="alert">
+          <p>{serverErrorMessage(clientsQuery.error) ?? 'تعذر تحميل العملاء.'}</p>
+          <Button variant="secondary" size="sm" className="mt-2" onClick={() => void clientsQuery.refetch()}>إعادة المحاولة</Button>
+        </Notice>
+      ) : null}
 
-        {!scopeReady ? (
-          <EmptyState title="اختر فرعًا لعرض العملاء" />
-        ) : clientsQuery.isPending ? (
-          <LoadingState label="جارٍ تحميل العملاء…" className="px-6 py-16" />
-        ) : clientsQuery.isError ? (
-          <EmptyState
-            title="تعذر تحميل العملاء"
-            description={serverErrorMessage(clientsQuery.error) ?? undefined}
-            action={
-              <Button variant="secondary" size="sm" onClick={() => void clientsQuery.refetch()}>
-                إعادة المحاولة
-              </Button>
-            }
-          />
+      <Card className="overflow-hidden">
+        {!branchReady ? (
+          <BranchRequired what="العملاء" />
+        ) : !scopeReady || clientsQuery.isPending ? (
+          <TableSkeleton columns={5} label="جارٍ تحميل العملاء…" />
         ) : items.length === 0 ? (
-          <EmptyState
-            title={trimmedSearch || debtStatus ? 'لا يوجد عميل مطابق' : 'لا يوجد عملاء بعد'}
-            description={trimmedSearch || debtStatus ? 'غيّر البحث أو حالة المديونية.' : canEdit ? 'ابدأ بإضافة أول عميل.' : undefined}
-            action={
-              trimmedSearch || debtStatus || !canEdit ? undefined : (
-                <Button size="sm" disabled={formPending} onClick={openCreate}>
-                  <Plus className="size-4" aria-hidden />
-                  إضافة أول عميل
-                </Button>
-              )
-            }
-          />
+          clientsQuery.isError ? null : tags.length ? (
+            <ListEmpty variant="filtered" title="لا يوجد عميل مطابق" onClear={clearAll} />
+          ) : (
+            <ListEmpty
+              variant="empty"
+              icon={Users}
+              title="لا يوجد عملاء بعد"
+              description={canEdit ? 'أضف أول عميل لهذا الفرع.' : 'سيظهر العملاء هنا عند تسجيلهم.'}
+              action={addButton}
+            />
+          )
         ) : (
-          <ul className="divide-y divide-line/70">
-            {items.map((client) => (
-              <li key={client.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
-                <div className="min-w-0">
-                  <p className="font-medium">{client.fullName ?? <span className="text-muted">بدون اسم</span>}</p>
-                  <p className="tabular text-sm text-muted">{client.phone ?? '—'}</p>
-                  {Number(client.balanceDue) > 0 ? (
-                    <button
-                      type="button"
-                      aria-label={`عرض الفواتير غير المسددة ل${client.fullName ?? client.phone ?? `لعميل ${client.id}`}`}
-                      className="block rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink/30"
-                      onClick={() => setDebtClient(client)}
-                    >
-                      <Badge variant="warning" className="mt-1.5 tabular cursor-pointer hover:opacity-80">
-                        مستحق {client.balanceDue} ج.م
-                      </Badge>
-                    </button>
-                  ) : (
-                    <Badge variant="neutral" className="mt-1.5 tabular">مستحق {client.balanceDue} ج.م</Badge>
-                  )}
-                </div>
-                {canEdit ? <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="secondary"
-                    disabled={formPending}
-                    onClick={() => { setEditing(client); setCreateOpen(false); }}
-                  >
-                    <Pencil className="size-4" aria-hidden />
-                    تعديل
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={formPending || removal.isPending || Number(client.balanceDue) > 0}
-                    title={Number(client.balanceDue) > 0 ? 'لا يمكن حذف عميل عليه مستحقات' : 'حذف العميل'}
-                    onClick={() => setDeleting(client)}
-                  >
-                    <Trash2 className="size-4" aria-hidden />
-                    حذف
-                  </Button>
-                </div> : null}
-              </li>
-            ))}
-          </ul>
-        )}
+          <div aria-busy={clientsQuery.isFetching} className={clientsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
+            <DataTable className="hidden lg:block">
+              <THead>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">العميل</TH>
+                <TH sortKey="phone" sort={sort} onSort={onSort} firstDirection="asc">الهاتف</TH>
+                <TH sortKey="lastVisit" sort={sort} onSort={onSort}>آخر زيارة</TH>
+                <TH sortKey="visits" sort={sort} onSort={onSort} numeric>الزيارات</TH>
+                <TH sortKey="balanceDue" sort={sort} onSort={onSort} numeric>المستحق</TH>
+                {canEdit ? <TH><span className="sr-only">إجراءات</span></TH> : null}
+              </THead>
+              <tbody>
+                {items.map((client) => (
+                  <TR key={client.id}>
+                    <TD className="font-medium">{client.fullName ?? <span className="text-muted">بدون اسم</span>}</TD>
+                    <TD className="tabular"><span dir="ltr">{client.phone ?? '—'}</span></TD>
+                    <TD>{client.lastVisitAt ? formatVisit.format(new Date(client.lastVisitAt)) : <span className="text-muted">لم يزر بعد</span>}</TD>
+                    <TD numeric>{client.visitCount}</TD>
+                    <TD numeric>{debtBadge(client)}</TD>
+                    {canEdit ? <TD>{rowActions(client)}</TD> : null}
+                  </TR>
+                ))}
+              </tbody>
+            </DataTable>
 
-        {meta && meta.totalPages > 1 ? (
-          <Pagination
-            summary={(
-              <>
-                صفحة <span className="tabular">{meta.page}</span> من <span className="tabular">{meta.totalPages}</span>
-                {' — '}
-                <span className="tabular">{meta.total}</span> عميل
-              </>
-            )}
-            previousDisabled={meta.page <= 1}
-            nextDisabled={meta.page >= meta.totalPages}
-            onPrevious={() => setPage((current) => Math.max(1, current - 1))}
-            onNext={() => setPage((current) => current + 1)}
-            page={meta.page}
-            totalPages={meta.totalPages}
-            onPage={setPage}
-          />
-        ) : null}
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
+              {items.map((client) => (
+                <RowCard
+                  key={client.id}
+                  title={client.fullName ?? <span className="text-muted">بدون اسم</span>}
+                  badge={Number(client.balanceDue) > 0 ? debtBadge(client) : null}
+                  meta={(
+                    <>
+                      {client.phone ? <p className="tabular text-ink"><span dir="ltr">{client.phone}</span></p> : null}
+                      <p className="text-xs text-muted">
+                        {client.lastVisitAt ? `آخر زيارة ${formatVisit.format(new Date(client.lastVisitAt))}` : 'لم يزر بعد'}
+                        {client.visitCount ? ` · ${client.visitCount} زيارة` : ''}
+                      </p>
+                    </>
+                  )}
+                  {...(canEdit ? { actions: rowActions(client) } : {})}
+                />
+              ))}
+            </ul>
+
+            <SmartPagination
+              page={page}
+              totalPages={totalPages}
+              onPage={list.setPage}
+              {...(total === undefined ? {} : {
+                summary: (
+                  <span className="tabular">
+                    {(page - 1) * LIST_PAGE_SIZE + 1}–{Math.min(page * LIST_PAGE_SIZE, total)} من {total}
+                  </span>
+                ),
+              })}
+            />
+          </div>
+        )}
       </Card>
       {deleting ? (
         <ConfirmDialog
           title="حذف العميل"
-          description={`سيُحذف ${deleting.fullName ?? deleting.phone ?? `العميل #${deleting.id}`} نهائيًا.`}
+          description={`سيُحذف ${clientName(deleting)} نهائيًا.`}
           confirmLabel="تأكيد الحذف"
           tone="danger"
           pending={removal.isPending}

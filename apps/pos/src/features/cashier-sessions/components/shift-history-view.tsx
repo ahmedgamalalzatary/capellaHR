@@ -4,20 +4,20 @@ import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, EmptyState, Label, Select } from '@capella/ui';
+import { Badge, Button, Card, CardContent, EmptyState } from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 
-import { listCashierSessionBranches, listCashierSessions } from '../api/cashier-sessions-api';
+import { listCashierSessions } from '../api/cashier-sessions-api';
 import { cashierSessionQueryKeys } from '../query-keys';
 import { formatShiftDuration, formatShiftMoney } from './shift-money';
 
-const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
 
@@ -31,15 +31,14 @@ const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', 
 export function ShiftHistoryView({ branchId: fixedBranchId }: { branchId?: number } = {}) {
   const actor = useSession().data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId: ownBranchId, setBranchId: setOwnBranchId } = useAdminBranch();
+  const { branchId: ownBranchId } = usePageBranch();
   const branchId = fixedBranchId ?? ownBranchId;
   const [page, setPage] = useState(1);
-
-  const branches = useQuery({
-    queryKey: cashierSessionQueryKeys.branches,
-    queryFn: () => fetchAllPages((page) => listCashierSessionBranches(page)),
-    enabled: isAdmin && fixedBranchId === undefined,
-  });
+  const [pageBranchId, setPageBranchId] = useState(branchId);
+  if (pageBranchId !== branchId) {
+    setPageBranchId(branchId);
+    setPage(1);
+  }
 
   const shifts = useQuery({
     queryKey: cashierSessionQueryKeys.list(isAdmin ? branchId : undefined, page),
@@ -51,39 +50,10 @@ export function ShiftHistoryView({ branchId: fixedBranchId }: { branchId?: numbe
     <section className="space-y-4">
       <h2 className="text-base font-semibold text-ink">سجل الورديات</h2>
 
-      {isAdmin && fixedBranchId === undefined ? (
-        <Card className="shadow-card">
-          <CardContent className="space-y-1.5 p-4 sm:p-5">
-            <Label htmlFor="shift-history-branch">الفرع</Label>
-            <Select
-              id="shift-history-branch"
-              className="max-w-sm"
-              value={branchId ?? ''}
-              disabled={branches.isPending || branches.isError}
-              onChange={(event) => {
-                setOwnBranchId(event.target.value ? Number(event.target.value) : undefined);
-                setPage(1);
-              }}
-            >
-              <option value="">اختر الفرع</option>
-              {branches.data?.map((branch) => (
-                <option key={branch.id} value={branch.id}>{branch.name}</option>
-              ))}
-            </Select>
-            {/* No branch list means no branch can be chosen, and the shifts query below stays
-                switched off, so this failure has to be visible and recoverable here. */}
-            {branches.isError ? (
-              <Notice tone="danger" role="alert">
-                <p>تعذر تحميل الفروع.</p>
-                <Button variant="secondary" size="sm" className="mt-2" onClick={() => void branches.refetch()}>
-                  إعادة تحميل الفروع
-                </Button>
-              </Notice>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
 
+      {isAdmin && branchId === undefined ? (
+        <Card className="shadow-card"><BranchRequired what="سجل الورديات" /></Card>
+      ) : null}
       {shifts.isPending && (!isAdmin || branchId !== undefined) ? (
         <LoadingState label="جارٍ تحميل الورديات…" align="start" className="p-0" />
       ) : null}

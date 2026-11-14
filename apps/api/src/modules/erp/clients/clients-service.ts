@@ -15,6 +15,10 @@ export type ClientRecord = {
 export type ClientListRecord = ClientRecord & {
   /** Derived from the client's open invoices; never stored independently. */
   balanceDue: string;
+  /** Latest finalized sale (voided sales never happened); null when the client never bought. */
+  lastVisitAt: Date | null;
+  /** Number of finalized sales. */
+  visitCount: number;
 };
 
 export type ClientWrite = { branchId: number; fullName: string | null; phone: string | null };

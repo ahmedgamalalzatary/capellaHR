@@ -1,6 +1,8 @@
 import { type createDatabase } from '@capella/database';
 import { clients, invoices } from '@capella/database/schema';
-import { and, asc, count, eq, exists, getTableColumns, gt, ne, notExists, or, sql } from 'drizzle-orm';
+import {
+  and, asc, count, desc, eq, exists, getTableColumns, gt, gte, ne, notExists, or, sql,
+} from 'drizzle-orm';
 
 import type { ErpAuditCapability } from '../hr-capabilities.js';
 import type { ClientRepository } from './clients-service.js';
@@ -67,22 +69,49 @@ export const createDrizzleClientRepository = (
       : query.debtStatus === 'without_debt'
         ? notExists(owingInvoice)
         : undefined;
-    const where = and(identityScope, debtScope);
-
-    const items = await database.select({
-      ...getTableColumns(clients),
-      balanceDue: sql<string>`cast(coalesce(sum(case
+    // A visit is a finalized sale; drafts are unfinished and voided sales never happened.
+    const recentVisit = query.inactiveDays === undefined ? undefined : database.select({ value: sql`1` })
+      .from(invoices)
+      .where(and(
+        eq(invoices.clientId, clients.id),
+        eq(invoices.kind, 'sale'),
+        ne(invoices.status, 'draft'),
+        ne(invoices.status, 'voided'),
+        gte(invoices.soldAt, new Date(Date.now() - query.inactiveDays * 86_400_000)),
+      ))
+      .limit(1);
+    const where = and(identityScope, debtScope, recentVisit ? notExists(recentVisit) : undefined);
+    const isVisit = sql`${invoices.kind} = 'sale' and ${invoices.status} not in ('draft', 'voided')`;
+    // Decoded exactly like the soldAt column itself, so the time zone handling matches.
+    const lastVisitAt = sql<Date | null>`max(case when ${isVisit} then ${invoices.soldAt} end)`.mapWith(invoices.soldAt);
+    const visitCount = sql<number>`count(distinct case when ${isVisit} then ${invoices.id} end)`.mapWith(Number);
+    const balanceDue = sql<string>`cast(coalesce(sum(case
         when ${invoices.kind} = 'sale'
           and ${invoices.status} <> 'draft'
           and ${invoices.balanceDue} > 0
           then ${invoices.balanceDue}
         else 0
-      end), 0) as char)`,
+      end), 0) as char)`;
+    const orderColumn = {
+      name: clients.fullName,
+      phone: clients.phone,
+      lastVisit: lastVisitAt,
+      balanceDue: sql`sum(case when ${invoices.kind} = 'sale' and ${invoices.status} <> 'draft' and ${invoices.balanceDue} > 0 then ${invoices.balanceDue} else 0 end)`,
+      visits: visitCount,
+      createdAt: clients.createdAt,
+    }[query.orderBy ?? 'name'];
+    const direction = query.orderDir === 'desc' ? desc : asc;
+
+    const items = await database.select({
+      ...getTableColumns(clients),
+      balanceDue,
+      lastVisitAt,
+      visitCount,
     }).from(clients)
       .leftJoin(invoices, eq(invoices.clientId, clients.id))
       .where(where)
       .groupBy(clients.id)
-      .orderBy(asc(clients.fullName), asc(clients.id))
+      .orderBy(direction(orderColumn), direction(clients.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(clients).where(where);
     return { items, total: totals[0]?.value ?? 0 };

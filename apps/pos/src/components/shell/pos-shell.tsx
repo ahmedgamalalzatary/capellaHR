@@ -166,7 +166,7 @@ export function PosShell({ children }: { children: ReactNode }) {
         <main
           id="pos-content"
           tabIndex={-1}
-          className="mx-auto w-full max-w-7xl flex-1 px-3 py-5 sm:px-6 sm:py-6"
+          className="mx-auto w-full max-w-[1800px] flex-1 px-3 py-5 sm:px-6 sm:py-6 xl:px-8"
         >
           {children}
         </main>

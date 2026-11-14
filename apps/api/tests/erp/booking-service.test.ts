@@ -45,6 +45,7 @@ const setup = () => {
     create,
     findById,
     listDay,
+    listPage: vi.fn(),
     remove,
     recordPayment,
     cancelServices,

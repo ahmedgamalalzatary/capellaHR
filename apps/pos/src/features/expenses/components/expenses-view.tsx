@@ -3,19 +3,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, DataTable, EmptyState, Input, Label, Modal, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  DataTable,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  PageHeader,
+  SectionHeading,
+  Select,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 import { useSession } from '@/features/auth';
-import { listCatalogBranches } from '@/features/catalog';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { useFormDraft } from '@/lib/form-draft';
 
@@ -24,7 +40,7 @@ import { expenseQueryKeys } from '../query-keys';
 
 const errorText = (error: unknown) => error instanceof ApiError ? error.message : 'تعذر تنفيذ العملية. حاول مرة أخرى.';
 const todayInCairo = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date());
-const recordingTime = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', timeStyle: 'short' });
+const recordingTime = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', timeStyle: 'short' });
 const expenseNameLabel = (name: string) => name === 'advance' ? 'سلفة' : name;
 const kindLabel = (expense: Expense) => expense.kind === 'reversal' ? 'قيد عكسي' : expense.status === 'corrected' ? 'تم تصحيحه' : expense.supersedesId ? 'بديل تصحيح' : 'مصروف';
 const kindTone = (expense: Expense) => expense.kind === 'reversal'
@@ -41,14 +57,13 @@ export function ExpensesView() {
    */
   const actor = useSession().data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId, setBranchId } = useAdminBranch();
+  const { branchId } = usePageBranch();
   const [name, setName] = useState('');
   const [amount, setAmount] = useState(''); const [expenseDate, setExpenseDate] = useState(todayInCairo()); const [description, setDescription] = useState('');
   const [search, setSearch] = useState(''); const [fromDate, setFromDate] = useState(''); const [toDate, setToDate] = useState(''); const [status, setStatus] = useState<'' | 'active' | 'corrected'>(''); const [page, setPage] = useState(1);
   const [correcting, setCorrecting] = useState<Expense | null>(null); const [reason, setReason] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
-  const branches = useQuery({ queryKey: ['expense-branches'], queryFn: () => fetchAllPages((branchesPage) => listCatalogBranches(branchesPage)), enabled: isAdmin });
   /** An admin works one chosen branch at a time; a cashier waits only for the session to resolve. */
   const scopeReady = isAdmin ? branchId !== undefined : Boolean(actor);
   const branchScope = branchId === undefined ? {} : { branchId };
@@ -58,6 +73,14 @@ export function ExpensesView() {
   const create = useMutation({ mutationFn: () => createExpense({ ...branchScope, name: name.trim(), amount, expenseDate, description }), onSuccess: async () => { setName(''); setAmount(''); setDescription(''); setCreateOpen(false); setSuccessMessage('تم تسجيل المصروف.'); notifySuccess('تم تسجيل المصروف.'); await refresh(); }, onError: (error: unknown) => notifyError(error) });
   const correction = useMutation({ mutationFn: () => correctExpense(correcting!.id, { ...branchScope, name: name.trim(), amount, expenseDate, description, reason }), onSuccess: async () => { setCorrecting(null); setReason(''); setName(''); setAmount(''); setDescription(''); setSuccessMessage('تم تصحيح المصروف.'); notifySuccess('تم تصحيح المصروف.'); await refresh(); }, onError: (error: unknown) => notifyError(error) });
   const clearDraft = () => { setCorrecting(null); setCreateOpen(false); setName(''); setAmount(''); setExpenseDate(todayInCairo()); setDescription(''); setReason(''); create.reset(); correction.reset(); };
+  // A draft and a search belong to the branch they were made in.
+  const [scopeBranchId, setScopeBranchId] = useState(branchId);
+  if (scopeBranchId !== branchId) {
+    setScopeBranchId(branchId);
+    setCorrecting(null); setCreateOpen(false); setName(''); setAmount(''); setExpenseDate(todayInCairo()); setDescription(''); setReason('');
+    setSearch('');
+    setPage(1);
+  }
   const beginCorrection = (expense: Expense) => { create.reset(); correction.reset(); setCreateOpen(false); setCorrecting(expense); setName(expenseNameLabel(expense.name)); setAmount(expense.amount); setExpenseDate(expense.expenseDate); setDescription(expense.description); setReason(''); };
   const openCreate = () => { create.reset(); correction.reset(); setCorrecting(null); setReason(''); setCreateOpen(true); };
   /** Only a new expense is remembered; a correction is started from a stored row. */
@@ -86,44 +109,10 @@ export function ExpensesView() {
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
-      {isAdmin ? (
-        <Card className="shadow-card">
-          <CardContent className="p-4 sm:p-5">
-            {branches.isError ? (
-              <EmptyState
-                title="تعذر تحميل الفروع"
-                className="py-8"
-                action={<Button onClick={() => void branches.refetch()}>إعادة المحاولة</Button>}
-              />
-            ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="expense-branch">الفرع</Label>
-                <Select
-                  id="expense-branch"
-                  className="max-w-sm"
-                  value={branchId ?? ''}
-                  disabled={commandPending}
-                  onChange={(event) => {
-                    if (commandPending) return;
-                    setBranchId(event.target.value ? Number(event.target.value) : undefined);
-                    clearDraft();
-                    setSearch('');
-                    setPage(1);
-                  }}
-                >
-                  <option value="">اختر الفرع</option>
-                  {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </Select>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
-
       {!scopeReady ? (
         <Card className="shadow-card">
           {isAdmin
-            ? <EmptyState title="اختر فرعًا لإدارة مصروفاته" />
+            ? <BranchRequired what="المصروفات" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
         </Card>
       ) : (

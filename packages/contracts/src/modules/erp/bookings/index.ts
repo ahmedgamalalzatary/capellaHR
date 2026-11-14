@@ -1,6 +1,11 @@
 import { z } from 'zod';
 
-import { coercedMysqlIntSchema, positiveMysqlIntSchema } from '../../../common/index.ts';
+import {
+  coercedMysqlIntSchema,
+  paginationPageSchema,
+  paginationPageSizeSchema,
+  positiveMysqlIntSchema,
+} from '../../../common/index.ts';
 import {
   exactMoneySchema,
   paymentMethodSchema,
@@ -58,6 +63,27 @@ export const listBookingsQuerySchema = z.object({
   }, 'Invalid calendar date'),
   branchId: coercedMysqlIntSchema.optional(),
 }).strict();
+
+const calendarDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+/**
+ * Every booking of a branch across days, a page at a time: find a client's booking by
+ * name, phone or the invoice it became, and narrow by dates, status or employee.
+ */
+export const listBookingsPageQuerySchema = z.object({
+  branchId: coercedMysqlIntSchema.optional(),
+  search: z.string().trim().min(1).max(255).optional(),
+  from: calendarDay.optional(),
+  to: calendarDay.optional(),
+  status: bookingStatusSchema.optional(),
+  employeeId: coercedMysqlIntSchema.optional(),
+  dir: z.enum(['asc', 'desc']).default('asc'),
+  page: paginationPageSchema.default(1),
+  pageSize: paginationPageSizeSchema.default(20),
+}).strict().refine((value) => !value.from || !value.to || value.from <= value.to, {
+  path: ['to'],
+  message: 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية',
+});
 
 export const bookingIdParamsSchema = z.object({ id: coercedMysqlIntSchema }).strict();
 export const bookingCancellationQuoteInputSchema = z.object({
@@ -191,6 +217,7 @@ export type UpdateBookingInput = z.infer<typeof updateBookingSchema>;
 export type BookingServiceStatus = z.infer<typeof bookingServiceStatusSchema>;
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
 export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>;
+export type ListBookingsPageQuery = z.infer<typeof listBookingsPageQuerySchema>;
 export type UpdateBookingStatusInput = z.infer<typeof updateBookingStatusSchema>;
 export type UpdateBookingServicePreferenceInput = z.infer<typeof updateBookingServicePreferenceSchema>;
 export type RecordBookingPaymentInput = z.infer<typeof recordBookingPaymentSchema>;

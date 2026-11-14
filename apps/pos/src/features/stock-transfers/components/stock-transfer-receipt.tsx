@@ -9,7 +9,7 @@ import { PrintPageRule } from '@/lib/print/page-rule';
 import type { StockTransfer } from '../api/stock-transfers-api';
 
 /** When the transfer was recorded, as a Cairo date and time (screen and sheet alike). */
-export const formatTransferCreatedAt = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+export const formatTransferCreatedAt = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
 

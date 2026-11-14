@@ -14,12 +14,21 @@ export interface Client {
 export interface ClientListItem extends Client {
   /** Sum of this client's finalized sale balances. */
   balanceDue: string;
+  /** Latest finalized sale; null when the client never bought. */
+  lastVisitAt: string | null;
+  visitCount: number;
 }
+
+export type ClientOrderBy = 'name' | 'phone' | 'lastVisit' | 'balanceDue' | 'visits' | 'createdAt';
 export interface ClientBranch { id: number; name: string }
 
 export interface ListClientsParams {
   search?: string;
   debtStatus?: 'with_debt' | 'without_debt';
+  /** Clients with no sale in the last N days (including those who never bought). */
+  inactiveDays?: number;
+  orderBy?: ClientOrderBy;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
   /** Admins act on a named branch; a cashier's branch comes from their account. */

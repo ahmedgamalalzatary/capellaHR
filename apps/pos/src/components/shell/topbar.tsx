@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { LogOut, Menu, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { Button, cn } from '@capella/ui';
+import { Button, cn, LiveClock } from '@capella/ui';
 
+import { BranchPicker } from './branch-picker';
 import { SIDEBAR_ID } from './sidebar';
 
 /**
@@ -55,8 +56,13 @@ export function Topbar({
         كابيلا — نقطة البيع
       </Link>
 
+      <fieldset disabled={locked} className="min-w-0 md:ms-0">
+        <BranchPicker className="w-40 sm:w-56" />
+      </fieldset>
+
       <div className="ms-auto flex min-w-0 items-center gap-1.5 sm:gap-3">
         {status}
+        <LiveClock className="hidden border-s border-line ps-3 lg:block" />
         <Button
           variant="ghost"
           size="sm"

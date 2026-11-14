@@ -6,13 +6,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { Button, Card, CardContent, EmptyState, Label, PageHeader, Select } from '@capella/ui';
+import { Button, Card, PageHeader } from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { SuccessState } from '@/components/feedback/success-state';
 import { useSession } from '@/features/auth';
-import { listCatalogBranches } from '@/features/catalog';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { listAllProducts, productQueryKeys } from '@/features/products';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { fetchAllPages } from '@/lib/api/fetch-all';
@@ -51,7 +51,7 @@ export function SuppliersPurchasesView() {
    */
   const session = useSession();
   const isAdmin = session.data?.actor.type === 'admin';
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
+  const { branchId: selectedBranchId } = usePageBranch();
   const [supplierFormOpen, setSupplierFormOpen] = useState(false);
   const branchId = isAdmin ? selectedBranchId : undefined;
   const scopeReady = session.isSuccess && (!isAdmin || selectedBranchId !== undefined);
@@ -78,11 +78,6 @@ export function SuppliersPurchasesView() {
   const [successMessage, setSuccessMessage] = useState<string>();
   const [purchasePanelOpen, setPurchasePanelOpen] = useState(false);
 
-  const branches = useQuery({
-    queryKey: ['supplier-branches'],
-    queryFn: () => fetchAllPages((page) => listCatalogBranches(page)),
-    enabled: isAdmin,
-  });
   const branchScope = branchId === undefined ? {} : { branchId };
   const trimmedSupplierSearch = supplierSearch.trim();
   const supplierParams = {
@@ -161,12 +156,14 @@ export function SuppliersPurchasesView() {
     supplierId !== '' || lines.some((line) => line.productId !== '' || line.unitCost !== ''),
   );
 
-  const changeBranch = (value: string) => {
-    if (saveSupplier.isPending || toggleSupplier.isPending || post.isPending || cancel.isPending) return;
-    setSelectedBranchId(value ? Number(value) : undefined);
+  // Drafts, picks and filters belong to the previous branch: drop them on a branch switch
+  // (the top-bar picker is locked while anything is being saved).
+  const [scopeBranchId, setScopeBranchId] = useState(selectedBranchId);
+  if (scopeBranchId !== selectedBranchId) {
+    setScopeBranchId(selectedBranchId);
     clearSupplier(); resetDraft(); setPurchasePanelOpen(false); setHistorySupplier(''); setHistoryProduct(''); setStatus('');
     setPage(1); setSupplierPage(1); setSupplierSearch(''); setSupplierStatus(''); setConfirmingToggle(null); setCancelling(null); setReason('');
-  };
+  }
   const updateLine = (key: number, changes: Partial<DraftLine>) => {
     if (commandPending) return;
     setIdempotencyKey(createUuid());
@@ -279,38 +276,10 @@ export function SuppliersPurchasesView() {
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
-      {isAdmin ? (
-        <Card className="shadow-card">
-          <CardContent className="p-4 sm:p-5">
-            {branches.isError ? (
-              <EmptyState
-                title="تعذر تحميل الفروع"
-                className="py-8"
-                action={<Button onClick={() => void branches.refetch()}>إعادة المحاولة</Button>}
-              />
-            ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="supplier-branch">الفرع</Label>
-                <Select
-                  id="supplier-branch"
-                  className="max-w-sm"
-                  value={selectedBranchId ?? ''}
-                  disabled={commandPending}
-                  onChange={(event) => changeBranch(event.target.value)}
-                >
-                  <option value="">اختر الفرع</option>
-                  {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </Select>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
-
       {!scopeReady ? (
         <Card className="shadow-card">
           {isAdmin
-            ? <EmptyState title="اختر فرعاً لإدارة الموردين والمشتريات" />
+            ? <BranchRequired what="الموردين والمشتريات" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
         </Card>
       ) : (

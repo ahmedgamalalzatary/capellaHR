@@ -161,9 +161,9 @@ function DashboardContent({ snapshot, refresh, refreshing }: {
 }) {
   const formatters = useDisplayFormatters();
   const formatTime = (value: string) => formatters?.formatTime(value)
-    ?? new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+    ?? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
   const formatDateTime = (value: string) => formatters?.formatDateTime(value)
-    ?? new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
+    ?? new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
   const attendanceDetail = (item: DashboardEmployeeRef) => {
     const attendance = item as DashboardAttendanceItem;
     return <span className="tabular">{formatTime(attendance.checkInAt)}</span>;

@@ -58,7 +58,7 @@ const attendanceEventTypes = ['check_in', 'check_out'] as const;
 
 const tabId = (section: Section) => `attendance-tab-${section}`;
 const panelId = (section: Section) => `attendance-panel-${section}`;
-const fallbackDateTime = new Intl.DateTimeFormat('ar-EG', {
+const fallbackDateTime = new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 });
 

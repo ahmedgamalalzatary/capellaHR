@@ -45,7 +45,7 @@ const formatMoney = (amount: string) => `${amount} ج.م`;
 const formatDuration = (minutes: number) => minutes % 60 === 0
   ? `${minutes / 60} ساعات`
   : `${Math.floor(minutes / 60)} ساعة و${minutes % 60} دقيقة`;
-const formatAttendanceTime = (value: string | null) => value === null ? '—' : new Intl.DateTimeFormat('ar-EG', {
+const formatAttendanceTime = (value: string | null) => value === null ? '—' : new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo',
   hour: '2-digit',
   minute: '2-digit',

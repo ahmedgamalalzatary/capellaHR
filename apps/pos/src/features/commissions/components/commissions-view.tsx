@@ -5,19 +5,36 @@ import { Download, Printer } from 'lucide-react';
 import { useCallback, useState } from 'react';
 
 import type { CommissionSummary } from '@capella/contracts';
-import { Badge, Button, Card, CardContent, DataTable, EmptyState, Input, Label, Modal, MonthPicker, PageHeader, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  DataTable,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  MonthPicker,
+  PageHeader,
+  SectionHeading,
+  Select,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
-import { listCashierSessionBranches } from '@/features/cashier-sessions';
 import { listAssignableEmployees } from '@/features/employee-assignment';
 import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 import { notifyError, notifySuccess } from '@/lib/notify';
 
 import { createCommissionPayout, downloadCommissionExcel, getCommissionDetail, listCommissions } from '../api/commissions-api';
@@ -33,7 +50,7 @@ const currentCairoMonth = () => {
   return `${values.year}-${values.month}`;
 };
 const money = (amount: string) => `${amount} ج.م`;
-const cairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const cairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
 }).format(new Date(value));
 const isPositiveMoney = (value: string) => /^\d{1,10}\.\d{2}$/.test(value) && /[1-9]/.test(value);
@@ -130,7 +147,7 @@ export function CommissionsView() {
   const client = useQueryClient();
   const actor = useSession().data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId: selectedBranchId, setBranchId } = useAdminBranch();
+  const { branchId: selectedBranchId, branchName } = usePageBranch();
   const branchId = isAdmin ? selectedBranchId : undefined;
   const scopeReady = isAdmin ? branchId !== undefined : actor?.type === 'cashier';
   const [month, setMonth] = useState(currentCairoMonth);
@@ -141,11 +158,15 @@ export function CommissionsView() {
   const [payoutFromDetails, setPayoutFromDetails] = useState(false);
   const [payoutAmount, setPayoutAmount] = useState('');
   const [payoutReason, setPayoutReason] = useState('');
-  const branches = useQuery({
-    queryKey: ['erp-commissions', 'branches'],
-    queryFn: () => fetchAllPages((branchPage) => listCashierSessionBranches(branchPage)),
-    enabled: isAdmin,
-  });
+  // Employees belong to one branch, so a pick cannot survive a branch switch.
+  const [scopeBranchId, setScopeBranchId] = useState(branchId);
+  if (scopeBranchId !== branchId) {
+    setScopeBranchId(branchId);
+    setPage(1);
+    setSelected(null);
+    setPayoutOpen(false);
+    setEmployeeId('');
+  }
   const employees = useQuery({
     queryKey: ['erp-commissions', 'employees', branchId ?? null],
     queryFn: () => listAssignableEmployees(branchId === undefined ? {} : { branchId }),
@@ -184,7 +205,7 @@ export function CommissionsView() {
       const detail = await getCommissionDetail(employeeId, month, branchId);
       return {
         title: `تفاصيل عمولة ${detail.summary.employeeName} — #${detail.summary.employeeCode}`,
-        subtitle: [month, branches.data?.find((branch) => branch.id === branchId)?.name].filter(Boolean).join(' — '),
+        subtitle: [month, branchName].filter(Boolean).join(' — '),
         columns: [
           { key: 'type', label: 'النوع' },
           { key: 'date', label: 'التاريخ' },
@@ -275,32 +296,6 @@ export function CommissionsView() {
 
       <Card className="shadow-card">
         <CardContent className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5">
-          {!isAdmin ? null : branches.isError
-            ? <EmptyState title="تعذر تحميل الفروع" className="py-8" action={<Button onClick={() => void branches.refetch()}>إعادة المحاولة</Button>} />
-            : (
-              <div className="space-y-1.5">
-                <Label htmlFor="commissions-branch">الفرع</Label>
-                <Select
-                  id="commissions-branch"
-                  aria-label="الفرع"
-                  className="w-full"
-                  value={branchId ?? ''}
-                  onChange={(event) => {
-                    setBranchId(event.target.value ? Number(event.target.value) : undefined);
-                    setPage(1);
-                    setSelected(null);
-                    setPayoutOpen(false);
-                    // Employees belong to one branch, so the pick cannot survive the switch.
-                    setEmployeeId('');
-                  }}
-                >
-                  <option value="">اختر الفرع</option>
-                  {branches.data?.map((branch) => (
-                    <option key={branch.id} value={branch.id}>{branch.name}</option>
-                  ))}
-                </Select>
-              </div>
-            )}
           <div className="space-y-1.5">
             <Label htmlFor="commissions-employee">تصفية حسب الموظف</Label>
             <Select
@@ -330,7 +325,7 @@ export function CommissionsView() {
       </Card>
 
       {!month ? <Card className="shadow-card"><EmptyState title="اختر شهرًا لعرض العمولات" /></Card>
-        : !scopeReady ? <Card className="shadow-card"><EmptyState title={isAdmin ? 'اختر فرعًا لعرض العمولات' : 'جارٍ تحميل العمولات…'} /></Card>
+        : !scopeReady ? <Card className="shadow-card">{isAdmin ? <BranchRequired what="العمولات" /> : <EmptyState title="جارٍ تحميل العمولات…" />}</Card>
           : commissions.isPending ? <Card className="shadow-card"><LoadingState label="جارٍ تحميل العمولات…" className="py-16" /></Card>
             : commissions.isError ? <Card className="shadow-card"><EmptyState title="تعذر تحميل العمولات" action={<Button onClick={() => void commissions.refetch()}>إعادة المحاولة</Button>} /></Card>
               : !commissions.data.items.length ? <Card className="shadow-card"><EmptyState title="لا توجد عمولات لهذا الشهر" /></Card>

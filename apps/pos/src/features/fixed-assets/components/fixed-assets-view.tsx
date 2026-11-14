@@ -3,17 +3,33 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, DataTable, EmptyState, Input, Label, Modal, PageHeader, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  PageHeader,
+  Select,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
-import { listCatalogBranches } from '@/features/catalog';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 
 import {
   createFixedAsset,
@@ -62,7 +78,7 @@ export function FixedAssetsView() {
   const client = useQueryClient();
   // The branch chosen on any other POS page carries over, and a change here
   // carries over to them, through the shared admin-branch hook.
-  const { branchId, setBranchId } = useAdminBranch();
+  const { branchId } = usePageBranch();
   const [form, setForm] = useState(emptyForm);
   const [editing, setEditing] = useState<FixedAsset | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -71,10 +87,6 @@ export function FixedAssetsView() {
   const [page, setPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState<string>();
 
-  const branches = useQuery({
-    queryKey: ['fixed-asset-branches'],
-    queryFn: () => fetchAllPages((branchesPage) => listCatalogBranches(branchesPage)),
-  });
   const scopeReady = branchId !== undefined;
   const params = {
     ...(branchId === undefined ? {} : { branchId }),
@@ -91,6 +103,15 @@ export function FixedAssetsView() {
 
   const set = (field: keyof typeof emptyForm) => (value: string) => setForm((current) => ({ ...current, [field]: value }));
   const clearForm = () => { setEditing(null); setCreateOpen(false); setForm(emptyForm); create.reset(); edit.reset(); };
+  // Open forms and a search belong to the branch they were made in.
+  const [scopeBranchId, setScopeBranchId] = useState(branchId);
+  if (scopeBranchId !== branchId) {
+    setScopeBranchId(branchId);
+    setEditing(null); setCreateOpen(false); setForm(emptyForm);
+    setDeleting(null);
+    setSearch('');
+    setPage(1);
+  }
   /** An untouched field is left out entirely, so it stays unwritten rather than becoming a zero. */
   const payload = () => ({
     ...(branchId === undefined ? {} : { branchId }),
@@ -153,42 +174,9 @@ export function FixedAssetsView() {
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
 
-      <Card className="shadow-card">
-        <CardContent className="p-4 sm:p-5">
-          {branches.isError ? (
-            <EmptyState
-              title="تعذر تحميل الفروع"
-              className="py-8"
-              action={<Button onClick={() => void branches.refetch()}>إعادة المحاولة</Button>}
-            />
-          ) : (
-            <div className="space-y-1.5">
-              <Label htmlFor="asset-branch">الفرع</Label>
-              <Select
-                id="asset-branch"
-                className="max-w-sm"
-                value={branchId ?? ''}
-                disabled={commandPending}
-                onChange={(event) => {
-                  if (commandPending) return;
-                  setBranchId(event.target.value ? Number(event.target.value) : undefined);
-                  clearForm();
-                  setDeleting(null);
-                  setSearch('');
-                  setPage(1);
-                }}
-              >
-                <option value="">اختر الفرع</option>
-                {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-              </Select>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
       {!scopeReady ? (
         <Card className="shadow-card">
-          <EmptyState title="اختر فرعًا لعرض أصوله الثابتة" />
+          <BranchRequired what="الأصول الثابتة" />
         </Card>
       ) : (
         <>

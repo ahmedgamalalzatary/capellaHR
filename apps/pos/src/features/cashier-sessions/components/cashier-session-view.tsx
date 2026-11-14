@@ -29,7 +29,7 @@ import { RecoveryCloseDialog } from './recovery-close-dialog';
 import { ShiftHistoryView } from './shift-history-view';
 import { cashLeftInDrawer, formatShiftMoney, ShiftMoney } from './shift-money';
 
-const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo',
   dateStyle: 'medium',
   timeStyle: 'short',

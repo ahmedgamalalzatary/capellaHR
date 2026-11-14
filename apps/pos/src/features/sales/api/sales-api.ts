@@ -4,6 +4,7 @@ import type {
   CompleteSaleInput,
   PublicInvoiceDto,
   InvoiceHistoryItem,
+  InvoiceHistorySummary,
   InvoiceHistoryQuery,
   QuoteSaleInput,
   RefundInvoiceInput,
@@ -15,7 +16,7 @@ import type {
   VoidInvoiceInput,
 } from '@capella/contracts';
 
-import { api } from '@/lib/api/client';
+import { api, type PageMeta } from '@/lib/api/client';
 
 const queryString = (params: Record<string, string | number | boolean | undefined>) => {
   const query = new URLSearchParams();
@@ -41,9 +42,10 @@ export const listClientVisits = (
   `/erp/sales/clients/${encodeURIComponent(String(clientId))}/visits${queryString(query)}`,
 );
 
+/** One page of invoices; `meta.summary` totals the whole filtered set. */
 export const listInvoices = (query: InvoiceHistoryQuery) => api.getPage<InvoiceHistoryItem>(
   `/erp/sales${queryString(query)}`,
-);
+) as Promise<{ items: InvoiceHistoryItem[]; meta: PageMeta & { summary?: InvoiceHistorySummary } }>;
 
 export const getInvoice = (invoiceId: number, branchId?: number) => api.get<PublicInvoiceDto>(
   `/erp/sales/${encodeURIComponent(String(invoiceId))}${queryString({ branchId })}`,

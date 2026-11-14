@@ -18,7 +18,7 @@ const dailyLabels: Record<string, string> = {
 };
 const cairoDateTime = (value: string) => {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'وقت غير متاح' : new Intl.DateTimeFormat('ar-EG', {
+  return Number.isNaN(date.getTime()) ? 'وقت غير متاح' : new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
     timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short', numberingSystem: 'latn',
   }).format(date);
 };

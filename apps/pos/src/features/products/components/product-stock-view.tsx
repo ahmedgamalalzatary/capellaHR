@@ -5,8 +5,28 @@ import { History, Link2, Package, Plus, Search } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, Card, CardContent, ConfirmDialog, DataTable, EmptyState, Input, Label, Modal, PageHeader, RowActions, SectionHeading, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  PageHeader,
+  RowActions,
+  SectionHeading,
+  Select,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { DraftNotice } from '@/components/feedback/draft-notice';
 import { LoadingState } from '@/components/feedback/loading-state';
@@ -14,14 +34,11 @@ import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 
 import { useCanEdit, useSession } from '@/features/auth';
-import { listCatalogBranches } from '@/features/catalog';
 import { ProductSyncView, listLinkedProductIds } from '@/features/product-sync';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { ApiError } from '@/lib/api/client';
 import { notifyError, notifySuccess } from '@/lib/notify';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { useFormDraft } from '@/lib/form-draft';
-import { fetchAllPages } from '@/lib/api/fetch-all';
 
 import {
   activateProduct,
@@ -51,7 +68,7 @@ const sourceLabels: Record<string, string> = {
   purchase_cancellation: 'إلغاء شراء', refund: 'مرتجع', void: 'إلغاء',
 };
 const errorText = (value: unknown) => value instanceof ApiError ? value.message : 'تعذر تنفيذ العملية. حاول مرة أخرى.';
-const cairoDate = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const cairoDate = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo',
 }).format(new Date(value));
 
@@ -72,12 +89,7 @@ export function ProductStockView() {
     { id: 'history' as const, label: 'سجل المخزون', icon: History },
     ...(isAdmin ? [{ id: 'links' as const, label: 'ربط الفروع', icon: Link2 }] : []),
   ];
-  const branches = useQuery({
-    queryKey: ['product-branches'],
-    queryFn: () => fetchAllPages((page) => listCatalogBranches(page)),
-    enabled: isAdmin,
-  });
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
+  const { branchId: selectedBranchId } = usePageBranch();
   const [createOpen, setCreateOpen] = useState(false);
   const branchId = isAdmin ? selectedBranchId : undefined;
   const scopeReady = session.isSuccess && (!isAdmin || selectedBranchId !== undefined);
@@ -114,6 +126,16 @@ export function ProductStockView() {
   const [movementPage, setMovementPage] = useState(1);
   const [successMessage, setSuccessMessage] = useState<string>();
 
+  // Open forms and product/batch picks belong to the previous branch: drop them on a branch switch.
+  const [scopeBranchId, setScopeBranchId] = useState(selectedBranchId);
+  if (scopeBranchId !== selectedBranchId) {
+    setScopeBranchId(selectedBranchId);
+    setEditing(null); setCreateOpen(false); setConfirmingToggle(null); setAdjusting(null);
+    setManagingBatches(null);
+    setLabelling(null);
+    setMovementProductId(undefined); setMovementReason(''); setProductStatus('');
+    setMovementPage(1); setProductPage(1);
+  }
   const productParams = {
     ...(branchId === undefined ? {} : { branchId }),
     ...(search.trim() ? { search: search.trim() } : {}),
@@ -292,42 +314,6 @@ export function ProductStockView() {
         ))}
       </div>
 
-      {isAdmin && tab !== 'links' ? (
-        <Card className="shadow-card">
-          <CardContent className="p-4 sm:p-5">
-            {branches.isError ? (
-              <EmptyState
-                title="تعذر تحميل الفروع"
-                className="py-8"
-                action={<Button onClick={() => void branches.refetch()}>إعادة المحاولة</Button>}
-              />
-            ) : (
-              <div className="space-y-1.5">
-                <Label htmlFor="product-branch">الفرع</Label>
-                <Select
-                  id="product-branch"
-                  className="max-w-sm"
-                  value={selectedBranchId ?? ''}
-                  disabled={commandPending}
-                  onChange={(event) => {
-                    if (commandPending) return;
-                    setSelectedBranchId(event.target.value ? Number(event.target.value) : undefined);
-                    setEditing(null); setCreateOpen(false); setConfirmingToggle(null); setAdjusting(null);
-                    setManagingBatches(null);
-                    setLabelling(null);
-                    setMovementProductId(undefined); setMovementReason(''); setProductStatus('');
-                    setMovementPage(1); setProductPage(1);
-                  }}
-                >
-                  <option value="">اختر الفرع</option>
-                  {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-                </Select>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
-
       {isAdmin ? <div role="tabpanel" id="stock-panel-links" aria-labelledby="stock-tab-links" hidden={tab !== 'links'}>
         {tab === 'links' ? <ProductSyncView /> : null}
       </div> : null}
@@ -335,7 +321,7 @@ export function ProductStockView() {
       {tab === 'links' ? null : !scopeReady ? (
         <Card className="shadow-card">
           {isAdmin
-            ? <EmptyState title="اختر فرعًا لإدارة مخزونه" />
+            ? <BranchRequired what="المخزون" />
             : <LoadingState label="جارٍ التحقق من الجلسة…" className="py-16" />}
         </Card>
       ) : (

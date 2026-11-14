@@ -35,3 +35,5 @@ export {
   cairoToday, datePresets, matchDatePreset, dateRangeLabel,
   type DatePreset, type DatePresetKey,
 } from './lib/date-presets';
+export { LiveClock, type LiveClockProps } from './components/live-clock';
+export { useTickingNow } from './hooks/use-ticking-now';

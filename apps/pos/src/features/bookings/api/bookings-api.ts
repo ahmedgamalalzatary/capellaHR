@@ -2,6 +2,7 @@ import type {
   BookingDto,
   CancelBookingServicesInput,
   CreateBookingInput,
+  ListBookingsPageQuery,
   ListBookingsQuery,
   RecordBookingPaymentInput,
   RescheduleBookingInput,
@@ -21,6 +22,10 @@ const query = (input: Record<string, string | number | undefined>) => {
   return value ? `?${value}` : '';
 };
 
+/** Every booking of the branch across days, a page at a time (search, dates, status, employee). */
+export const listBookingsPage = (input: Partial<ListBookingsPageQuery>) => (
+  api.getPage<BookingDto>(`/erp/bookings/list${query(input as Record<string, string | number | undefined>)}`)
+);
 export const listBookings = (input: ListBookingsQuery) => (
   api.get<BookingDto[]>(`/erp/bookings${query(input)}`)
 );

@@ -10,7 +10,7 @@ import { LoadingState } from '@/components/feedback/loading-state';
 import { getCurrentCashierSession } from '../api/cashier-sessions-api';
 import { cashierSessionQueryKeys } from '../query-keys';
 
-const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG', {
+const formatCairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
   timeZone: 'Africa/Cairo',
   dateStyle: 'medium',
   timeStyle: 'short',

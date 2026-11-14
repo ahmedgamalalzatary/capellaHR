@@ -4,6 +4,7 @@ import type {
   CompleteSaleInput,
   InvoiceDto,
   InvoiceHistoryItem,
+  InvoiceHistorySummary,
   InvoiceHistoryQuery,
   QuoteSaleInput,
   RecordInvoicePaymentInput,
@@ -136,7 +137,7 @@ export interface SaleRepository {
   listInvoices(
     branchId: number,
     query: InvoiceHistoryQuery,
-  ): Promise<{ items: InvoiceHistoryItem[]; total: number }>;
+  ): Promise<{ items: InvoiceHistoryItem[]; total: number; summary: InvoiceHistorySummary }>;
   findInvoiceById(branchId: number, invoiceId: number): Promise<InvoiceDto | null>;
 }
 
@@ -511,7 +512,9 @@ export const createSaleService = (dependencies: {
     async listInvoices(actor: ErpAccountIdentity, query: InvoiceHistoryQuery) {
       if (query.refundable && actor.role !== 'admin') throw new SaleError('REFUND_ADMIN_REQUIRED');
       const { branchId } = await resolveBranchContext(actor, query.branchId);
-      return repository.listInvoices(branchId, query);
+      const result = await repository.listInvoices(branchId, query);
+      // Sales totals and money owed are the owner's figures, not the till's.
+      return actor.role === 'admin' ? result : { items: result.items, total: result.total };
     },
 
     async getInvoice(

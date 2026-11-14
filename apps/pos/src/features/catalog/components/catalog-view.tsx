@@ -3,24 +3,42 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Percent, Plus, Search } from 'lucide-react';
 
-import { Badge, Button, Card, CardContent, cn, ConfirmDialog, DataTable, EmptyState, Input, Label, Modal, PageHeader, RowActions, Select, TD, TH, THead, TR } from '@capella/ui';
+import {
+  Badge,
+  Button,
+  Card,
+  cn,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Input,
+  Label,
+  Modal,
+  PageHeader,
+  RowActions,
+  Select,
+  TD,
+  TH,
+  THead,
+  TR,
+} from '@capella/ui';
 import { useEffect, useState } from 'react';
 
 import type { ErpCategoryType } from '@capella/contracts';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Pagination } from '@/components/data/pagination';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError } from '@/components/feedback/notice';
 import { SuccessState } from '@/components/feedback/success-state';
 import { useCanEdit, useSession } from '@/features/auth';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { invalidateErpCaches } from '@/lib/erp-cache';
 import { notifyError, notifySuccess } from '@/lib/notify';
 
 import {
   deleteCategory,
-  listCatalogBranches,
   listCategories,
   listServices,
   updateCategory,
@@ -54,7 +72,7 @@ export function CatalogView() {
   // Reception browses only: no changes, and no commission figures.
   const canEdit = useCanEdit();
 
-  const { branchId: selectedBranchId, setBranchId: setSelectedBranchId } = useAdminBranch();
+  const { branchId: selectedBranchId } = usePageBranch();
   const [tab, setTab] = useState<Tab>('categories');
   const [categorySearch, setCategorySearch] = useState('');
   const [serviceSearch, setServiceSearch] = useState('');
@@ -73,17 +91,22 @@ export function CatalogView() {
   const [confirmingService, setConfirmingService] = useState<ServiceListItem | null>(null);
   const [overridesFor, setOverridesFor] = useState<ServiceListItem | null>(null);
   const [successMessage, setSuccessMessage] = useState<string>();
+  // Category ids belong to one branch only: a pick from the previous branch would hide everything.
+  const [filtersBranchId, setFiltersBranchId] = useState(selectedBranchId);
+  if (filtersBranchId !== selectedBranchId) {
+    setFiltersBranchId(selectedBranchId);
+    setCategoryType('');
+    setCategoryStatus('');
+    setServiceCategoryId('');
+    setServiceStatus('');
+    setCategoryPage(1);
+    setServicePage(1);
+  }
 
   const branchId = isAdmin ? selectedBranchId : undefined;
   const branchScope = branchId === undefined ? {} : { branchId };
   // A cashier is scoped by their account; an admin must choose first.
   const scopeReady = session.isSuccess && (!isAdmin || selectedBranchId !== undefined);
-
-  const branchesQuery = useQuery({
-    queryKey: catalogQueryKeys.branches,
-    queryFn: () => fetchAllPages((page) => listCatalogBranches(page)),
-    enabled: isAdmin,
-  });
 
   const trimmedCategorySearch = categorySearch.trim();
   const categoryParams = {
@@ -163,49 +186,11 @@ export function CatalogView() {
         description={canEdit ? 'إدارة تصنيفات الخدمات والأسعار ونسب العمولات.' : 'تصنيفات الخدمات وأسعارها.'}
       />
       {successMessage ? <SuccessState message={successMessage} /> : null}
-      {isAdmin ? (
-        <Card className="shadow-card">
-          <CardContent className="space-y-1.5 p-4 sm:p-5">
-            <Label htmlFor="catalog-branch">الفرع</Label>
-            <Select
-              id="catalog-branch"
-              className="max-w-sm"
-              value={selectedBranchId ?? ''}
-              disabled={branchesQuery.isPending || branchesQuery.isError || commandPending}
-              onChange={(event) => {
-                if (commandPending) return;
-                setSelectedBranchId(event.target.value ? Number(event.target.value) : undefined);
-                // Category ids belong to one branch only; a stale pick would hide everything.
-                setCategoryType('');
-                setCategoryStatus('');
-                setServiceCategoryId('');
-                setServiceStatus('');
-                setCategoryPage(1);
-                setServicePage(1);
-              }}
-            >
-              <option value="">اختر الفرع</option>
-              {(branchesQuery.data ?? []).map((branch) => (
-                <option key={branch.id} value={branch.id}>{branch.name}</option>
-              ))}
-            </Select>
-            {branchesQuery.isError ? (
-              <div className="flex flex-wrap items-center gap-2 pt-1">
-                <FieldError>{serverErrorMessage(branchesQuery.error)}</FieldError>
-                <Button variant="ghost" size="sm" onClick={() => void branchesQuery.refetch()}>
-                  إعادة المحاولة
-                </Button>
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
-
       {!scopeReady ? (
         session.isPending ? (
           <Card className="shadow-card"><LoadingState label="جارٍ تحميل بيانات الحساب…" /></Card>
         ) : (
-          <Card className="shadow-card"><EmptyState title="اختر فرعًا لعرض الكتالوج" /></Card>
+          <Card className="shadow-card"><BranchRequired what="الكتالوج" /></Card>
         )
       ) : (
         <>

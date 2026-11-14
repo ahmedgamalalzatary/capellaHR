@@ -15,7 +15,6 @@ import {
   type ColumnSort,
   DataTable,
   datePresets,
-  EmptyState,
   type FilterDef,
   FilterMenu,
   FilterTags,
@@ -27,35 +26,37 @@ import {
   QuickViews,
   RowCard,
   SearchInput,
-  Select,
   SmartPagination,
   TableSkeleton,
   TD,
   TH,
   THead,
+  TotalsStrip,
   TR,
   useListState,
 } from '@capella/ui';
 
+import { BranchRequired } from '@/components/shell/branch-picker';
+import { usePageBranch } from '@/hooks/use-branches';
 import { Notice } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
 import { listActiveEmployeeOptions } from '@/features/cashier-accounts';
-import { listCashierSessionBranches } from '@/features/cashier-sessions';
-import { useAdminBranch } from '@/hooks/use-admin-branch';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { useBarcodeScanner } from '@/lib/barcode/use-barcode-scanner';
 import { invoiceClientLabel } from '@/lib/client-label';
 
 import { listInvoices } from '../api/sales-api';
 import { salesQueryKeys } from '../query-keys';
+import type { InvoiceHistoryItem } from '@capella/contracts';
+
 import type {
   InvoiceHistoryFilterValues,
   InvoiceHistoryOrderBy,
   InvoiceHistoryStatusFilter,
 } from './invoice-history-filters';
 
-const formatCairoDate = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', dateStyle: 'medium' });
-const formatCairoTime = new Intl.DateTimeFormat('ar-EG', { timeZone: 'Africa/Cairo', timeStyle: 'short' });
+const formatCairoDate = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', dateStyle: 'medium' });
+const formatCairoTime = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Africa/Cairo', timeStyle: 'short' });
 
 const statusLabels = {
   completed: 'مكتملة',
@@ -71,14 +72,17 @@ const statusTones = {
   voided: 'danger',
 } as const;
 
-const STATUS_KEYS = Object.keys(statusLabels) as Exclude<InvoiceHistoryStatusFilter, ''>[];
-const STATUS_OPTIONS = STATUS_KEYS.map((value) => ({ value, label: statusLabels[value] }));
+type InvoiceStatus = Exclude<InvoiceHistoryStatusFilter, ''>;
+const STATUS_KEYS = Object.keys(statusLabels) as InvoiceStatus[];
+/** The server lists refundable invoices only, so these are the statuses the refunds list can show. */
+const REFUNDABLE_STATUS_KEYS: readonly InvoiceStatus[] = ['completed', 'partially_refunded'];
+const statusOptions = (keys: readonly InvoiceStatus[]) => keys.map((value) => ({ value, label: statusLabels[value] }));
 const SETTLEMENT_KEYS = ['open', 'settled'] as const;
 const SETTLEMENT_OPTIONS = [
   { value: 'open', label: 'عليها متبقي' },
   { value: 'settled', label: 'مسددة' },
 ];
-const ORDER_KEYS: readonly InvoiceHistoryOrderBy[] = ['soldAt', 'total', 'balanceDue', 'invoiceNumber'];
+const ORDER_KEYS: readonly InvoiceHistoryOrderBy[] = ['soldAt', 'total', 'balanceDue', 'invoiceNumber', 'clientName', 'employeeName'];
 
 /** Everything this list keeps in the address (decision D5). */
 const LIST_DEFAULTS: Readonly<Record<'q' | 'status' | 'settlement' | 'from' | 'to' | 'employee' | 'sort' | 'dir', string>> = {
@@ -88,8 +92,9 @@ const LIST_DEFAULTS: Readonly<Record<'q' | 'status' | 'settlement' | 'from' | 't
   from: '',
   to: '',
   employee: '',
-  sort: 'soldAt',
-  dir: 'desc',
+  // Empty is the default order: newest first.
+  sort: '',
+  dir: '',
 };
 const FILTER_KEYS = ['status', 'settlement', 'from', 'to', 'employee'] as const;
 const SEARCH_AND_FILTER_KEYS = ['q', ...FILTER_KEYS] as const;
@@ -102,22 +107,59 @@ const invoiceHref = (invoiceId: number, branchId: number | undefined) =>
 
 const employeeNames = (employees: readonly { name: string }[]) => employees.map(({ name }) => name).join('، ');
 
+export type InvoiceListMode = 'history' | 'refunds';
+
+const MODE_TEXT = {
+  history: {
+    title: 'الفواتير',
+    description: 'كل فواتير البيع في الفرع. افتح الفاتورة لعرضها أو إعادة طباعة إيصالها أو استردادها.',
+    emptyTitle: 'لا توجد فواتير بعد',
+    emptyDescription: 'كل عملية بيع تُتم من شاشة البيع ستظهر هنا.',
+  },
+  refunds: {
+    title: 'المرتجعات',
+    description: 'اختر فاتورة لتنفيذ استرداد جزئي أو كامل أو إلغائها دون مغادرة هذه الصفحة.',
+    emptyTitle: 'لا توجد فواتير قابلة للاسترداد',
+    emptyDescription: 'الفواتير المكتملة أو المستردة جزئيًا تظهر هنا.',
+  },
+} as const;
+
+export interface InvoiceListViewProps {
+  mode: InvoiceListMode;
+  initialBranchId?: number;
+  /** Refunds: opens the reversal for an invoice (row button, or a scanned receipt). */
+  onRefund?: (invoice: InvoiceHistoryItem, branchId: number | undefined) => void;
+}
+
+/** The invoices page: history of every sale in the branch. */
 export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: number }) {
+  return <InvoiceListView mode="history" {...(initialBranchId === undefined ? {} : { initialBranchId })} />;
+}
+
+/**
+ * One invoice list for both the history and the refunds pages, so search, filters,
+ * sorting and totals behave the same on each.
+ */
+export function InvoiceListView({ mode, initialBranchId, onRefund }: InvoiceListViewProps) {
+  const text = MODE_TEXT[mode];
+  const refunds = mode === 'refunds';
+  const allowedStatuses = refunds ? REFUNDABLE_STATUS_KEYS : STATUS_KEYS;
   const actor = useSession().data?.actor;
   const isAdmin = actor?.type === 'admin';
-  const { branchId: storedBranchId, setBranchId } = useAdminBranch();
-  /** A ?branchId= link (receipt back-navigation) wins for any role; otherwise the shared branch. */
-  const branchId = initialBranchId ?? storedBranchId;
+  const { branchId: pageBranchId, setBranchId, ready: pageReady } = usePageBranch();
+  /** A ?branchId= link (receipt back-navigation) wins for any role; otherwise the top-bar branch. */
+  const branchId = initialBranchId ?? pageBranchId;
   const list = useListState(LIST_DEFAULTS);
   const { values, page } = list;
 
   // Values read from the address are checked before they reach the API.
-  const status = oneOf(values.status, STATUS_KEYS);
+  const status = oneOf(values.status, allowedStatuses);
   const settlement = oneOf(values.settlement, SETTLEMENT_KEYS);
   const employeeId = /^\d+$/.test(values.employee) ? Number(values.employee) : undefined;
-  const orderBy = oneOf(values.sort, ORDER_KEYS) || 'soldAt';
-  const orderDir = values.dir === 'asc' ? 'asc' : 'desc';
-  const sort: ColumnSort = { key: orderBy, direction: orderDir };
+  const chosenOrder = oneOf(values.sort, ORDER_KEYS) || undefined;
+  const orderBy = chosenOrder ?? 'soldAt';
+  const orderDir = chosenOrder && values.dir === 'asc' ? 'asc' : 'desc';
+  const sort: ColumnSort | null = chosenOrder ? { key: chosenOrder, direction: orderDir } : null;
   const search = values.q.trim() || undefined;
   const filterValues: InvoiceHistoryFilterValues = {
     status,
@@ -143,16 +185,6 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
   });
   const router = useRouter();
 
-  const branches = useQuery({
-    queryKey: ['erp-sales', 'invoice-branches'],
-    queryFn: () => fetchAllPages((branchPage) => listCashierSessionBranches(branchPage)),
-    enabled: isAdmin,
-  });
-  useEffect(() => {
-    if (isAdmin && branchId === undefined && branches.data?.length === 1) {
-      setBranchId(branches.data[0]!.id);
-    }
-  }, [isAdmin, branchId, branches.data, setBranchId]);
   /** A ?branchId= link (receipt back-navigation) seeds the shared admin branch. */
   useEffect(() => {
     if (initialBranchId !== undefined) setBranchId(initialBranchId);
@@ -170,12 +202,12 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
   const employees = useQuery({
     queryKey: ['erp-sales', 'invoice-employee-options', branchId],
     queryFn: () => fetchAllPages((employeePage) => listActiveEmployeeOptions(employeePage, branchId)),
-    enabled: branchId !== undefined,
+    enabled: isAdmin && branchId !== undefined,
   });
 
-  const branchReady = !isAdmin || branchId !== undefined;
+  const branchReady = pageReady || branchId !== undefined;
   const invoices = useQuery({
-    queryKey: salesQueryKeys.invoices(branchId, page, search, filterValues),
+    queryKey: salesQueryKeys.invoices(branchId, page, search, { ...filterValues, refundable: refunds }),
     queryFn: () => listInvoices({
       ...(branchId ? { branchId } : {}),
       ...(search ? { search } : {}),
@@ -184,6 +216,7 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
       ...(values.from ? { fromDate: values.from } : {}),
       ...(values.to ? { toDate: values.to } : {}),
       ...(employeeId === undefined ? {} : { employeeId }),
+      ...(refunds ? { refundable: true as const } : {}),
       orderBy,
       orderDir,
       page,
@@ -200,12 +233,26 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
   if (scanned && openInvoiceId !== scanned.id) {
     setOpenInvoiceId(scanned.id);
     setScannedNumber(null);
+    // A scanned slip at the refunds counter opens its refund straight away.
+    if (refunds) onRefund?.(scanned, branchId);
   }
   useEffect(() => {
-    if (openInvoiceId === null) return;
+    if (openInvoiceId === null || refunds) return;
     router.push(invoiceHref(openInvoiceId, branchId));
-  }, [branchId, openInvoiceId, router]);
+  }, [branchId, openInvoiceId, refunds, router]);
 
+  const employeeFilter: FilterDef[] = isAdmin ? [{
+    kind: 'select',
+    key: 'employee',
+    label: 'الموظف',
+    icon: User,
+    allLabel: 'كل الموظفين',
+    options: (employees.data ?? []).map((employee) => ({ value: String(employee.id), label: employee.fullName })),
+    value: employeeId === undefined ? '' : String(employeeId),
+    onChange: (value) => list.set({ employee: value }),
+    disabled: branchId === undefined || employees.isPending || employees.isError,
+    disabledHint: branchId === undefined ? 'اختر فرعًا أولًا' : employees.isError ? 'تعذر التحميل' : 'جارٍ التحميل…',
+  }] : [];
   const filters: FilterDef[] = [
     {
       kind: 'date-range',
@@ -222,7 +269,7 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
       label: 'الحالة',
       icon: CircleDot,
       allLabel: 'كل الحالات',
-      options: STATUS_OPTIONS,
+      options: statusOptions(allowedStatuses),
       value: status,
       onChange: (value) => list.set({ status: value }),
     },
@@ -236,18 +283,7 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
       value: settlement,
       onChange: (value) => list.set({ settlement: value }),
     },
-    {
-      kind: 'select',
-      key: 'employee',
-      label: 'الموظف',
-      icon: User,
-      allLabel: 'كل الموظفين',
-      options: (employees.data ?? []).map((employee) => ({ value: String(employee.id), label: employee.fullName })),
-      value: employeeId === undefined ? '' : String(employeeId),
-      onChange: (value) => list.set({ employee: value }),
-      disabled: branchId === undefined || employees.isPending || employees.isError,
-      disabledHint: branchId === undefined ? 'اختر فرعًا أولًا' : employees.isError ? 'تعذر التحميل' : 'جارٍ التحميل…',
-    },
+    ...employeeFilter,
   ];
   const clearAll = () => list.reset(SEARCH_AND_FILTER_KEYS);
   const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
@@ -273,44 +309,50 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
       onToggle: () => list.set({ status: status === 'partially_refunded' ? '' : 'partially_refunded' }),
     },
   ];
-  const onSort = (next: ColumnSort) => list.set({ sort: next.key, dir: next.direction });
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
 
   const items = invoices.data?.items ?? [];
   const total = invoices.data?.meta.total;
   const totalPages = invoices.data?.meta.totalPages ?? 0;
+  const summary = invoices.data?.meta.summary;
   const narrowed = tags.length > 0;
-  const newSale = <Link href="/sales" className={buttonVariants()}>بيع جديد</Link>;
+  const newSale = refunds ? null : <Link href="/sales" className={buttonVariants()}>بيع جديد</Link>;
+  // A row opens its invoice (or, on the refunds page, its refund). The invoice number stays
+  // a real link/button so keyboard and screen-reader users reach the same action.
+  const openInvoice = (invoice: InvoiceHistoryItem) => (refunds
+    ? onRefund?.(invoice, branchId)
+    : router.push(invoiceHref(invoice.id, branchId)));
+  const invoiceTrigger = (invoice: InvoiceHistoryItem) => (refunds ? (
+    <button
+      type="button"
+      aria-label={`مرتجع الفاتورة ${invoice.invoiceNumber}`}
+      onClick={(event) => { event.stopPropagation(); openInvoice(invoice); }}
+      className="rounded font-semibold underline-offset-4 hover:underline"
+    >
+      <span dir="ltr">{invoice.invoiceNumber}</span>
+    </button>
+  ) : (
+    <Link
+      href={invoiceHref(invoice.id, branchId)}
+      aria-label={`فتح الفاتورة ${invoice.invoiceNumber}`}
+      onClick={(event) => event.stopPropagation()}
+      className="rounded font-semibold underline-offset-4 hover:underline"
+    >
+      <span dir="ltr">{invoice.invoiceNumber}</span>
+    </Link>
+  ));
 
   return (
-    <section className="mx-auto w-full max-w-6xl space-y-4">
-      <PageHeader
-        title="الفواتير"
-        description="كل فواتير البيع في الفرع. افتح الفاتورة لعرضها أو إعادة طباعة إيصالها أو استردادها."
-        actions={newSale}
-      />
+    <section className="space-y-4">
+      <PageHeader title={text.title} description={text.description} {...(newSale ? { actions: newSale } : {})} />
 
       <div className="space-y-3">
         <ListToolbar
-          leading={isAdmin ? (
-            <Select
-              aria-label="الفرع"
-              className="w-full sm:w-52"
-              disabled={branches.isPending || branches.isError}
-              value={branchId ?? ''}
-              onChange={(event) => {
-                setBranchId(event.target.value ? Number(event.target.value) : undefined);
-                list.setPage(1);
-              }}
-            >
-              <option value="">اختر الفرع</option>
-              {branches.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
-            </Select>
-          ) : null}
           search={(
             <SearchInput
               shortcut
               label="بحث في الفواتير"
-              placeholder="رقم الفاتورة أو اسم العميل أو الهاتف"
+              placeholder="رقم الفاتورة، العميل أو هاتفه، الموظف أو كوده"
               value={values.q}
               onChange={(q) => list.set({ q })}
               className="basis-60"
@@ -330,12 +372,6 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
         <FilterTags tags={tags} onClearAll={clearAll} />
       </div>
 
-      {isAdmin && branches.isError ? (
-        <Notice tone="danger" role="alert">
-          <p>تعذر تحميل الفروع.</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={() => void branches.refetch()}>إعادة المحاولة</Button>
-        </Notice>
-      ) : null}
       {invoices.isError ? (
         <Notice tone="danger" role="alert">
           <p>تعذر تحميل الفواتير.</p>
@@ -343,11 +379,23 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
         </Notice>
       ) : null}
 
+      {isAdmin && branchReady && summary ? (
+        <TotalsStrip
+          items={[
+            { label: 'عدد الفواتير', value: total ?? 0 },
+            { label: 'إجمالي المبيعات', value: `${summary.salesTotal} ج.م` },
+            {
+              label: 'المتبقي على العملاء',
+              value: `${summary.balanceDue} ج.م`,
+              ...(Number(summary.balanceDue) > 0 ? { tone: 'danger' as const } : {}),
+            },
+          ]}
+        />
+      ) : null}
+
       <Card className="overflow-hidden">
-        {isAdmin && branches.data?.length === 0 ? (
-          <EmptyState title="لا توجد فروع" description="أضف فرعًا قبل عرض الفواتير." />
-        ) : !branchReady ? (
-          <ListEmpty variant="empty" icon={Receipt} title="اختر فرعًا لعرض فواتيره" description="الفواتير تُعرض لفرع واحد في كل مرة." />
+        {!branchReady ? (
+          <BranchRequired what="الفواتير" />
         ) : invoices.isPending ? (
           <TableSkeleton columns={6} label="جارٍ تحميل الفواتير…" />
         ) : items.length === 0 ? (
@@ -357,30 +405,27 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
             <ListEmpty
               variant="empty"
               icon={Receipt}
-              title="لا توجد فواتير بعد"
-              description="كل عملية بيع تُتم من شاشة البيع ستظهر هنا."
+              title={text.emptyTitle}
+              description={text.emptyDescription}
               action={newSale}
             />
           )
         ) : (
           <div aria-busy={invoices.isFetching} className={invoices.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
-            <DataTable className="hidden md:block">
+            <DataTable className="hidden lg:block">
               <THead>
                 <TH sortKey="invoiceNumber" sort={sort} onSort={onSort}>رقم الفاتورة</TH>
                 <TH sortKey="soldAt" sort={sort} onSort={onSort}>التاريخ</TH>
-                <TH>العميل</TH>
-                <TH>الموظف</TH>
+                <TH sortKey="clientName" sort={sort} onSort={onSort} firstDirection="asc">العميل</TH>
+                <TH sortKey="employeeName" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
                 <TH sortKey="total" sort={sort} onSort={onSort} numeric>الإجمالي</TH>
                 <TH sortKey="balanceDue" sort={sort} onSort={onSort} numeric>المتبقي</TH>
                 <TH>الحالة</TH>
-                <TH><span className="sr-only">إجراءات</span></TH>
               </THead>
               <tbody>
                 {items.map((invoice) => (
-                  <TR key={invoice.id}>
-                    <TD className="font-semibold tabular">
-                      <span dir="ltr">{invoice.invoiceNumber}</span>
-                    </TD>
+                  <TR key={invoice.id} onClick={() => openInvoice(invoice)} className="cursor-pointer">
+                    <TD className="tabular">{invoiceTrigger(invoice)}</TD>
                     <TD>
                       <time dateTime={invoice.soldAt} className="block">{formatCairoDate.format(new Date(invoice.soldAt))}</time>
                       <span className="text-xs text-muted">{formatCairoTime.format(new Date(invoice.soldAt))}</span>
@@ -401,25 +446,16 @@ export function InvoiceHistoryView({ initialBranchId }: { initialBranchId?: numb
                       {invoice.settlementStatus === 'open' ? `${invoice.balanceDue} ج.م` : 'مسددة'}
                     </TD>
                     <TD><Badge variant={statusTones[invoice.status]}>{statusLabels[invoice.status]}</Badge></TD>
-                    <TD>
-                      <Link
-                        href={invoiceHref(invoice.id, branchId)}
-                        aria-label={`فتح الفاتورة ${invoice.invoiceNumber}`}
-                        className={buttonVariants({ variant: 'secondary', size: 'sm' })}
-                      >
-                        فتح
-                      </Link>
-                    </TD>
                   </TR>
                 ))}
               </tbody>
             </DataTable>
 
-            <ul className="grid gap-2 p-2 md:hidden">
+            <ul className="grid grid-cols-1 gap-2 p-2 lg:hidden">
               {items.map((invoice) => (
                 <RowCard
                   key={invoice.id}
-                  href={invoiceHref(invoice.id, branchId)}
+                  {...(refunds ? { onSelect: () => openInvoice(invoice) } : { href: invoiceHref(invoice.id, branchId) })}
                   title={<span className="tabular" dir="ltr">{invoice.invoiceNumber}</span>}
                   badge={<Badge variant={statusTones[invoice.status]}>{statusLabels[invoice.status]}</Badge>}
                   meta={(

@@ -3,6 +3,7 @@ import type {
   BookingStatus,
   CancelBookingServicesInput,
   CreateBookingInput,
+  ListBookingsPageQuery,
   ListBookingsQuery,
   RecordBookingPaymentInput,
   RescheduleBookingInput,
@@ -57,6 +58,7 @@ export interface BookingRepository {
   create(input: CreateBookingWrite): Promise<BookingRecord>;
   findById(branchId: number, id: number): Promise<BookingRecord | null>;
   listDay(branchId: number, cairoDate: string): Promise<BookingRecord[]>;
+  listPage(branchId: number, query: ListBookingsPageQuery): Promise<{ items: BookingRecord[]; total: number }>;
   remove(branchId: number, id: number, at?: Date): Promise<BookingRecord | null>;
   hasAny?(branchId: number): Promise<boolean>;
   transition(
@@ -220,6 +222,11 @@ export const createBookingService = (dependencies: {
     async listDay(actor: ErpAccountIdentity, query: ListBookingsQuery) {
       const { branchId } = await resolveBranchContext(actor, query.branchId);
       return repository.listDay(branchId, query.date);
+    },
+
+    async listPage(actor: ErpAccountIdentity, query: ListBookingsPageQuery) {
+      const { branchId } = await resolveBranchContext(actor, query.branchId);
+      return repository.listPage(branchId, query);
     },
 
     async hasAny(actor: ErpAccountIdentity, requestedBranchId?: number) {
