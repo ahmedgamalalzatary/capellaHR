@@ -611,7 +611,13 @@ export function ProductStockView() {
                   {products.isPending ? (
                     <TableSkeleton columns={6} label="جارٍ تحميل المنتجات…" />
                   ) : items.length === 0 ? (
-                    products.isError ? null : tags.length ? (
+                    products.isError ? null : page > 1 ? (
+                      // A page past the end (an old link, or rows removed meanwhile): offer the way back.
+                      <>
+                        <ListEmpty variant="empty" title="لا توجد منتجات في هذه الصفحة" description="ارجع إلى صفحة سابقة من الأرقام بالأسفل." />
+                        <Paging page={page} total={total} totalPages={products.data?.meta.totalPages ?? 0} onPage={list.setPage} />
+                      </>
+                    ) : tags.length ? (
                       <ListEmpty variant="filtered" title="لا توجد منتجات مطابقة" onClear={clearAll} />
                     ) : (
                       <ListEmpty

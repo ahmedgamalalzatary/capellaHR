@@ -11,7 +11,8 @@ const mocks = vi.hoisted(() => ({
   products: vi.fn(),
   actor: { current: { type: 'admin' } as
     | { type: 'admin' }
-    | { type: 'cashier'; accountId: number } },
+    | { type: 'cashier'; accountId: number }
+    | { type: 'reception'; accountId: number } },
   currentSession: vi.fn(),
 }));
 

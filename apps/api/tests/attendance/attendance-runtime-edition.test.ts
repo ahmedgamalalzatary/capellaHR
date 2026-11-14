@@ -10,7 +10,7 @@ describe('Attendance worker edition composition', () => {
       { timeZone: 'Africa/Cairo', payrollEnabled: true, payrollStartMonth: '2026-09' },
     );
     await expect(runtime.payroll!.service.list({ month: '2026-08', page: 1, pageSize: 20 }))
-      .resolves.toEqual({ items: [], total: 0 });
+      .resolves.toEqual({ items: [], total: 0, netTotal: '0.00' });
   });
   it('omits Payroll for the ERP edition', () => {
     const runtime = createAttendanceJobsRuntime(

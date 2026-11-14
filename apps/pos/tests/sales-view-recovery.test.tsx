@@ -9,7 +9,7 @@ import { ApiError, api } from '../src/lib/api/client';
 
 const mocks = vi.hoisted(() => ({
   actor: { current: { type: 'cashier', accountId: 3 } as
-    { type: 'cashier'; accountId: number } | { type: 'admin'; accountId: number } },
+    { type: 'cashier'; accountId: number } | { type: 'admin'; accountId: number } | { type: 'reception'; accountId: number } },
   getCurrentSession: vi.fn(),
   getClient: vi.fn(async () => ({ id: 5, branchId: 2, fullName: 'منى أحمد', phone: '01012345678' })),
   listBranches: vi.fn(),

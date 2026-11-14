@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -46,20 +46,51 @@ vi.mock('../src/features/products/api/products-api', () => ({
 }));
 
 import { ProductStockView } from '../src/features/products';
+import { useAdminBranch } from '../src/hooks/use-admin-branch';
+import { api } from '../src/lib/api/client';
+
+const page = (items: unknown[], totalPages = 1) => ({ items, totalPages, meta: { page: 1, pageSize: 20, total: items.length, totalPages } });
+/** Row actions sit in the row's "⋯" menu; the desktop table renders before the phone cards. */
+const rowAction = async (action: string, name = 'شامبو') => {
+  fireEvent.click((await screen.findAllByRole('button', { name: `إجراءات ${name}` }))[0]!);
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+};
+/** Filters live in the "تصفية" menu: open it, pick a filter, choose an option. */
+const pickFilter = async (label: string, option: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
+  fireEvent.click(await within(dialog).findByRole('menuitemradio', { name: option }));
+};
+/** Admins switch branches in the top bar, which shares the choice across pages. */
+const switchBranch = (id: number) => {
+  const picker = renderHook(() => useAdminBranch());
+  act(() => picker.result.current.setBranchId(id));
+  picker.unmount();
+};
 
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   sessionStorage.clear();
+  sessionStorage.setItem('capella:pos-admin-branch', '2');
+  window.history.replaceState({}, '', '/products');
   actor.current = 'admin';
+  // The top-bar picker lists the admin's branches through the shared API client.
+  vi.spyOn(api, 'getPage').mockResolvedValue({
+    items: [{ id: 2, name: 'الرئيسي' }, { id: 3, name: 'الفرع الثاني' }],
+    meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
+  });
   mocks.listProducts.mockResolvedValue({
     items: [product], meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
   });
-  mocks.movements.mockResolvedValue({ items: [], totalPages: 1 });
+  mocks.movements.mockResolvedValue(page([]));
   mocks.branches.mockResolvedValue({
     items: [{ id: 2, name: 'الرئيسي' }, { id: 3, name: 'الفرع الثاني' }],
     meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 },
@@ -69,42 +100,29 @@ beforeEach(() => {
 describe('ProductStockView', () => {
   it('separates products, stock history, and branch linking into tabs', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    expect(screen.getByRole('tab', { name: 'المنتجات' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByLabelText('تصفية الحركات حسب السبب')).toBeNull();
+    expect((await screen.findByRole('tab', { name: 'المنتجات' })).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByRole('searchbox', { name: 'بحث في المنتجات' })).toBeDefined();
+    expect(screen.queryByRole('searchbox', { name: 'بحث في سجل المخزون' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
-    expect(await screen.findByLabelText('تصفية الحركات حسب السبب')).toBeDefined();
-    expect(screen.queryByLabelText('بحث في المنتجات')).toBeNull();
+    expect(await screen.findByRole('searchbox', { name: 'بحث في سجل المخزون' })).toBeDefined();
+    expect(screen.queryByRole('searchbox', { name: 'بحث في المنتجات' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: 'ربط الفروع' }));
-    expect(screen.queryByLabelText('تصفية الحركات حسب السبب')).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'بحث في سجل المخزون' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'منتج جديد' })).toBeNull();
-  });
-  it('offers branches beyond the first page of the branch list', async () => {
-    mocks.branches.mockImplementation(async (page = 1) => (page === 1
-      ? { items: [{ id: 2, name: 'الفرع الرئيسي' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 } }
-      : { items: [{ id: 9, name: 'فرع الصفحة الثانية' }], meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 } }));
-    render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-
-    expect(await screen.findByRole('option', { name: 'فرع الصفحة الثانية' })).toBeDefined();
   });
 
 
   it('closes batch management when the selected branch changes', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'دفعات الصلاحية' }));
+    await rowAction('دفعات الصلاحية');
     expect(await screen.findByRole('dialog', { name: 'دفعات شامبو' })).toBeDefined();
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
-    expect(screen.queryByRole('dialog', { name: 'دفعات شامبو' })).toBeNull();
+    switchBranch(3);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'دفعات شامبو' })).toBeNull());
   });
   it('shows the expiry snapshot on batch stock movements', async () => {
-    mocks.movements.mockResolvedValue({ items: [{ ...movement, batches: [{ batchId: 12, expiryDate: '2027-01-01', quantity: '1.000' }] }], totalPages: 1 });
+    mocks.movements.mockResolvedValue(page([{ ...movement, batches: [{ batchId: 12, expiryDate: '2027-01-01', quantity: '1.000' }] }]));
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'سجل المخزون' }));
     expect(await screen.findByText(/دفعة #12.*2027-01-01/)).toBeDefined();
   });
   it('paginates the main products table', async () => {
@@ -112,21 +130,17 @@ describe('ProductStockView', () => {
       items: [product], meta: { page: 1, pageSize: 20, total: 2, totalPages: 2 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listProducts).toHaveBeenCalledWith(expect.objectContaining({ branchId: 2, page: 2, pageSize: 20 })));
   });
 
   it('keeps pagination available when a saved page has no product rows', async () => {
-    sessionStorage.setItem(`capella:pagination:pos:products:list:${JSON.stringify({ branchId: 2, search: '', lowStock: false, status: '' })}`, '2');
+    window.history.replaceState({}, '', '/products?page=2');
     mocks.listProducts.mockResolvedValue({
       items: [], meta: { page: 2, pageSize: 20, total: 1, totalPages: 2 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
     expect(await screen.findByRole('button', { name: 'الصفحة 1' })).toBeDefined();
   });
@@ -137,11 +151,9 @@ describe('ProductStockView', () => {
       meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: '\u0627\u0644\u0631\u0626\u064a\u0633\u064a' });
-    fireEvent.change(screen.getByLabelText('\u0627\u0644\u0641\u0631\u0639'), { target: { value: '2' } });
 
     const productsTable = await screen.findByRole('table');
-    expect(within(productsTable).getByRole('columnheader', { name: '\u0639\u0645\u0648\u0644\u0629 \u0627\u0644\u0628\u0627\u0626\u0639 %' })).toBeDefined();
+    expect(within(productsTable).getByRole('columnheader', { name: 'عمولة البائع' })).toBeDefined();
     expect(within(productsTable).getByRole('cell', { name: '3.00%' })).toBeDefined();
   });
 
@@ -150,8 +162,6 @@ describe('ProductStockView', () => {
     // strip down the far side of the card. Filling the card removes that strip,
     // and min-w-max keeps a wide table scrolling rather than squeezing columns.
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
     const productsTable = await screen.findByRole('table');
     expect(productsTable.className).toContain('w-full');
@@ -167,7 +177,10 @@ describe('ProductStockView', () => {
     await screen.findAllByText('شامبو');
 
     expect(screen.queryByRole('tab', { name: 'ربط الفروع' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تسوية' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات شامبو' })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'تعديل' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'تسوية المخزون' })).toBeNull();
+    fireEvent.keyDown(document, { key: 'Escape' });
 
     fireEvent.click(screen.getByRole('button', { name: 'منتج جديد' }));
     await screen.findByLabelText('اسم المنتج');
@@ -176,28 +189,22 @@ describe('ProductStockView', () => {
 
   it('restores the product commission percentage from a saved draft', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'منتج جديد' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'منتج جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المنتج'), { target: { value: 'زيت شعر' } });
     fireEvent.change(screen.getByLabelText('عمولة البائع %'), { target: { value: '17.5' } });
     cleanup();
 
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'منتج جديد' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'منتج جديد' }));
     fireEvent.click(await screen.findByRole('button', { name: 'استعادة' }));
 
     expect((screen.getByLabelText('عمولة البائع %') as HTMLInputElement).value).toBe('17.5');
   });
   it('opens stock adjustment in a dialog over the products table', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     expect(await screen.findByRole('dialog', { name: 'تسوية مخزون شامبو' })).toBeDefined();
   });
 
@@ -210,15 +217,14 @@ describe('ProductStockView', () => {
         actingUsername: 'admin',
       }],
       totalPages: 1,
+      meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    // The reason label also appears as an option in the movements reason filter,
+    // The reason label also appears in the quick views and the phone cards,
     // so wait for the movement row before scoping every lookup to its table.
-    fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
-    await screen.findByText(/٢٠٢٦/);
+    fireEvent.click(await screen.findByRole('tab', { name: 'سجل المخزون' }));
+    await screen.findAllByText(/2026/);
     const table = screen.getAllByRole('table')
       .find((candidate) => within(candidate).queryByRole('columnheader', { name: 'الوقت' }))!;
     await within(table).findByText('بيع');
@@ -227,18 +233,16 @@ describe('ProductStockView', () => {
     expect(cells).toHaveLength(headers.length);
     // The reason belongs under السبب, and the timestamp under الوقت — not shifted.
     expect(cells[headers.indexOf('السبب')]).toContain('بيع');
-    expect(cells[headers.indexOf('الوقت')]).toContain('٢٠٢٦');
+    expect(cells[headers.indexOf('الوقت')]).toContain('2026');
   });
 
   it('announces product and movement loading states', async () => {
     mocks.listProducts.mockReturnValue(new Promise(() => undefined));
     mocks.movements.mockReturnValue(new Promise(() => undefined));
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
+    expect(await screen.findByRole('status', { name: 'جارٍ تحميل المنتجات…' })).toBeDefined();
     expect(screen.getAllByRole('status')).toHaveLength(1);
-    expect(screen.getByRole('status', { name: 'جارٍ تحميل المنتجات…' })).toBeDefined();
     fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
     expect(screen.queryByRole('status', { name: 'جارٍ تحميل المنتجات…' })).toBeNull();
     expect(screen.getByRole('status', { name: 'جارٍ تحميل حركات المخزون…' })).toBeDefined();
@@ -250,16 +254,14 @@ describe('ProductStockView', () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(['erp-reports', 'existing'], {});
     render(<QueryClientProvider client={queryClient}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await rowAction('تعديل');
     fireEvent.change(screen.getByLabelText('سعر البيع'), { target: { value: '110' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التعديل' }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledWith(4, expect.objectContaining({ branchId: 2, sellingPrice: '110' })));
     expect(await screen.findByRole('status', { name: 'تم حفظ المنتج.' })).toBeDefined();
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '8' } });
     expect(screen.getByText('الفرق: +3 (زيادة)')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
@@ -271,11 +273,9 @@ describe('ProductStockView', () => {
   it('records a physical count of zero as emptying the stock', async () => {
     mocks.adjust.mockResolvedValue({ product, movementId: 8 });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '0' } });
     expect(screen.getByText('الفرق: -5 (تخفيض)')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
@@ -285,11 +285,9 @@ describe('ProductStockView', () => {
 
   it('keeps save disabled when the counted quantity matches the current stock', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '5' } });
 
     expect(screen.getByText('لا يوجد تغيير — الرصيد الحالي 5')).toBeDefined();
@@ -299,11 +297,9 @@ describe('ProductStockView', () => {
 
   it('rejects a counted quantity with a fraction because units are whole', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '4.5' } });
 
     expect(screen.getByText('الكمية وحدات صحيحة: أدخل عدد الوحدات بدون كسور')).toBeDefined();
@@ -314,11 +310,9 @@ describe('ProductStockView', () => {
   it('hints the change direction and blocks a stock increase under wastage', async () => {
     mocks.adjust.mockResolvedValue({ product, movementId: 8 });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('سبب التسوية'), { target: { value: 'wastage' } });
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '7' } });
     expect(screen.getByText('الهالك والتالف يجب أن يخفضا المخزون')).toBeDefined();
@@ -334,29 +328,23 @@ describe('ProductStockView', () => {
   it('keeps product edit and stock adjustment panels open while their request is pending', async () => {
     mocks.update.mockReturnValue(new Promise(() => undefined));
     const { unmount } = render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await rowAction('تعديل');
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التعديل' }));
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'إلغاء' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('الفرع').hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('اسم المنتج').hasAttribute('disabled')).toBe(true);
 
     unmount();
     mocks.update.mockReset();
     mocks.adjust.mockReturnValue(new Promise(() => undefined));
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
+    await rowAction('تسوية المخزون');
     fireEvent.change(screen.getByLabelText('الكمية بعد الجرد'), { target: { value: '4' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ' }));
     await waitFor(() => expect(mocks.adjust).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'إلغاء' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('الفرع').hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('الكمية بعد الجرد').hasAttribute('disabled')).toBe(true);
     expect(screen.queryByLabelText('اسم المنتج')).toBeNull();
     expect(screen.getByRole('button', { name: 'منتج جديد' })).toHaveProperty('disabled', true);
@@ -365,11 +353,9 @@ describe('ProductStockView', () => {
   it('requires confirmation before deactivating a product', async () => {
     mocks.update.mockResolvedValue({ ...product, isActive: false });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'إيقاف' }));
+    await rowAction('إيقاف');
     expect(mocks.update).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إيقاف المنتج' }));
 
@@ -382,11 +368,9 @@ describe('ProductStockView', () => {
   it('locks a pre-opened deactivation confirmation while another product command is pending', async () => {
     mocks.update.mockReturnValue(new Promise(() => undefined));
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
-    fireEvent.click(screen.getByRole('button', { name: 'إيقاف' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await rowAction('إيقاف');
+    await rowAction('تعديل');
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التعديل' }));
 
     await waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
@@ -409,7 +393,7 @@ describe('ProductStockView', () => {
     // The server pins a cashier to the branch of their own account, so there is nothing to pick.
     await screen.findAllByText('شامبو');
     expect(screen.queryByLabelText('الفرع')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
+    await rowAction('تعديل');
     fireEvent.change(screen.getByLabelText('سعر البيع'), { target: { value: '110' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التعديل' }));
 
@@ -417,26 +401,20 @@ describe('ProductStockView', () => {
     expect(mocks.listProducts).toHaveBeenCalledWith(expect.not.objectContaining({ branchId: expect.anything() }));
   });
 
-  it('clears branch-specific state when the branch changes', async () => {
+  it('closes branch-specific forms when the branch changes', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findAllByText('شامبو');
 
-    fireEvent.click(screen.getByRole('button', { name: 'تعديل' }));
-    fireEvent.click(screen.getByRole('button', { name: 'تسوية' }));
-    fireEvent.change(screen.getByLabelText('تصفية حسب حالة المنتج'), { target: { value: 'inactive' } });
-    fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
-    fireEvent.change(screen.getByLabelText('تصفية الحركات حسب المنتج'), { target: { value: '4' } });
-    fireEvent.change(screen.getByLabelText('تصفية الحركات حسب السبب'), { target: { value: 'sale' } });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
+    await rowAction('تعديل');
+    expect(screen.getByRole('button', { name: 'حفظ التعديل' })).toBeDefined();
 
-    expect(screen.queryByRole('button', { name: 'حفظ التعديل' })).toBeNull();
-    expect(screen.queryByLabelText('الكمية بعد الجرد')).toBeNull();
-    expect((screen.getByLabelText('تصفية الحركات حسب المنتج') as HTMLSelectElement).value).toBe('');
-    expect((screen.getByLabelText('تصفية الحركات حسب السبب') as HTMLSelectElement).value).toBe('');
-    fireEvent.click(screen.getByRole('tab', { name: 'المنتجات' }));
-    expect((screen.getByLabelText('تصفية حسب حالة المنتج') as HTMLSelectElement).value).toBe('');
+    switchBranch(3);
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'حفظ التعديل' })).toBeNull());
+    await rowAction('تسوية المخزون');
+    expect(screen.getByLabelText('الكمية بعد الجرد')).toBeDefined();
+    switchBranch(2);
+    await waitFor(() => expect(screen.queryByLabelText('الكمية بعد الجرد')).toBeNull());
   });
 
   it('filters products by status and returns to the first page', async () => {
@@ -444,14 +422,12 @@ describe('ProductStockView', () => {
       items: [product], meta: { page: 1, pageSize: 20, total: 2, totalPages: 2 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listProducts)
       .toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب حالة المنتج'), { target: { value: 'inactive' } });
+    await pickFilter('الحالة', 'موقوف');
 
     await waitFor(() => expect(mocks.listProducts).toHaveBeenLastCalledWith({
       branchId: 2, isActive: false, page: 1, pageSize: 20,
@@ -459,17 +435,15 @@ describe('ProductStockView', () => {
   });
 
   it('filters stock movements by reason and returns to the first page', async () => {
-    mocks.movements.mockResolvedValue({ items: [movement], totalPages: 2 });
+    mocks.movements.mockResolvedValue(page([movement], 2));
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    fireEvent.click(screen.getByRole('tab', { name: 'سجل المخزون' }));
+    fireEvent.click(await screen.findByRole('tab', { name: 'سجل المخزون' }));
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.movements)
       .toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
 
-    fireEvent.change(screen.getByLabelText('تصفية الحركات حسب السبب'), { target: { value: 'wastage' } });
+    await pickFilter('السبب', 'هالك');
 
     await waitFor(() => expect(mocks.movements).toHaveBeenLastCalledWith({
       branchId: 2, reason: 'wastage', page: 1, pageSize: 20,
@@ -479,9 +453,7 @@ describe('ProductStockView', () => {
   it('saves the supplier code the admin scanned into the barcode field', async () => {
     mocks.create.mockResolvedValue(product);
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'منتج جديد' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'منتج جديد' }));
     await screen.findByLabelText('اسم المنتج');
 
     fireEvent.change(screen.getByLabelText('اسم المنتج'), { target: { value: 'بلسم' } });
@@ -497,10 +469,8 @@ describe('ProductStockView', () => {
   it('generates a code for a product that arrived without one', async () => {
     mocks.generateBarcode.mockResolvedValue({ ...product, barcode: '2000000000041' });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    fireEvent.click(await screen.findByRole('button', { name: 'توليد باركود' }));
+    await rowAction('توليد باركود');
     await waitFor(() => expect(mocks.generateBarcode).toHaveBeenCalledWith(4, { branchId: 2 }));
   });
 
@@ -510,11 +480,10 @@ describe('ProductStockView', () => {
       meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    expect(await screen.findByRole('button', { name: 'طباعة ملصق' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'توليد باركود' })).toBeNull();
+    fireEvent.click((await screen.findAllByRole('button', { name: 'إجراءات شامبو' }))[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'طباعة ملصق' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'توليد باركود' })).toBeNull();
   });
 
   it('prints the requested quantity together on paired label pages', async () => {
@@ -525,9 +494,7 @@ describe('ProductStockView', () => {
         meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
       });
       const { baseElement } = render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-      await screen.findByRole('option', { name: 'الرئيسي' });
-      fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-      fireEvent.click(await screen.findByRole('button', { name: 'طباعة ملصق' }));
+      await rowAction('طباعة ملصق');
       fireEvent.change(screen.getByLabelText('عدد الملصقات'), { target: { value: '0' } });
       expect(screen.getByRole('button', { name: /^طباعة$/ })).toHaveProperty('disabled', true);
       fireEvent.change(screen.getByLabelText('عدد الملصقات'), { target: { value: '3' } });
@@ -552,13 +519,15 @@ describe('ProductStockView for reception', () => {
     });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
 
-    expect(await screen.findByText('شامبو')).toBeDefined();
-    for (const name of ['منتج جديد', 'تعديل', 'إيقاف', 'تفعيل', 'توليد باركود', 'تسوية']) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
+    expect((await screen.findAllByText('شامبو')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'منتج جديد' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'عمولة البائع' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات بلسم' })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'طباعة ملصق' })).toBeDefined();
+    for (const name of ['تعديل', 'إيقاف', 'تفعيل', 'توليد باركود', 'تسوية المخزون']) {
+      expect(screen.queryByRole('menuitem', { name })).toBeNull();
     }
-    expect(screen.queryByRole('columnheader', { name: 'عمولة البائع %' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'طباعة ملصق' })).toBeDefined();
-    fireEvent.click(screen.getAllByRole('button', { name: 'دفعات الصلاحية' })[0]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'دفعات الصلاحية' }));
     expect(await screen.findByText('لا توجد دفعات مخزون.')).toBeDefined();
     expect(screen.getByRole('tab', { name: 'سجل المخزون' })).toBeDefined();
     expect(mocks.branches).not.toHaveBeenCalled();
@@ -569,7 +538,7 @@ describe('ProductStockView for reception', () => {
     mocks.listProducts.mockResolvedValue({ items: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 } });
     render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
 
-    expect(await screen.findByText('لا توجد منتجات')).toBeDefined();
+    expect(await screen.findByText('لا توجد منتجات بعد')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'إضافة أول منتج' })).toBeNull();
   });
 });

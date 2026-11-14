@@ -353,7 +353,8 @@ export function SuppliersPurchasesView() {
               setPurchaseDate={setPurchaseDate}
               setLines={setLines}
               setLineKey={setLineKey}
-              suppliers={suppliers}
+              // The full option list, not the tab's paged one: that one is off on the purchases tab.
+              suppliers={allSuppliers}
               activeProducts={activeProducts}
               purchaseDate={purchaseDate}
               supplierId={supplierId}

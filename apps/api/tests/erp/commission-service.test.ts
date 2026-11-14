@@ -16,7 +16,10 @@ describe('ERP commission service', () => {
     const calls: unknown[] = [];
     const service = createCommissionService({
       repository: {
-        list: async (...input) => { calls.push(input); return { items: [summary], total: 1 }; },
+        list: async (...input) => {
+          calls.push(input);
+          return { items: [summary], total: 1, totals: { earned: 30000n, net: 25000n, paid: 10000n, available: 15000n } };
+        },
         detail: async (...input) => {
           calls.push(input);
           return { summary, entries: [], payouts: [] };
@@ -37,7 +40,11 @@ describe('ERP commission service', () => {
       .resolves.toEqual({ summary, entries: [], payouts: [] });
     await expect(service.list({ role: 'admin', accountId: 1 }, {
       month: '2026-08', branchId: 4, page: 1, pageSize: 20,
-    })).resolves.toEqual({ items: [summary], total: 1 });
+    })).resolves.toEqual({
+      items: [summary], total: 1,
+      // Money totals are the admin's view only.
+      summary: { earned: '300.00', net: '250.00', paid: '100.00', available: '150.00' },
+    });
     await expect(service.detail({ role: 'admin', accountId: 1 }, 7, '2026-08', 4))
       .resolves.toEqual({ summary, entries: [], payouts: [] });
     expect(calls).toEqual([

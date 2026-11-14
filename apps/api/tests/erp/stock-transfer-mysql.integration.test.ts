@@ -460,7 +460,7 @@ describe('ERP stock transfer MySQL integration', () => {
     });
 
     await expect(list().then(({ items }) => items.map(({ id }) => id))).resolves.toEqual([transfer.invoiceId]);
-    await expect(list(true)).resolves.toEqual({ items: [], total: 0 });
+    await expect(list(true)).resolves.toEqual({ items: [], total: 0, summary: { salesTotal: '0.00', balanceDue: '0.00' } });
     // The invoice screen must not offer what the server refuses (TRANSFER_NOT_REVERSIBLE).
     await expect(sales.findInvoiceById(data.sourceBranchId, transfer.invoiceId)).resolves.toMatchObject({
       eligibility: { canVoid: false, canRefund: false },

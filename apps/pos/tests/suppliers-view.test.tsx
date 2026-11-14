@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ branches: vi.fn(), createSupplier: vi.fn(), updateSupplier: vi.fn(), postPurchase: vi.fn(), cancelPurchase: vi.fn(), listPurchases: vi.fn(), listSuppliers: vi.fn(), listAllSuppliers: vi.fn(), listProducts: vi.fn() }));
 const supplier = { id: 3, branchId: 2, name: 'مورد النيل', phone: '0100', notes: null, isActive: true, createdAt: '2026-08-05T10:00:00Z', updatedAt: '2026-08-05T10:00:00Z' };
 const purchase = { id: 9, branchId: 2, supplierId: 3, supplierName: 'مورد النيل', status: 'posted', purchaseDate: '2026-08-05', total: '25.00', actingAccountId: 1, actingUsername: 'admin', cancelledAt: null, cancelledByAccountId: null, cancellationReason: null, correctsPurchaseId: null, correctedByPurchaseId: null, createdAt: '2026-08-05T10:00:00Z', lines: [{ id: 1, purchaseId: 9, branchId: 2, productId: 4, productNameSnapshot: 'شامبو', quantity: 2, unitCost: '12.50', previousUnitCost: '8.00', lineTotal: '25.00', postedBalanceAfter: 7, cancellationBalanceAfter: null }] };
-const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' }));
+const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' | 'reception' }));
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({
     isSuccess: true,
@@ -22,6 +22,7 @@ vi.mock('../src/features/suppliers/api/suppliers-api', () => ({
 }));
 
 import { SuppliersPurchasesView } from '../src/features/suppliers';
+import { api } from '../src/lib/api/client';
 const renderView = () => {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={queryClient}><SuppliersPurchasesView /></QueryClientProvider>);
@@ -32,13 +33,39 @@ const openPurchaseForm = async (withExpiry = true) => {
   await screen.findByLabelText('المورد للمشتريات');
   if (withExpiry) fireEvent.change(screen.getByLabelText('تاريخ صلاحية البند 1'), { target: { value: '2027-01-01' } });
 };
+/** Suppliers live on their own tab; purchases open first. */
+const showSuppliers = async () => fireEvent.click(await screen.findByRole('tab', { name: 'الموردون' }));
+/** Row actions sit in the row's "⋯" menu; the desktop table renders before the phone cards. */
+const rowAction = async (menu: string, action: string) => {
+  fireEvent.click((await screen.findAllByRole('button', { name: menu }))[0]!);
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
+};
+const purchaseAction = (action: string) => rowAction('إجراءات المشتريات 9', action);
+const supplierAction = (action: string) => rowAction(`إجراءات ${supplier.name}`, action);
+const purchaseRow = async () => (await screen.findAllByText('#9'))[0]!.closest('tr')!;
+/** Filters live in the "تصفية" menu: open it, pick a filter, choose an option. */
+const filtersDialog = () => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  return existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+};
+const pickFilter = async (label: string, option: string) => {
+  const dialog = filtersDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
+  fireEvent.click(await within(dialog).findByRole('menuitemradio', { name: option }));
+};
 const pickInvoiceProduct = (name: string | RegExp) => {
   fireEvent.click(screen.getByLabelText('المنتج'));
   fireEvent.click(within(screen.getByRole('listbox')).getByRole('option', { name }));
 };
 
 beforeEach(() => vi.stubGlobal('scrollTo', vi.fn()));
-beforeEach(() => { sessionStorage.clear(); actor.current = 'admin'; mocks.branches.mockResolvedValue({ items: [{ id: 2, name: 'الرئيسي' }, { id: 5, name: 'الفرع الثاني' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 } }); mocks.listSuppliers.mockResolvedValue({ items: [supplier], meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 } }); mocks.listAllSuppliers.mockResolvedValue([supplier]); mocks.listProducts.mockImplementation(async (params: { isActive?: boolean }) => ({ items: params.isActive ? [{ id: 4, name: 'شامبو', isActive: true }] : [{ id: 4, name: 'شامبو', isActive: true }, { id: 8, name: 'منتج قديم', isActive: false }] })); mocks.listPurchases.mockResolvedValue({ items: [purchase], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } }); mocks.createSupplier.mockResolvedValue(supplier); mocks.updateSupplier.mockResolvedValue(supplier); mocks.postPurchase.mockResolvedValue(purchase); mocks.cancelPurchase.mockResolvedValue({ ...purchase, status: 'cancelled' }); });
+beforeEach(() => {
+  window.history.replaceState({}, '', '/suppliers');
+  // The admin's branch is picked in the top bar, which lists branches through the API client.
+  vi.spyOn(api, 'getPage').mockResolvedValue({ items: [{ id: 2, name: 'الرئيسي' }, { id: 5, name: 'الفرع الثاني' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 } });
+});
+beforeEach(() => { sessionStorage.clear(); sessionStorage.setItem('capella:pos-admin-branch', '2'); actor.current = 'admin'; mocks.branches.mockResolvedValue({ items: [{ id: 2, name: 'الرئيسي' }, { id: 5, name: 'الفرع الثاني' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 1 } }); mocks.listSuppliers.mockResolvedValue({ items: [supplier], meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 } }); mocks.listAllSuppliers.mockResolvedValue([supplier]); mocks.listProducts.mockImplementation(async (params: { isActive?: boolean }) => ({ items: params.isActive ? [{ id: 4, name: 'شامبو', isActive: true }] : [{ id: 4, name: 'شامبو', isActive: true }, { id: 8, name: 'منتج قديم', isActive: false }] })); mocks.listPurchases.mockResolvedValue({ items: [purchase], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } }); mocks.createSupplier.mockResolvedValue(supplier); mocks.updateSupplier.mockResolvedValue(supplier); mocks.postPurchase.mockResolvedValue(purchase); mocks.cancelPurchase.mockResolvedValue({ ...purchase, status: 'cancelled' }); });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); });
 
 describe('SuppliersPurchasesView', () => {
@@ -49,15 +76,12 @@ describe('SuppliersPurchasesView', () => {
       meta: { page: params.page ?? 1, pageSize: params.pageSize ?? 20, total: 2, totalPages: 2 },
     }));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await screen.findByRole('cell', { name: 'مورد النيل' });
-    fireEvent.change(screen.getByLabelText('تصفية حسب المورد'), { target: { value: '3' } });
-    fireEvent.change(screen.getByLabelText('تصفية حسب المنتج'), { target: { value: '4' } });
+    await pickFilter('المورد', 'مورد النيل');
     await waitFor(() => expect(screen.getByRole('button', { name: 'طباعة سجل المشتريات' })).toHaveProperty('disabled', false));
     fireEvent.click(screen.getByRole('button', { name: 'طباعة سجل المشتريات' }));
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
-    expect(mocks.listPurchases).toHaveBeenCalledWith({ branchId: 2, supplierId: 3, productId: 4, page: 2, pageSize: 100 });
+    expect(mocks.listPurchases).toHaveBeenCalledWith({ branchId: 2, supplierId: 3, page: 2, pageSize: 100 });
     const sheet = document.querySelector('#print-root')!;
     expect(sheet.textContent).toContain('مشتريات الصفحة الثانية');
     expect(sheet.textContent).toContain('خطأ إدخال');
@@ -67,19 +91,8 @@ describe('SuppliersPurchasesView', () => {
     expect(document.querySelector('#print-root')).toBeNull();
     expect(document.body.classList.contains('printing-report')).toBe(false);
   });
-  it('offers branches beyond the first page of the branch list', async () => {
-    mocks.branches.mockImplementation(async (page = 1) => (page === 1
-      ? { items: [{ id: 2, name: 'الفرع الرئيسي' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 } }
-      : { items: [{ id: 9, name: 'فرع الصفحة الثانية' }], meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 } }));
-    renderView();
-
-    expect(await screen.findByRole('option', { name: 'فرع الصفحة الثانية' })).toBeDefined();
-  });
-
   it('requires purchase batch expiry and warns without blocking an expired batch', async () => {
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await openPurchaseForm(false);
     fireEvent.change(screen.getByLabelText('المورد للمشتريات'), { target: { value: '3' } });
     pickInvoiceProduct(/شامبو/);
@@ -94,7 +107,7 @@ describe('SuppliersPurchasesView', () => {
     renderView();
 
     // The server pins a cashier to the branch of their own account, so there is nothing to pick.
-    await screen.findByText('#9');
+    await purchaseRow();
     expect(screen.queryByLabelText('الفرع')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'مورد جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المورد'), { target: { value: 'مورد جديد' } });
@@ -107,28 +120,26 @@ describe('SuppliersPurchasesView', () => {
   it('paginates the suppliers table', async () => {
     mocks.listSuppliers.mockResolvedValue({ items: [supplier], meta: { page: 1, pageSize: 20, total: 2, totalPages: 2 } });
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
+    await showSuppliers();
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, page: 2, pageSize: 20 }));
   });
   it('searches suppliers and resets to the first page', async () => {
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
+    await showSuppliers();
     await screen.findByRole('cell', { name: 'مورد النيل' });
 
-    fireEvent.change(screen.getByLabelText('بحث في الموردين'), { target: { value: 'نيل' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الموردين' }), { target: { value: 'نيل' } });
     await waitFor(() => expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, search: 'نيل', page: 1, pageSize: 20 }));
   });
 
   it('filters suppliers by status and resets to the first page', async () => {
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
+    await showSuppliers();
+    await screen.findByRole('cell', { name: 'مورد النيل' });
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب حالة المورد'), { target: { value: 'inactive' } });
+    await pickFilter('الحالة', 'موقوف');
     await waitFor(() => expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, isActive: false, page: 1, pageSize: 20 }));
   });
 
@@ -138,30 +149,31 @@ describe('SuppliersPurchasesView', () => {
       ? { items: params.page === 1 ? [supplier] : [secondSupplier], meta: { page: params.page ?? 1, pageSize: 100, total: 2, totalPages: 2 } }
       : { items: [supplier], meta: { page: params.page ?? 1, pageSize: 20, total: 2, totalPages: 2 } });
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await openPurchaseForm();
 
     expect(within(screen.getByLabelText('المورد للمشتريات')).getByRole('option', { name: 'مورد الصفحة الثانية' })).toBeDefined();
-    expect(within(screen.getByLabelText('تصفية حسب المورد')).getByRole('option', { name: 'مورد الصفحة الثانية' })).toBeDefined();
-    expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, page: 1, pageSize: 20 });
+    fireEvent.click(screen.getByRole('button', { name: 'إغلاق فاتورة المشتريات' }));
+    const dialog = filtersDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^المورد/ }));
+    expect(within(dialog).getByRole('menuitemradio', { name: 'مورد الصفحة الثانية' })).toBeDefined();
+    expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, page: 1, pageSize: 100 });
     expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, page: 2, pageSize: 100 });
+    // The paged table belongs to the suppliers tab and is not fetched on the purchases tab.
+    expect(mocks.listSuppliers).not.toHaveBeenCalledWith(expect.objectContaining({ pageSize: 20 }));
   });
 
   it('announces supplier and purchase-history loading', async () => {
     mocks.listSuppliers.mockReturnValue(new Promise(() => undefined));
     mocks.listPurchases.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
 
-    expect(screen.getByRole('status', { name: 'جارٍ تحميل الموردين…' })).toBeDefined();
-    expect(screen.getByRole('status', { name: 'جارٍ تحميل سجل المشتريات…' })).toBeDefined();
+    expect(await screen.findByRole('status', { name: 'جارٍ تحميل سجل المشتريات…' })).toBeDefined();
+    await showSuppliers();
+    expect(await screen.findByRole('status', { name: 'جارٍ تحميل الموردين…' })).toBeDefined();
   });
 
   it('creates a supplier and posts a purchase with an exact visible total', async () => {
-    const queryClient = renderView(); queryClient.setQueryData(['erp-reports', 'existing'], {}); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'مورد جديد' }));
+    const queryClient = renderView(); queryClient.setQueryData(['erp-reports', 'existing'], {});     fireEvent.click(screen.getByRole('button', { name: 'مورد جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المورد'), { target: { value: 'مورد جديد' } }); fireEvent.click(screen.getByRole('button', { name: 'إضافة المورد' }));
     await waitFor(() => expect(mocks.createSupplier).toHaveBeenCalledWith(expect.objectContaining({ branchId: 2, name: 'مورد جديد' })));
     await openPurchaseForm();
@@ -175,15 +187,13 @@ describe('SuppliersPurchasesView', () => {
   });
 
   it('shows immutable posted history and confirms one-time cancellation', async () => {
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByText('#9')).closest('tr')!; expect(within(row).getByText('مُرحّلة')).toBeDefined();
-    fireEvent.click(within(row).getByRole('button', { name: 'إلغاء المشتريات' })); fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'خطأ في الكمية' } });
+    renderView();     const row = await purchaseRow(); expect(within(row).getByText('مُرحّلة')).toBeDefined();
+    await purchaseAction('إلغاء المشتريات'); fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'خطأ في الكمية' } });
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإلغاء' })); await waitFor(() => expect(mocks.cancelPurchase).toHaveBeenCalledWith(9, { branchId: 2, reason: 'خطأ في الكمية' }));
   });
 
   it('clears the cancellation reason whenever the dialog closes or reopens', async () => {
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const open = async () => fireEvent.click(within((await screen.findByText('#9')).closest('tr')!).getByRole('button', { name: 'إلغاء المشتريات' }));
+    renderView();     const open = () => purchaseAction('إلغاء المشتريات');
     await open(); fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'سبب قديم' } }); fireEvent.click(screen.getByRole('button', { name: 'رجوع' }));
     await open(); expect((screen.getByLabelText('سبب الإلغاء') as HTMLInputElement).value).toBe('');
   });
@@ -194,17 +204,14 @@ describe('SuppliersPurchasesView', () => {
     vi.setSystemTime(now);
     const randomUUID = vi.spyOn(crypto, 'randomUUID');
     mocks.listPurchases.mockResolvedValue({ items: [{ ...purchase, status: 'cancelled', cancellationReason: 'خطأ' }], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء تصحيح' }));
+    renderView();     await purchaseAction('إنشاء تصحيح');
     fireEvent.change(screen.getByLabelText('تاريخ صلاحية البند 1'), { target: { value: '2027-01-01' } });
     const purchaseSupplier = screen.getByLabelText('المورد للمشتريات');
     const purchaseDate = screen.getByLabelText('تاريخ المشتريات') as HTMLInputElement;
     fireEvent.change(purchaseDate, { target: { value: '2020-01-01' } });
     const keyCallsBeforeDeactivation = randomUUID.mock.calls.length;
-    const supplierRow = screen.getAllByRole('row').find((row) => (
-      within(row).queryByText(supplier.name) && within(row).queryByRole('button', { name: 'إيقاف' })
-    ))!;
-    fireEvent.click(within(supplierRow).getByRole('button', { name: 'إيقاف' }));
+    await showSuppliers();
+    await supplierAction('إيقاف');
     expect(mocks.updateSupplier).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إيقاف المورد' }));
     await waitFor(() => expect(mocks.updateSupplier).toHaveBeenCalledWith(3, {
@@ -221,8 +228,7 @@ describe('SuppliersPurchasesView', () => {
 
   it('creates a lineage-linked correction from a cancelled purchase', async () => {
     mocks.listPurchases.mockResolvedValue({ items: [{ ...purchase, status: 'cancelled', cancellationReason: 'خطأ' }], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء تصحيح' }));
+    renderView();     await purchaseAction('إنشاء تصحيح');
     fireEvent.change(screen.getByLabelText('تاريخ صلاحية البند 1'), { target: { value: '2027-01-01' } });
     expect(screen.getByText('تصحيح للمشتريات #9')).toBeDefined(); pickInvoiceProduct(/شامبو/); fireEvent.change(screen.getByLabelText('الكمية'), { target: { value: '2' } }); fireEvent.change(screen.getByLabelText('تكلفة الوحدة'), { target: { value: '12.50' } }); fireEvent.click(screen.getByRole('button', { name: 'ترحيل التصحيح' }));
     await waitFor(() => expect(mocks.postPurchase).toHaveBeenCalledWith(expect.objectContaining({ correctsPurchaseId: 9 })));
@@ -232,8 +238,7 @@ describe('SuppliersPurchasesView', () => {
     const randomUUID = vi.spyOn(crypto, 'randomUUID');
     mocks.listPurchases.mockResolvedValue({ items: [{ ...purchase, status: 'cancelled', cancellationReason: 'خطأ' }], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
     mocks.postPurchase.mockReturnValue(new Promise(() => undefined));
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء تصحيح' }));
+    renderView();     await purchaseAction('إنشاء تصحيح');
     fireEvent.change(screen.getByLabelText('تاريخ صلاحية البند 1'), { target: { value: '2027-01-01' } });
     pickInvoiceProduct(/شامبو/);
     fireEvent.change(screen.getByLabelText('الكمية'), { target: { value: '2' } });
@@ -241,7 +246,6 @@ describe('SuppliersPurchasesView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ترحيل التصحيح' }));
     await waitFor(() => expect(mocks.postPurchase).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'إلغاء التصحيح' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('الفرع').hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('المنتج').hasAttribute('disabled')).toBe(true);
     expect(screen.getByLabelText('الكمية').hasAttribute('disabled')).toBe(true);
     expect(screen.queryByLabelText('اسم المورد')).toBeNull();
@@ -257,8 +261,6 @@ describe('SuppliersPurchasesView', () => {
   it('locks the purchase draft while a supplier save is pending', async () => {
     mocks.createSupplier.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
     await openPurchaseForm();
     fireEvent.click(within(screen.getByRole('dialog', { name: 'ترحيل مشتريات جديدة' })).getByRole('button', { name: 'مورد جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المورد'), { target: { value: 'مورد جديد' } });
@@ -276,9 +278,8 @@ describe('SuppliersPurchasesView', () => {
   it('locks pre-opened supplier lifecycle dialogs while another command is pending', async () => {
     mocks.createSupplier.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إيقاف' }));
+    await showSuppliers();
+    await supplierAction('إيقاف');
     fireEvent.click(screen.getByRole('button', { name: 'مورد جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المورد'), { target: { value: 'مورد جديد' } });
     fireEvent.click(screen.getByRole('button', { name: 'إضافة المورد' }));
@@ -297,10 +298,7 @@ describe('SuppliersPurchasesView', () => {
   it('locks a pre-opened cancellation dialog while another supplier command is pending', async () => {
     mocks.createSupplier.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByText('#9')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'إلغاء المشتريات' }));
+    await purchaseAction('إلغاء المشتريات');
     fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'خطأ في الكمية' } });
     fireEvent.click(screen.getByRole('button', { name: 'مورد جديد' }));
     fireEvent.change(screen.getByLabelText('اسم المورد'), { target: { value: 'مورد جديد' } });
@@ -321,59 +319,57 @@ describe('SuppliersPurchasesView', () => {
       meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     });
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    expect(await screen.findByText(/الرصيد بعد الترحيل: غير متاح/)).toBeDefined();
+    fireEvent.click(await purchaseRow());
+    const details = await screen.findByRole('dialog', { name: 'فاتورة مشتريات #9' });
+    expect(within(details).getByRole('columnheader', { name: 'الرصيد بعد' })).toBeDefined();
+    expect(within(details).getAllByRole('cell').at(-1)?.textContent).toBe('—');
   });
 
   it('keeps inactive suppliers visible so they can be reactivated and used in history filters', async () => {
     mocks.listSuppliers.mockResolvedValue({ items: [{ ...supplier, isActive: false }], meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 } });
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    expect(await screen.findByText('متوقف')).toBeDefined();
+    renderView();     await showSuppliers();
+    expect((await screen.findAllByText('موقوف')).length).toBeGreaterThan(0);
     expect(mocks.listSuppliers).toHaveBeenCalledWith({ branchId: 2, page: 1, pageSize: 20 });
   });
 
   it('clears branch-specific draft, correction, and history state when the branch changes', async () => {
     mocks.listPurchases.mockResolvedValue({ items: [{ ...purchase, status: 'cancelled', cancellationReason: 'خطأ' }], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إنشاء تصحيح' }));
+    renderView();     await purchaseAction('إنشاء تصحيح');
     fireEvent.change(screen.getByLabelText('تاريخ صلاحية البند 1'), { target: { value: '2027-01-01' } });
-    fireEvent.change(screen.getByLabelText('تصفية حسب المورد'), { target: { value: '3' } });
     expect(screen.getByText('تصحيح للمشتريات #9')).toBeDefined();
+    window.history.replaceState({}, '', '/suppliers?supplier=3');
 
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '5' } });
+    sessionStorage.setItem('capella:pos-admin-branch', '5');
+    window.dispatchEvent(new Event('storage'));
 
-    expect(screen.queryByText('تصحيح للمشتريات #9')).toBeNull();
+    await waitFor(() => expect(screen.queryByText('تصحيح للمشتريات #9')).toBeNull());
     await openPurchaseForm();
     expect(screen.getByText('ترحيل مشتريات جديدة')).toBeDefined();
     expect((await screen.findByLabelText('المورد للمشتريات') as HTMLSelectElement).value).toBe('');
-    expect((screen.getByLabelText('تصفية حسب المورد') as HTMLSelectElement).value).toBe('');
+    expect(new URLSearchParams(window.location.search).get('supplier')).toBeNull();
   });
 
   it('rejects non-integer quantities without crashing the exact-total render', async () => {
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await openPurchaseForm();
+    renderView();     await openPurchaseForm();
     await screen.findByLabelText('الكمية'); fireEvent.change(screen.getByLabelText('الكمية'), { target: { value: '1.5' } });
     expect(screen.getByText('الإجمالي: 0.00 ج.م')).toBeDefined();
     expect(screen.getByRole('button', { name: 'ترحيل المشتريات' }).hasAttribute('disabled')).toBe(true);
   });
 
-  it('keeps inactive products out of entry while retaining them in history filters', async () => {
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await openPurchaseForm();
+  it('keeps inactive products out of purchase entry', async () => {
+    renderView();     await openPurchaseForm();
     fireEvent.click(await screen.findByLabelText('المنتج'));
     const entryOptions = within(screen.getByRole('listbox'));
-    const history = screen.getByLabelText('تصفية حسب المنتج');
-    expect(entryOptions.queryByRole('option', { name: 'منتج قديم' })).toBeNull();
-    expect(within(history).getByRole('option', { name: 'منتج قديم' })).toBeDefined();
+    expect(entryOptions.getByRole('option', { name: /شامبو/ })).toBeDefined();
+    expect(entryOptions.queryByRole('option', { name: /منتج قديم/ })).toBeNull();
   });
 
   it('shows supplier activation failures beside the lifecycle controls', async () => {
     mocks.updateSupplier.mockRejectedValueOnce(new Error('failed'));
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'إيقاف' }));
+    renderView();     await showSuppliers();
+    await supplierAction('إيقاف');
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إيقاف المورد' }));
-    expect((await screen.findByRole('alert')).textContent).toContain('تعذر تنفيذ العملية');
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'إيقاف المورد' }).textContent).toContain('تعذر تنفيذ العملية'));
   });
 
   it('searches invoice products by name or barcode before selecting one', async () => {
@@ -388,8 +384,7 @@ describe('SuppliersPurchasesView', () => {
           { id: 8, name: 'بلسم', barcode: '62210002', isActive: true },
         ],
     }));
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await openPurchaseForm();
+    renderView();     await openPurchaseForm();
 
     const picker = await screen.findByRole('combobox', { name: 'المنتج' });
     fireEvent.click(picker);
@@ -405,10 +400,7 @@ describe('SuppliersPurchasesView', () => {
   it('keeps cancellation controls and reason locked while cancellation is pending', async () => {
     mocks.cancelPurchase.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await screen.findByRole('option', { name: 'الرئيسي' });
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    const row = (await screen.findByText('#9')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'إلغاء المشتريات' }));
+    await purchaseAction('إلغاء المشتريات');
     fireEvent.change(screen.getByLabelText('سبب الإلغاء'), { target: { value: 'خطأ في الكمية' } });
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد الإلغاء' }));
 
@@ -426,8 +418,7 @@ describe('SuppliersPurchasesView', () => {
         ? [{ id: 4, name: 'شامبو', isActive: true }, { id: 8, name: 'بلسم', isActive: true }]
         : [{ id: 4, name: 'شامبو', isActive: true }, { id: 8, name: 'بلسم', isActive: true }],
     }));
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await openPurchaseForm();
+    renderView();     await openPurchaseForm();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة بند' }));
 
     // New lines are prepended, so the first combobox belongs to the blank line.
@@ -467,8 +458,7 @@ describe('SuppliersPurchasesView', () => {
         { key: 2, productId: '4', quantity: '2', unitCost: '5.00' },
       ],
     }));
-    renderView(); await screen.findByRole('option', { name: 'الرئيسي' }); fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '2' } });
-    await openPurchaseForm();
+    renderView();     await openPurchaseForm();
     fireEvent.click(await screen.findByRole('button', { name: 'استعادة' }));
 
     expect(screen.getAllByRole('combobox', { name: 'المنتج' })).toHaveLength(2);

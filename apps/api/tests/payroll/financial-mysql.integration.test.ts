@@ -164,7 +164,7 @@ describe('MySQL-backed salary domain', () => {
       now: () => new Date('2026-10-01T09:00:00.000Z'), attendance, startMonth: '2026-09',
     });
     await expect(payroll.service.list({ month: '2026-08', page: 1, pageSize: 20 }))
-      .resolves.toEqual({ items: [], total: 0 });
+      .resolves.toEqual({ items: [], total: 0, netTotal: '0.00' });
     await expect(payroll.service.preview(employeeId, '2026-08'))
       .rejects.toMatchObject({ code: 'PAYROLL_MONTH_NOT_ELIGIBLE' });
     await expect(payroll.service.finalize(employeeId, '2026-08'))
@@ -740,7 +740,7 @@ describe('MySQL-backed salary domain', () => {
     const payroll = createPayrollModule(database, { now: () => fixedNow, attendance });
 
     await expect(payroll.service.list({ month: '2026-05', page: 1, pageSize: 20 }))
-      .resolves.toEqual({ items: [], total: 0 });
+      .resolves.toEqual({ items: [], total: 0, netTotal: '0.00' });
     await expect(payroll.service.finalizeBranch(branchId, '2026-05')).resolves.toEqual([]);
     expect(await database.select().from(payrollMonths)).toHaveLength(0);
   });

@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), correct: vi.fn(), list: vi.fn() }));
-const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' }));
+const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' | 'reception' }));
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({
     data: { actor: actor.current === 'admin'

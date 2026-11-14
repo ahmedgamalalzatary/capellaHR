@@ -25,7 +25,7 @@ describe('API edition runtime', () => {
       timeZone: 'Africa/Cairo', maxEmployeeImageBytes: 16_777_216, payrollStartMonth: '2026-09',
     });
     await expect(runtime.dependencies.payrollService!.list({ month: '2026-08', page: 1, pageSize: 20 }))
-      .resolves.toEqual({ items: [], total: 0 });
+      .resolves.toEqual({ items: [], total: 0, netTotal: '0.00' });
   });
   it('constructs only the core services when EDITION is missing', () => {
     const runtime = runtimeFor(undefined);

@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { ApiError } from '../src/lib/api/client';
+import { useAdminBranch } from '../src/hooks/use-admin-branch';
+import { api, ApiError } from '../src/lib/api/client';
 
 const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
@@ -76,18 +77,45 @@ function renderView() {
   return queryClient;
 }
 
-/** Admin flows need a branch picked before anything is scoped. */
-const pickBranch = async () => {
-  // The select stays disabled until the branch list arrives.
-  await screen.findByRole('option', { name: 'الفرع الرئيسي' });
-  fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '3' } });
+/** Services open first; categories live on their own tab. */
+const openServicesTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'الخدمات' }));
+const openCategoriesTab = async () => fireEvent.click(await screen.findByRole('tab', { name: 'التصنيفات' }));
+/** The desktop table renders before the phone cards, so the first matching cell is the row. */
+const rowOf = async (name: string) => (await screen.findAllByRole('cell', { name }))[0]!.closest('tr')!;
+/** Row actions sit in the row's "⋯" menu. */
+const openRowMenu = async (name: string) => fireEvent.click((await screen.findAllByRole('button', { name: `إجراءات ${name}` }))[0]!);
+const rowAction = async (name: string, action: string) => {
+  await openRowMenu(name);
+  fireEvent.click(await screen.findByRole('menuitem', { name: action }));
 };
-
-const openServicesTab = () => fireEvent.click(screen.getByRole('tab', { name: 'الخدمات' }));
+/** Filters live in the "تصفية" menu: open it, pick a filter, choose an option. */
+const pickFilter = async (label: string, option: string) => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(await screen.findByRole('button', { name: /^تصفية/ }));
+  const dialog = existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
+  fireEvent.click(await within(dialog).findByRole('menuitemradio', { name: option }));
+};
+/** Admins switch branches in the top bar, which shares the choice across pages. */
+const switchBranch = (queryClient: QueryClient, id: number) => {
+  // Same client as the page, so the picker sees the already-loaded admin session.
+  const picker = renderHook(() => useAdminBranch(), {
+    wrapper: ({ children }) => <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>,
+  });
+  act(() => picker.result.current.setBranchId(id));
+  picker.unmount();
+};
+const branches = (items: Array<{ id: number; name: string }>) => {
+  vi.mocked(api.getPage).mockResolvedValue(pageOf(items, { pageSize: 100 }));
+};
 
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
-    sessionStorage.clear();
+  sessionStorage.clear();
+  // The admin works on the branch picked in the top bar, which lists branches through the API client.
+  sessionStorage.setItem('capella:pos-admin-branch', '3');
+  window.history.replaceState({}, '', '/catalog');
+  vi.spyOn(api, 'getPage').mockResolvedValue(pageOf([{ id: 3, name: 'الفرع الرئيسي' }], { pageSize: 100 }));
   mocks.getSession.mockResolvedValue({ actor: { type: 'admin', accountId: 1 } });
   mocks.listCatalogBranches.mockResolvedValue(pageOf([{ id: 3, name: 'الفرع الرئيسي' }]));
   mocks.listCategories.mockResolvedValue(pageOf([hairCategory]));
@@ -101,39 +129,45 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('CatalogView branch scope', () => {
-  test('announces category loading after branch selection', async () => {
+  test('announces category loading once the branch is known', async () => {
     mocks.listCategories.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await pickBranch();
+    await openCategoriesTab();
 
     expect(screen.getByRole('status', { name: 'جارٍ تحميل التصنيفات…' })).toBeDefined();
     expect(screen.getByRole('heading', { level: 1, name: 'إدارة الكتالوج' })).toBeDefined();
   });
 
   test('asks an admin to choose a branch before loading anything', async () => {
+    sessionStorage.clear();
+    branches([{ id: 3, name: 'الفرع الرئيسي' }, { id: 4, name: 'فرع آخر' }]);
     renderView();
 
-    expect(await screen.findByText('اختر فرعًا لعرض الكتالوج')).toBeDefined();
+    expect(await screen.findByText('اختر الفرع')).toBeDefined();
     expect(mocks.listCategories).not.toHaveBeenCalled();
+    expect(mocks.listServices).not.toHaveBeenCalled();
   });
 
   test('scopes every catalog read to the branch the admin chose', async () => {
     renderView();
-    await pickBranch();
+    await openCategoriesTab();
 
     await waitFor(() => {
       expect(mocks.listCategories.mock.calls.at(-1)?.[0]).toMatchObject({ branchId: 3 });
     });
+    expect(mocks.listServices.mock.calls.at(-1)?.[0]).toMatchObject({ branchId: 3 });
   });
 
   test('derives the branch from the account for a cashier and hides the picker', async () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'cashier', accountId: 2, employeeId: 4 } });
     renderView();
 
-    await waitFor(() => expect(mocks.listCategories).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.listServices).toHaveBeenCalled());
+    expect(mocks.listServices.mock.calls.at(-1)?.[0]?.branchId).toBeUndefined();
     expect(mocks.listCategories.mock.calls.at(-1)?.[0]?.branchId).toBeUndefined();
     expect(screen.queryByLabelText('الفرع')).toBeNull();
   });
@@ -143,9 +177,9 @@ describe('CatalogView branch scope', () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'cashier', accountId: 2, employeeId: 4 } });
     renderView();
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'الخدمات' }));
-    await screen.findByText('صبغة');
-    expect(screen.queryByRole('button', { name: /العمولات/ })).toBeNull();
+    await openRowMenu('صبغة');
+    expect(await screen.findByRole('menuitem', { name: 'تعديل' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'عمولات الموظفين' })).toBeNull();
   });
 
   test('hides the commission field from the cashier service form', async () => {
@@ -153,9 +187,9 @@ describe('CatalogView branch scope', () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'cashier', accountId: 2, employeeId: 4 } });
     renderView();
 
-    fireEvent.click(await screen.findByRole('tab', { name: 'الخدمات' }));
-    await screen.findByText('صبغة');
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة خدمة' }));
+    await rowOf('صبغة');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'خدمة جديدة' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'خدمة جديدة' }));
 
     // The form itself opens for a cashier, minus the pay field.
     expect(await screen.findByLabelText(/^اسم الخدمة/)).toBeDefined();
@@ -172,32 +206,37 @@ describe('CatalogView categories', () => {
         : pageOf([hairCategory], { page, total: 21, totalPages: 2 })
     ));
     renderView();
-    await pickBranch();
-    fireEvent.click(await screen.findByRole('tab', { name: 'الخدمات' }));
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة خدمة' }));
+    await rowOf('صبغة');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'خدمة جديدة' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'خدمة جديدة' }));
 
-    expect(within(await screen.findByLabelText(/^التصنيف/)).getByRole('option', { name: 'شعر' })).toBeDefined();
-    expect(mocks.listCategories).toHaveBeenCalledWith({ branchId: 3, page: 1, pageSize: 20 });
+    const category = await screen.findByLabelText(/^التصنيف/);
+    expect(within(category).getByRole('option', { name: 'شعر' })).toBeDefined();
+    expect(within(category).getByRole('option', { name: 'أظافر' })).toBeDefined();
     expect(mocks.listCategories).toHaveBeenCalledWith({ branchId: 3, page: 1, pageSize: 100 });
+    expect(mocks.listCategories).toHaveBeenCalledWith({ branchId: 3, page: 2, pageSize: 100 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'إلغاء' }));
+    await openCategoriesTab();
+    await waitFor(() => expect(mocks.listCategories).toHaveBeenCalledWith({ branchId: 3, page: 1, pageSize: 20 }));
   });
 
   test('paginates category and service tables', async () => {
     mocks.listCategories.mockResolvedValue(pageOf([hairCategory], { total: 2, totalPages: 2 }));
     mocks.listServices.mockResolvedValue(pageOf([colouring], { total: 2, totalPages: 2 }));
     renderView();
-    await pickBranch();
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
-    await waitFor(() => expect(mocks.listCategories).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
-    fireEvent.click(screen.getByRole('tab', { name: 'الخدمات' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listServices).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
+    await openCategoriesTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
+    await waitFor(() => expect(mocks.listCategories).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
   });
 
   test('lists categories with their Arabic type and state', async () => {
     renderView();
-    await pickBranch();
-    const row = (await screen.findByText('شعر')).closest('tr')!;
+    await openCategoriesTab();
+    const row = await rowOf('شعر');
 
     expect(within(row).getByText('خدمات')).toBeDefined();
     expect(within(row).getByText('نشط')).toBeDefined();
@@ -206,7 +245,7 @@ describe('CatalogView categories', () => {
   test('shows an Arabic empty state when no category exists yet', async () => {
     mocks.listCategories.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
+    await openCategoriesTab();
 
     expect(await screen.findByText('لا توجد تصنيفات بعد')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة أول تصنيف' }));
@@ -216,8 +255,8 @@ describe('CatalogView categories', () => {
   test('distinguishes an empty search result from an empty catalog', async () => {
     mocks.listCategories.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
-    fireEvent.change(await screen.findByLabelText('بحث في التصنيفات'), { target: { value: 'شعر' } });
+    await openCategoriesTab();
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'بحث في التصنيفات' }), { target: { value: 'شعر' } });
 
     expect(await screen.findByText('لا يوجد تصنيف مطابق')).toBeDefined();
   });
@@ -227,17 +266,17 @@ describe('CatalogView categories', () => {
       new ApiError(500, { code: 'UNEXPECTED_ERROR', message: 'حدث خطأ غير متوقع. حاول مرة أخرى.' }),
     );
     renderView();
-    await pickBranch();
+    await openCategoriesTab();
 
-    expect(await screen.findByText('تعذر تحميل التصنيفات')).toBeDefined();
+    expect(await screen.findByText('حدث خطأ غير متوقع. حاول مرة أخرى.')).toBeDefined();
   });
 
   test('creates a category with its type and the acting branch', async () => {
     mocks.createCategory.mockResolvedValue({ ...hairCategory, id: 2, name: 'أظافر' });
     const queryClient = renderView();
     queryClient.setQueryData(['erp-reports', 'existing'], {});
-    await pickBranch();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة تصنيف' }));
+    await openCategoriesTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'تصنيف جديد' }));
 
     fireEvent.change(screen.getByLabelText(/^اسم التصنيف/), { target: { value: 'أظافر' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصنيف' }));
@@ -252,20 +291,20 @@ describe('CatalogView categories', () => {
   test('keeps the category editor open while saving', async () => {
     mocks.createCategory.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await pickBranch();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة تصنيف' }));
+    await openCategoriesTab();
+    await rowOf('شعر');
+    fireEvent.click(screen.getByRole('button', { name: 'تصنيف جديد' }));
     fireEvent.change(screen.getByLabelText(/^اسم التصنيف/), { target: { value: 'أظافر' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصنيف' }));
     await waitFor(() => expect(mocks.createCategory).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'إلغاء' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('الفرع')).toHaveProperty('disabled', true);
     expect(screen.getByRole('tab', { name: 'الخدمات' })).toHaveProperty('disabled', true);
-    expect(screen.getByRole('button', { name: 'إضافة تصنيف' })).toHaveProperty('disabled', true);
-    const categoryRow = screen.getByText('شعر').closest('tr')!;
-    expect(within(categoryRow).getByRole('button', { name: 'تعديل' })).toHaveProperty('disabled', true);
-    expect(within(categoryRow).getByRole('button', { name: 'إيقاف' })).toHaveProperty('disabled', true);
-    expect(within(categoryRow).getByRole('button', { name: 'حذف' })).toHaveProperty('disabled', true);
-    fireEvent.click(within(categoryRow).getByRole('button', { name: 'تعديل' }));
+    expect(screen.getByRole('button', { name: 'تصنيف جديد' })).toHaveProperty('disabled', true);
+    await openRowMenu('شعر');
+    for (const name of ['تعديل', 'إيقاف', 'حذف']) {
+      expect(screen.getByRole('menuitem', { name })).toHaveProperty('disabled', true);
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل' }));
     fireEvent.click(screen.getByRole('tab', { name: 'الخدمات' }));
     expect(screen.getByLabelText(/^اسم التصنيف/)).toHaveProperty('value', 'أظافر');
   });
@@ -275,21 +314,20 @@ describe('CatalogView categories', () => {
       new ApiError(409, { code: 'CATEGORY_NAME_EXISTS', message: 'اسم التصنيف مستخدم بالفعل في هذا النوع' }),
     );
     renderView();
-    await pickBranch();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة تصنيف' }));
+    await openCategoriesTab();
+    fireEvent.click(await screen.findByRole('button', { name: 'تصنيف جديد' }));
 
     fireEvent.change(screen.getByLabelText(/^اسم التصنيف/), { target: { value: 'شعر' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصنيف' }));
 
-    expect(await screen.findByText('اسم التصنيف مستخدم بالفعل في هذا النوع')).toBeDefined();
+    expect((await screen.findByRole('alert')).textContent).toContain('اسم التصنيف مستخدم بالفعل في هذا النوع');
   });
 
   test('deactivates a category instead of deleting it', async () => {
     mocks.updateCategory.mockResolvedValue({ ...hairCategory, isActive: false });
     renderView();
-    await pickBranch();
-    const row = (await screen.findByText('شعر')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'إيقاف' }));
+    await openCategoriesTab();
+    await rowAction('شعر', 'إيقاف');
 
     expect(mocks.updateCategory).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إيقاف التصنيف' }));
@@ -301,12 +339,11 @@ describe('CatalogView categories', () => {
   test('locks a pre-opened confirmation while an editor save is pending', async () => {
     mocks.createCategory.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await pickBranch();
-    const row = (await screen.findByText('شعر')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'إيقاف' }));
+    await openCategoriesTab();
+    await rowAction('شعر', 'إيقاف');
     const dialog = screen.getByRole('dialog', { name: 'إيقاف التصنيف' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة تصنيف' }));
+    fireEvent.click(screen.getByRole('button', { name: 'تصنيف جديد' }));
     fireEvent.change(screen.getByLabelText(/^اسم التصنيف/), { target: { value: 'أظافر' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ التصنيف' }));
 
@@ -324,9 +361,8 @@ describe('CatalogView categories', () => {
   test('confirms before deleting an unused category', async () => {
     mocks.deleteCategory.mockResolvedValue(undefined);
     renderView();
-    await pickBranch();
-    const row = (await screen.findByText('شعر')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'حذف' }));
+    await openCategoriesTab();
+    await rowAction('شعر', 'حذف');
 
     expect(mocks.deleteCategory).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole('button', { name: 'تأكيد الحذف' }));
@@ -340,12 +376,12 @@ describe('CatalogView categories', () => {
       message: 'لا يمكن حذف تصنيف مستخدم؛ يمكن إيقافه بدلًا من ذلك',
     }));
     renderView();
-    await pickBranch();
-    const row = (await screen.findByText('شعر')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'حذف' }));
+    await openCategoriesTab();
+    await rowAction('شعر', 'حذف');
     fireEvent.click(await screen.findByRole('button', { name: 'تأكيد الحذف' }));
 
-    expect(await screen.findByText('لا يمكن حذف تصنيف مستخدم؛ يمكن إيقافه بدلًا من ذلك')).toBeDefined();
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'حذف التصنيف' }).textContent)
+      .toContain('لا يمكن حذف تصنيف مستخدم؛ يمكن إيقافه بدلًا من ذلك'));
   });
 });
 
@@ -353,21 +389,15 @@ describe('CatalogView services', () => {
   test('loads only the current service page', async () => {
     mocks.listServices.mockResolvedValue(pageOf([colouring], { total: 2, totalPages: 2 }));
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
 
-    expect(await screen.findByText('صبغة')).toBeDefined();
+    expect(await rowOf('صبغة')).toBeDefined();
     expect(mocks.listServices).toHaveBeenCalledWith(expect.objectContaining({ branchId: 3, page: 1, pageSize: 20 }));
     expect(mocks.listServices).toHaveBeenCalledTimes(1);
   });
 
   test('lists services with their fixed price, commission and category', async () => {
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    const row = (await screen.findByText('صبغة')).closest('tr')!;
+    const row = await rowOf('صبغة');
 
     expect(within(row).getByText('150.00')).toBeDefined();
     expect(within(row).getByText('10.00%')).toBeDefined();
@@ -377,12 +407,9 @@ describe('CatalogView services', () => {
   test('shows an Arabic empty state when no service exists yet', async () => {
     mocks.listServices.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
 
-    expect(await screen.findByText('لا توجد خدمات بعد')).toBeDefined();
-    fireEvent.click(screen.getByRole('button', { name: 'إضافة أول خدمة' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'إضافة أول خدمة' }));
+    expect(screen.getByText('لا توجد خدمات بعد')).toBeDefined();
     expect(screen.getByRole('dialog', { name: 'إضافة خدمة' })).toBeDefined();
   });
 
@@ -390,8 +417,6 @@ describe('CatalogView services', () => {
     mocks.listCategories.mockResolvedValue(pageOf([]));
     mocks.listServices.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
-    openServicesTab();
 
     fireEvent.click(await screen.findByRole('button', { name: 'أضف تصنيفًا أولًا' }));
     expect(screen.getByRole('tab', { name: 'التصنيفات' }).getAttribute('aria-selected')).toBe('true');
@@ -402,20 +427,21 @@ describe('CatalogView services', () => {
       new ApiError(500, { code: 'UNEXPECTED_ERROR', message: 'حدث خطأ غير متوقع. حاول مرة أخرى.' }),
     );
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
 
-    expect(await screen.findByText('تعذر تحميل الخدمات')).toBeDefined();
+    expect(await screen.findByText('حدث خطأ غير متوقع. حاول مرة أخرى.')).toBeDefined();
   });
+
+  const openNewService = async () => {
+    await rowOf('صبغة');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'خدمة جديدة' })).toHaveProperty('disabled', false));
+    fireEvent.click(screen.getByRole('button', { name: 'خدمة جديدة' }));
+    await screen.findByLabelText(/^اسم الخدمة/);
+  };
 
   test('creates a service with the exact price the contract normalized', async () => {
     mocks.createService.mockResolvedValue({ ...colouring, id: 6 });
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة خدمة' }));
+    await openNewService();
 
     fireEvent.change(screen.getByLabelText(/^اسم الخدمة/), { target: { value: 'قص' } });
     fireEvent.change(screen.getByLabelText(/^التصنيف/), { target: { value: '1' } });
@@ -432,10 +458,7 @@ describe('CatalogView services', () => {
   test('creates an open-price service when the optional price is blank', async () => {
     mocks.createService.mockResolvedValue({ ...colouring, id: 6, price: null });
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة خدمة' }));
+    await openNewService();
 
     fireEvent.change(screen.getByLabelText(/^اسم الخدمة/), { target: { value: 'بروتين الشعر' } });
     fireEvent.change(screen.getByLabelText(/^التصنيف/), { target: { value: '1' } });
@@ -450,11 +473,7 @@ describe('CatalogView services', () => {
   test('locks a fixed price until the admin deletes it', async () => {
     mocks.updateService.mockResolvedValue({ ...colouring, price: null });
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.click(within((await screen.findByText('صبغة')).closest('tr')!)
-      .getByRole('button', { name: 'تعديل' }));
+    await rowAction('صبغة', 'تعديل');
 
     expect(screen.getByLabelText(/^السعر/)).toHaveProperty('disabled', true);
     fireEvent.click(screen.getByRole('button', { name: 'حذف السعر الثابت' }));
@@ -469,34 +488,27 @@ describe('CatalogView services', () => {
   test('keeps the service editor open while saving', async () => {
     mocks.createService.mockReturnValue(new Promise(() => undefined));
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة خدمة' }));
+    await openNewService();
     fireEvent.change(screen.getByLabelText(/^اسم الخدمة/), { target: { value: 'تصفيف' } });
     fireEvent.change(screen.getByLabelText(/^التصنيف/), { target: { value: '1' } });
     fireEvent.change(screen.getByLabelText(/^السعر/), { target: { value: '100' } });
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الخدمة' }));
     await waitFor(() => expect(mocks.createService).toHaveBeenCalledTimes(1));
     expect(screen.getByRole('button', { name: 'إلغاء' }).hasAttribute('disabled')).toBe(true);
-    expect(screen.getByLabelText('الفرع')).toHaveProperty('disabled', true);
     expect(screen.getByRole('tab', { name: 'التصنيفات' })).toHaveProperty('disabled', true);
-    expect(screen.getByRole('button', { name: 'إضافة خدمة' })).toHaveProperty('disabled', true);
-    const serviceRow = screen.getByText('صبغة').closest('tr')!;
-    expect(within(serviceRow).getByRole('button', { name: 'تعديل' })).toHaveProperty('disabled', true);
-    expect(within(serviceRow).getByRole('button', { name: 'إيقاف' })).toHaveProperty('disabled', true);
-    expect(within(serviceRow).getByRole('button', { name: 'العمولات' })).toHaveProperty('disabled', true);
-    fireEvent.click(within(serviceRow).getByRole('button', { name: 'تعديل' }));
+    expect(screen.getByRole('button', { name: 'خدمة جديدة' })).toHaveProperty('disabled', true);
+    await openRowMenu('صبغة');
+    for (const name of ['تعديل', 'إيقاف', 'عمولات الموظفين']) {
+      expect(screen.getByRole('menuitem', { name })).toHaveProperty('disabled', true);
+    }
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تعديل' }));
     fireEvent.click(screen.getByRole('tab', { name: 'التصنيفات' }));
     expect(screen.getByLabelText(/^اسم الخدمة/)).toHaveProperty('value', 'تصفيف');
   });
 
   test('blocks an invalid price in the browser without calling the API', async () => {
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.click(await screen.findByRole('button', { name: 'إضافة خدمة' }));
+    await openNewService();
 
     fireEvent.change(screen.getByLabelText(/^اسم الخدمة/), { target: { value: 'قص' } });
     fireEvent.change(screen.getByLabelText(/^التصنيف/), { target: { value: '1' } });
@@ -510,13 +522,11 @@ describe('CatalogView services', () => {
   test('retires a service by deactivating it and offers no delete action', async () => {
     mocks.updateService.mockResolvedValue({ ...colouring, isActive: false });
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    const row = (await screen.findByText('صبغة')).closest('tr')!;
+    await openRowMenu('صبغة');
 
-    expect(within(row).queryByRole('button', { name: 'حذف' })).toBeNull();
-    fireEvent.click(within(row).getByRole('button', { name: 'إيقاف' }));
+    expect(await screen.findByRole('menuitem', { name: 'إيقاف' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'حذف' })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'إيقاف' }));
 
     expect(mocks.updateService).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'تأكيد إيقاف الخدمة' }));
@@ -538,11 +548,7 @@ describe('CatalogView services', () => {
     mocks.listCategories.mockResolvedValue(pageOf([hairCategory]));
     mocks.listServices.mockResolvedValue(pageOf([legacyService]));
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    const row = (await screen.findByText('خدمة قديمة')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'تعديل' }));
+    await rowAction('خدمة قديمة', 'تعديل');
 
     const categorySelect = await screen.findByLabelText(/^التصنيف/);
     expect(within(categorySelect).getByRole('option', { name: 'شعر' })).toBeDefined();
@@ -555,14 +561,14 @@ describe('CatalogView list filters', () => {
   test('filters categories by type and status and returns to the first page', async () => {
     mocks.listCategories.mockResolvedValue(pageOf([hairCategory], { total: 2, totalPages: 2 }));
     renderView();
-    await pickBranch();
+    await openCategoriesTab();
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listCategories)
       .toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب نوع التصنيف'), { target: { value: 'service' } });
-    fireEvent.change(screen.getByLabelText('تصفية حسب حالة التصنيف'), { target: { value: 'inactive' } });
+    await pickFilter('النوع', 'خدمات');
+    await pickFilter('الحالة', 'موقوف');
 
     await waitFor(() => expect(mocks.listCategories).toHaveBeenLastCalledWith({
       branchId: 3, type: 'service', isActive: false, page: 1, pageSize: 20,
@@ -572,16 +578,13 @@ describe('CatalogView list filters', () => {
   test('filters services by category and status and returns to the first page', async () => {
     mocks.listServices.mockResolvedValue(pageOf([colouring], { total: 2, totalPages: 2 }));
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
 
     fireEvent.click(await screen.findByRole('button', { name: 'الصفحة 2' }));
     await waitFor(() => expect(mocks.listServices)
       .toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 })));
 
-    fireEvent.change(screen.getByLabelText('تصفية حسب التصنيف'), { target: { value: '1' } });
-    fireEvent.change(screen.getByLabelText('تصفية حسب حالة الخدمة'), { target: { value: 'active' } });
+    await pickFilter('التصنيف', 'شعر');
+    await pickFilter('الحالة', 'نشط');
 
     await waitFor(() => expect(mocks.listServices).toHaveBeenLastCalledWith({
       branchId: 3, categoryId: 1, isActive: true, page: 1, pageSize: 20,
@@ -589,18 +592,14 @@ describe('CatalogView list filters', () => {
   });
 
   test('clears the service category filter when the admin switches branch', async () => {
-    mocks.listCatalogBranches.mockResolvedValue(pageOf([
-      { id: 3, name: 'الفرع الرئيسي' }, { id: 4, name: 'فرع آخر' },
-    ]));
-    renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    fireEvent.change(await screen.findByLabelText('تصفية حسب التصنيف'), { target: { value: '1' } });
+    branches([{ id: 3, name: 'الفرع الرئيسي' }, { id: 4, name: 'فرع آخر' }]);
+    const queryClient = renderView();
+    await rowOf('صبغة');
+    await pickFilter('التصنيف', 'شعر');
     await waitFor(() => expect(mocks.listServices)
       .toHaveBeenLastCalledWith(expect.objectContaining({ categoryId: 1 })));
 
-    fireEvent.change(screen.getByLabelText('الفرع'), { target: { value: '4' } });
+    switchBranch(queryClient, 4);
 
     await waitFor(() => expect(mocks.listServices).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ categoryId: expect.anything() }),
@@ -608,7 +607,7 @@ describe('CatalogView list filters', () => {
     expect(mocks.listServices.mock.calls.at(-1)?.[0]).toMatchObject({ branchId: 4, page: 1 });
   });
 
-  test('offers the add-service action when a category filter hides every category row', async () => {
+  test('offers the add-service action even when a category search hid every category row', async () => {
     mocks.listCategories.mockImplementation(async ({ search, pageSize }: { search?: string; pageSize?: number }) => (
       pageSize === 100
         // The service form's option list is never filtered.
@@ -617,11 +616,11 @@ describe('CatalogView list filters', () => {
     ));
     mocks.listServices.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
-    fireEvent.change(await screen.findByLabelText('بحث في التصنيفات'), { target: { value: 'ززز' } });
-    await waitFor(() => expect(screen.queryByText('شعر')).toBeNull());
+    await openCategoriesTab();
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'بحث في التصنيفات' }), { target: { value: 'ززز' } });
+    expect(await screen.findByText('لا يوجد تصنيف مطابق')).toBeDefined();
 
-    openServicesTab();
+    await openServicesTab();
 
     expect(await screen.findByText('ابدأ بإضافة أول خدمة.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'إضافة أول خدمة' })).toBeDefined();
@@ -631,8 +630,9 @@ describe('CatalogView list filters', () => {
   test('shows the filtered empty state instead of the first-run prompt', async () => {
     mocks.listCategories.mockResolvedValue(pageOf([]));
     renderView();
-    await pickBranch();
-    fireEvent.change(await screen.findByLabelText('تصفية حسب حالة التصنيف'), { target: { value: 'inactive' } });
+    await openCategoriesTab();
+    await screen.findByText('لا توجد تصنيفات بعد');
+    await pickFilter('الحالة', 'موقوف');
 
     expect(await screen.findByText('لا يوجد تصنيف مطابق')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'إضافة أول تصنيف' })).toBeNull();
@@ -642,11 +642,7 @@ describe('CatalogView list filters', () => {
 describe('CatalogView employee commission overrides', () => {
   const openOverrides = async () => {
     renderView();
-    await pickBranch();
-    await screen.findByText('شعر');
-    openServicesTab();
-    const row = (await screen.findByText('صبغة')).closest('tr')!;
-    fireEvent.click(within(row).getByRole('button', { name: 'العمولات' }));
+    await rowAction('صبغة', 'عمولات الموظفين');
   };
 
   test('shows the service default when no employee override exists', async () => {
@@ -697,7 +693,7 @@ describe('CatalogView employee commission overrides', () => {
   test('announces override loading', async () => {
     mocks.listCommissionOverrides.mockReturnValue(new Promise(() => undefined));
     await openOverrides();
-    expect(screen.getByRole('status', { name: 'جارٍ تحميل النسب…' })).toBeDefined();
+    expect(await screen.findByRole('status', { name: 'جارٍ تحميل النسب…' })).toBeDefined();
   });
 
   test('keeps the override dialog open while saving', async () => {
@@ -766,24 +762,20 @@ describe('CatalogView employee commission overrides', () => {
 });
 
 describe('CatalogView for reception', () => {
-  test('browses categories and services without any way to change them or see commissions', async () => {
+  test('browses services and categories without any way to change them or see commissions', async () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'reception', accountId: 4 } });
     renderView();
 
-    expect(await screen.findByText(hairCategory.name)).toBeDefined();
-    for (const name of ['إضافة تصنيف', 'تعديل', 'إيقاف', 'تفعيل', 'حذف']) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
-    }
-    expect(screen.queryByRole('columnheader', { name: 'إجراءات' })).toBeNull();
-
-    fireEvent.click(screen.getByRole('tab', { name: 'الخدمات' }));
-    expect(await screen.findByText(colouring.name)).toBeDefined();
-    for (const name of ['إضافة خدمة', 'تعديل', 'إيقاف', 'تفعيل', 'العمولات']) {
-      expect(screen.queryByRole('button', { name })).toBeNull();
-    }
+    expect(await rowOf(colouring.name)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'خدمة جديدة' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: /^إجراءات / })).toHaveLength(0);
     expect(screen.queryByRole('columnheader', { name: 'العمولة' })).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'إجراءات' })).toBeNull();
-    expect(mocks.listCatalogBranches).not.toHaveBeenCalled();
+
+    await openCategoriesTab();
+    expect(await rowOf(hairCategory.name)).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'تصنيف جديد' })).toBeNull();
+    expect(screen.queryAllByRole('button', { name: /^إجراءات / })).toHaveLength(0);
+    expect(api.getPage).not.toHaveBeenCalled();
   });
 
   test('offers reception no way to add the first category or service', async () => {
@@ -792,11 +784,11 @@ describe('CatalogView for reception', () => {
     mocks.listServices.mockResolvedValue(pageOf([]));
     renderView();
 
-    expect(await screen.findByText('لا توجد تصنيفات بعد')).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'إضافة أول تصنيف' })).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: 'الخدمات' }));
     expect(await screen.findByText('لا توجد خدمات بعد')).toBeDefined();
     expect(screen.queryByRole('button', { name: 'إضافة أول خدمة' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أضف تصنيفًا أولًا' })).toBeNull();
+    await openCategoriesTab();
+    expect(await screen.findByText('لا توجد تصنيفات بعد')).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'إضافة أول تصنيف' })).toBeNull();
   });
 });

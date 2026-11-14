@@ -1,6 +1,6 @@
 import { saleFixtures } from '@capella/contracts';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const listInvoices = vi.hoisted(() => vi.fn());
@@ -10,7 +10,7 @@ const refundInvoice = vi.hoisted(() => vi.fn());
 const voidInvoice = vi.hoisted(() => vi.fn());
 const listBranches = vi.hoisted(() => vi.fn());
 const listEmployeeOptions = vi.hoisted(() => vi.fn());
-const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' }));
+const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' | 'reception' }));
 
 vi.mock('../src/features/sales/api/sales-api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -37,6 +37,7 @@ vi.mock('../src/features/cashier-accounts/api/employee-options-api', () => ({
 
 import { RefundsView } from '../src/features/sales/components/refunds-view';
 import { useAdminBranch } from '../src/hooks/use-admin-branch';
+import { api } from '../src/lib/api/client';
 
 /** The QW2100 types a whole code in tens of milliseconds and presses Enter. */
 const scanCode = (code: string) => {
@@ -91,14 +92,36 @@ const renderView = (branchId: number | null = 2) => {
   return queryClient;
 };
 
+/** The desktop table renders before the phone cards, so the first match is the row. */
+const refundTrigger = async () =>
+  (await screen.findAllByRole('button', { name: `مرتجع الفاتورة ${invoiceNumber}` }))[0]!;
+
+/** Filters live in the "تصفية" menu: open it, pick a filter, choose an option. */
+const filtersDialog = () => {
+  const existing = screen.queryByRole('dialog', { name: 'تصفية' });
+  if (!existing) fireEvent.click(screen.getByRole('button', { name: /^تصفية/ }));
+  return existing ?? screen.getByRole('dialog', { name: 'تصفية' });
+};
+const pickFilter = async (label: string, option: string) => {
+  const dialog = filtersDialog();
+  fireEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${label}`) }));
+  fireEvent.click(await within(dialog).findByRole('menuitemradio', { name: option }));
+};
+
 const openInvoice = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` }));
+  fireEvent.click(await refundTrigger());
 };
 
 describe('refunds tab', () => {
   beforeEach(() => {
     sessionStorage.clear();
+    window.history.replaceState({}, '', '/refunds');
     actor.current = 'admin';
+    // The top-bar picker lists the admin's branches through the shared API client.
+    vi.spyOn(api, 'getPage').mockResolvedValue({
+      items: [{ id: 2, name: 'الفرع الرئيسي' }],
+      meta: { page: 1, pageSize: 100, total: 1, totalPages: 1 },
+    });
     listBranches.mockReset().mockResolvedValue({
       items: [{ id: 2, name: 'الفرع الرئيسي' }],
       meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
@@ -142,7 +165,7 @@ describe('refunds tab', () => {
     });
   });
 
-  afterEach(cleanup);
+  afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
   it('automatically selects the only branch without updating another view during render', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -533,9 +556,9 @@ describe('refunds tab', () => {
 
   it('searches stored invoices live as the cashier types', async () => {
     renderView();
-    await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` });
+    await refundTrigger();
 
-    fireEvent.change(screen.getByLabelText('بحث برقم الفاتورة أو العميل'), {
+    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الفواتير' }), {
       target: { value: 'منى' },
     });
 
@@ -548,18 +571,19 @@ describe('refunds tab', () => {
   it('asks the server for refundable invoices only, so pages are never short', async () => {
     renderView();
 
-    expect(await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` })).toBeDefined();
+    expect(await refundTrigger()).toBeDefined();
     expect(listInvoices).toHaveBeenCalledWith(expect.objectContaining({ branchId: 2, refundable: true }));
   });
 
   it('offers only the statuses that can still be refunded', async () => {
     renderView();
-    await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` });
+    await refundTrigger();
 
-    const status = screen.getByLabelText('الحالة') as HTMLSelectElement;
-    expect([...status.options].map((option) => option.textContent))
+    const dialog = filtersDialog();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^الحالة/ }));
+    expect(within(dialog).getAllByRole('menuitemradio').map((option) => option.textContent?.trim()))
       .toEqual(['كل الحالات', 'مكتملة', 'مستردة جزئيًا']);
-    fireEvent.change(status, { target: { value: 'partially_refunded' } });
+    fireEvent.click(within(dialog).getByRole('menuitemradio', { name: 'مستردة جزئيًا' }));
     await waitFor(() => expect(listInvoices).toHaveBeenCalledWith(
       expect.objectContaining({ refundable: true, status: 'partially_refunded', page: 1 }),
     ));
@@ -568,8 +592,8 @@ describe('refunds tab', () => {
   it('shows the client phone on the refundable invoice card', async () => {
     renderView();
 
-    const open = await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` });
-    expect(open.closest('li')?.textContent).toContain(saleFixtures.completedInvoice.client.phone);
+    await refundTrigger();
+    expect(screen.getAllByText(saleFixtures.completedInvoice.client.phone).length).toBeGreaterThan(0);
   });
 
   it('says so when no invoice can be refunded', async () => {
@@ -580,15 +604,6 @@ describe('refunds tab', () => {
     renderView();
 
     expect(await screen.findByText('لا توجد فواتير قابلة للاسترداد')).toBeDefined();
-  });
-
-  it('offers branches beyond the first page of the branch list', async () => {
-    listBranches.mockImplementation(async (page = 1) => (page === 1
-      ? { items: [{ id: 2, name: 'الفرع الرئيسي' }], meta: { page: 1, pageSize: 100, total: 2, totalPages: 2 } }
-      : { items: [{ id: 9, name: 'فرع الصفحة الثانية' }], meta: { page: 2, pageSize: 100, total: 2, totalPages: 2 } }));
-    renderView();
-
-    expect(await screen.findByRole('option', { name: 'فرع الصفحة الثانية' })).toBeDefined();
   });
 
   it('serves a cashier the same panel without a branch filter', async () => {
@@ -690,11 +705,12 @@ describe('refunds tab', () => {
 
   it('filters refundable invoices by settlement and employee, and sorts them', async () => {
     renderView();
-    await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` });
+    await refundTrigger();
 
-    fireEvent.change(screen.getByLabelText('التسوية'), { target: { value: 'settled' } });
-    fireEvent.change(await screen.findByLabelText('الموظف'), { target: { value: '8' } });
-    fireEvent.change(screen.getByLabelText('الترتيب'), { target: { value: 'total' } });
+    await pickFilter('الدفع', 'مسددة');
+    await pickFilter('الموظف', 'سارة علي');
+    // Sorting lives on the column headers; amounts start at "largest first".
+    fireEvent.click(screen.getByRole('button', { name: /الإجمالي/ }));
 
     await waitFor(() => expect(listInvoices).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -709,7 +725,7 @@ describe('refunds tab', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       renderView();
-      await screen.findByRole('button', { name: `فتح مرتجع ${invoiceNumber}` });
+      await refundTrigger();
 
       scanCode(invoiceNumber);
 
