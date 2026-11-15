@@ -21,6 +21,8 @@ docs
 **/tests
 **/*.test.ts
 **/*.test.tsx
+**/vitest.config.ts
+**/vitest.setup.ts
 .idea
 .vscode
 .DS_Store
