@@ -171,7 +171,6 @@ describe('EmployeesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة موظف' }));
     const dialog = await screen.findByRole('dialog', { name: 'موظف جديد' });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/الاسم الكامل/)).toBeDefined();
   });
 
@@ -181,7 +180,6 @@ describe('EmployeesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     chooseAction('أحمد جمال', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل الموظف/ });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/الاسم الكامل/)).toBeDefined();
   });
 

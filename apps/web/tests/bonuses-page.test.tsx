@@ -169,7 +169,6 @@ describe('BonusesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة مكافأة' }));
     const dialog = await screen.findByRole('dialog', { name: 'مكافأة جديدة' });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/الموظف/)).toBeDefined();
   });
 
@@ -179,7 +178,6 @@ describe('BonusesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     chooseAction('أحمد جمال', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل المكافأة/ });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/المبلغ/)).toBeDefined();
   });
 

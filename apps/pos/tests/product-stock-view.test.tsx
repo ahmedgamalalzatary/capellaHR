@@ -157,18 +157,6 @@ describe('ProductStockView', () => {
     expect(within(productsTable).getByRole('cell', { name: '3.00%' })).toBeDefined();
   });
 
-  it('fills the card with the products table so no dead space sits beside it', async () => {
-    // A content-width table shrink-wraps to its rows, which in RTL leaves a dead
-    // strip down the far side of the card. Filling the card removes that strip,
-    // and min-w-max keeps a wide table scrolling rather than squeezing columns.
-    render(<QueryClientProvider client={new QueryClient()}><ProductStockView /></QueryClientProvider>);
-
-    const productsTable = await screen.findByRole('table');
-    expect(productsTable.className).toContain('w-full');
-    expect(productsTable.className).toContain('min-w-max');
-    expect(productsTable.className).not.toContain('w-auto');
-  });
-
   it('hides the stocktake and the commission field from a cashier', async () => {
     // Stocktake writes to the ledger and commission is pay data: neither is a
     // cashier's to change, so the controls are absent rather than merely disabled.

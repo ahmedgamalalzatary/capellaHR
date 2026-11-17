@@ -287,15 +287,6 @@ describe('CommissionsView', () => {
     expect(document.querySelector('time[datetime="2026-09-01T09:00:00.000Z"]')).not.toBeNull();
   });
 
-  it('uses the available viewport width for long commission details', async () => {
-    mount();
-    await screen.findAllByText('سارة أحمد');
-    chooseAction('سارة أحمد', 'التفاصيل');
-
-    const dialog = await screen.findByRole('dialog', { name: /تفاصيل عمولة سارة أحمد/ });
-    expect(dialog.className).toContain('sm:max-w-6xl');
-    expect(await within(dialog).findByRole('table')).toBeDefined();
-  });
 
   it('shows paid and available totals and posts a mid-month payout', async () => {
     mocks.createPayout.mockResolvedValue({

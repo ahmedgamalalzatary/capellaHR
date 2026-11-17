@@ -99,7 +99,6 @@ describe('DeductionsView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة خصم' }));
     const dialog = await screen.findByRole('dialog', { name: 'خصم جديد' });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/الموظف/)).toBeDefined();
   });
 

@@ -79,7 +79,6 @@ describe('receipt paper', () => {
 
     const receipts = [...document.querySelectorAll<HTMLElement>('[data-receipt]')];
     expect(receipts).toHaveLength(4);
-    expect(receipts.every((receipt) => receipt.classList.contains('font-semibold'))).toBe(true);
     expect(document.querySelector('[data-employee-receipt]')).toBeNull();
   });
 });

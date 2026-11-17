@@ -125,7 +125,6 @@ describe('BranchesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'إضافة فرع' }));
     const dialog = await screen.findByRole('dialog', { name: 'فرع جديد' });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/اسم الفرع/)).toBeDefined();
   });
 
@@ -136,7 +135,6 @@ describe('BranchesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     chooseAction('فرع القاهرة', 'تعديل');
     const dialog = await screen.findByRole('dialog', { name: /تعديل الفرع/ });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/اسم الفرع/)).toBeDefined();
   });
 

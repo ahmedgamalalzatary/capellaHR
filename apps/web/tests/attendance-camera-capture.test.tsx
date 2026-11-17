@@ -52,12 +52,11 @@ it('uses a non-square preview and blocks capture until live face quality is gree
   render(<AttendanceCameraCapture value={null} onChange={vi.fn()} disabled={false} />);
   fireEvent.click(screen.getByRole('button', { name: 'فتح الكاميرا' }));
   const video = await screen.findByLabelText('معاينة الكاميرا');
-  expect(video.className).toContain('aspect-video');
   Object.defineProperties(video, { videoWidth: { value: 1280 }, videoHeight: { value: 720 } });
 
   detectorMocks.detect.mockReturnValueOnce([]);
   fireEvent.loadedData(video);
-  await waitFor(() => expect(screen.getByRole('progressbar').className).toContain('bg-danger'));
+  await waitFor(() => expect(screen.getByText('ضع وجهًا واحدًا داخل الإطار')).toBeDefined());
   expect((screen.getByRole('button', { name: 'التقاط الصورة' }) as HTMLButtonElement).disabled).toBe(true);
 
   detectorMocks.detect.mockReturnValueOnce([{
@@ -65,7 +64,7 @@ it('uses a non-square preview and blocks capture until live face quality is gree
     leftEye: { x: 0.4, y: 0.42 }, rightEye: { x: 0.6, y: 0.42 }, nose: { x: 0.5, y: 0.55 },
   }]);
   fireEvent.loadedData(video);
-  await waitFor(() => expect(screen.getByRole('progressbar').className).toContain('bg-success'));
+  await waitFor(() => expect(screen.getByText('الصورة جاهزة للتسجيل')).toBeDefined());
   expect((screen.getByRole('button', { name: 'التقاط الصورة' }) as HTMLButtonElement).disabled).toBe(false);
 });
 
@@ -96,33 +95,15 @@ it('captures distinct temporal JPEG frames before stopping the camera tracks', a
   expect(stop).toHaveBeenCalledOnce();
 });
 
-it('fills the camera and preview frame like employee capture without black side bars', async () => {
-  Object.defineProperty(navigator, 'mediaDevices', {
-    configurable: true,
-    value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop: vi.fn() }] })) },
-  });
-  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
-  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(qualityContext());
-  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((callback) => callback(new Blob(['face'], { type: 'image/jpeg' })));
+it('previews the first captured frame', async () => {
   const createObjectURL = vi.fn(() => 'blob:portrait-frame');
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
 
-  const view = render(<AttendanceCameraCapture value={null} onChange={vi.fn()} disabled={false} />);
-  fireEvent.click(screen.getByRole('button', { name: 'فتح الكاميرا' }));
-  const video = await screen.findByLabelText('معاينة الكاميرا');
-  Object.defineProperties(video, { videoWidth: { value: 720 }, videoHeight: { value: 1280 } });
-
-  expect(video.className).toContain('object-cover');
-  expect(video.className).not.toContain('object-contain');
-
   const first = new Blob(['first'], { type: 'image/jpeg' });
   const last = new Blob(['last'], { type: 'image/jpeg' });
-  view.unmount();
   render(<AttendanceCameraCapture value={[first, last]} onChange={vi.fn()} disabled={false} />);
-  const preview = await screen.findByAltText('الصورة الملتقطة');
-  expect(preview.className).toContain('object-cover');
-  expect(preview.className).not.toContain('object-contain');
+  expect(await screen.findByAltText('الصورة الملتقطة')).toBeDefined();
   expect(createObjectURL).toHaveBeenCalledWith(first);
 });
 

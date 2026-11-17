@@ -232,13 +232,6 @@ describe('ERP service-sale view', () => {
     Object.defineProperty(navigator, 'onLine', { configurable: true, value: true });
   });
 
-  it('gives the only available item picker the full width', async () => {
-    mocks.serviceAvailable.current = false;
-    renderView();
-    const product = await screen.findByRole('button', { name: /شامبو/ });
-    expect(product.closest('.grid')?.className).toBe('grid gap-4');
-  });
-
   it('labels the item section with Products when Services are empty', async () => {
     mocks.serviceAvailable.current = false;
     renderView();

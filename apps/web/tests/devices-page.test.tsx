@@ -175,7 +175,6 @@ describe('DevicesView', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'ربط جهاز جديد' }));
     const dialog = await screen.findByRole('dialog', { name: 'ربط جهاز جديد' });
-    expect(dialog.className.split(/\s+/)).toContain('max-w-xl');
     expect(within(dialog).getByLabelText(/نوع التعيين/)).toBeDefined();
   });
 

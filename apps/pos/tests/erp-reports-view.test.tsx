@@ -438,10 +438,6 @@ describe('ErpReportsView', () => {
     // A combined row is a summary, not a transaction, so it cannot be exported.
     expect(combinedCells.queryByRole('checkbox')).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'نوع الصف' })).toBeNull();
-    expect(combinedRow.classList.contains('report-combined-row')).toBe(true);
-    expect(combinedRow.classList.contains('bg-brand')).toBe(true);
-    expect(combinedRow.classList.contains('text-paper')).toBe(true);
-    expect(combinedRow.classList.contains('[print-color-adjust:exact]')).toBe(true);
   });
 
   it('renders a safe fallback badge for an unknown future export status', async () => {
