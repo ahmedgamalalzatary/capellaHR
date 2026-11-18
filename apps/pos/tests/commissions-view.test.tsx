@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   getSession: vi.fn(),
   employees: vi.fn(),
   downloadExcel: vi.fn(),
+  employeeOptions: vi.fn(),
 }));
 
 vi.mock('../src/features/auth/api/auth-api', async (importOriginal) => ({
@@ -25,6 +26,10 @@ vi.mock('../src/features/commissions/api/commissions-api', () => ({
 }));
 vi.mock('../src/features/cashier-sessions', () => ({
   listCashierSessionBranches: mocks.listCashierSessionBranches,
+}));
+vi.mock('../src/features/bookings/api/bookings-api', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  listBookingEmployeeOptions: mocks.employeeOptions,
 }));
 vi.mock('../src/features/employee-assignment/api/assignable-employees-api', () => ({
   listAssignableEmployees: mocks.employees,
@@ -97,12 +102,12 @@ function mount() {
   );
 }
 
-/** The desktop table renders before the phone cards, so the first match is the row. */
-const rowOf = (name: string) => screen.getAllByText(name)[0]!.closest('tr')!;
+/** The desktop table renders before the phone cards (and the employee picker lists names too), so take the first table row. */
+const rowOf = (name: string) => screen.getAllByText(name).map((node) => node.closest('tr')).find(Boolean)!;
 
 /** Waits for the list, then hands back the named row. */
 const awaitRow = async (name: string) => {
-  await screen.findAllByText(name);
+  await waitFor(() => expect(rowOf(name)).toBeTruthy());
   return rowOf(name);
 };
 
@@ -131,6 +136,7 @@ beforeEach(() => {
     meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
   });
   mocks.detail.mockResolvedValue(detail);
+  mocks.employeeOptions.mockResolvedValue([{ id: 7, name: 'سارة أحمد' }, { id: 8, name: 'منى علي' }]);
   mocks.employees.mockResolvedValue([
     { id: 7, employeeCode: 1007, fullName: 'سارة أحمد', branchId: 2 },
   ]);
@@ -207,6 +213,24 @@ describe('CommissionsView', () => {
     await waitFor(() => expect(mocks.list).toHaveBeenCalledWith(
       expect.objectContaining({ branchId: 2, search: 'سارة', page: 1 }),
     ), { timeout: 2000 });
+  });
+
+  it('filters commissions by one employee picked beside the search box', async () => {
+    mount();
+    await screen.findAllByText('سارة أحمد');
+
+    const picker = screen.getByRole('combobox', { name: 'الموظف' });
+    await waitFor(() => expect(within(picker).getByRole('option', { name: 'منى علي' })).toBeDefined());
+    expect(mocks.employeeOptions).toHaveBeenCalledWith(2);
+    fireEvent.change(picker, { target: { value: '8' } });
+    await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ branchId: 2, employeeId: 8, page: 1 }),
+    ));
+    const tag = await screen.findByRole('button', { name: /^إزالة .*منى علي/ });
+    fireEvent.click(tag);
+    await waitFor(() => expect(mocks.list).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ employeeId: expect.anything() }),
+    ));
   });
 
   it('lets a cashier view and pay commissions from their own branch without selecting one', async () => {

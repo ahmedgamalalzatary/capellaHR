@@ -29,6 +29,7 @@ import {
   type RowMenuItem,
   SearchInput,
   SectionHeading,
+  Select,
   SmartPagination,
   TableSkeleton,
   TD,
@@ -44,6 +45,7 @@ import { usePageBranch } from '@/hooks/use-branches';
 import { LoadingState } from '@/components/feedback/loading-state';
 import { FieldError, LoadError } from '@/components/feedback/notice';
 import { useSession } from '@/features/auth';
+import { listBookingEmployeeOptions } from '@/features/bookings';
 import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
@@ -63,9 +65,9 @@ const currentCairoMonth = () => {
 };
 const money = (amount: string) => `${amount} ج.م`;
 const defaultMonth = currentCairoMonth();
-/** The list's address (D5). Empty sort is the default: by employee code. */
-const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'available' | 'sort' | 'dir', string>> = {
-  month: defaultMonth, q: '', available: '', sort: '', dir: '',
+/** The list's address (D5). Empty sort is the default: by employee code; empty employee is everyone. */
+const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'employee' | 'available' | 'sort' | 'dir', string>> = {
+  month: defaultMonth, q: '', employee: '', available: '', sort: '', dir: '',
 };
 const ORDER_KEYS: readonly CommissionOrderBy[] = ['code', 'name', 'earned', 'net', 'paid', 'available'];
 const cairoDateTime = (value: string) => new Intl.DateTimeFormat('ar-EG-u-nu-latn', {
@@ -172,6 +174,7 @@ export function CommissionsView() {
   const { values, page } = list;
   const month = /^\d{4}-\d{2}$/.test(values.month) ? values.month : defaultMonth;
   const hasAvailable = values.available === 'yes';
+  const employeeId = /^\d+$/.test(values.employee) ? Number(values.employee) : undefined;
   const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
   const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir ? { key: values.sort, direction: dir } : null;
   const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
@@ -187,16 +190,26 @@ export function CommissionsView() {
     setSelected(null);
     setPayoutOpen(false);
   }
-  // A page number from the previous branch's list means nothing in the next one.
+  // A page number or an employee from the previous branch's list means nothing in the next one.
   const pageBranch = useRef(branchId);
   useEffect(() => {
     if (pageBranch.current === branchId) return;
     pageBranch.current = branchId;
-    if (page > 1) list.setPage(1);
-  }, [branchId, page, list]);
+    if (values.employee) list.set({ employee: '' });
+    else if (page > 1) list.setPage(1);
+  }, [branchId, page, list, values.employee]);
+  const employees = useQuery({
+    queryKey: ['commission-employee-options', branchId],
+    queryFn: () => listBookingEmployeeOptions(branchId),
+    enabled: scopeReady,
+    staleTime: 5 * 60_000,
+  });
+  const employeeName = employeeId === undefined ? undefined
+    : employees.data?.find((employee) => employee.id === employeeId)?.name ?? `#${employeeId}`;
   const listParams = {
     ...(branchId === undefined ? {} : { branchId }),
     month,
+    ...(employeeId === undefined ? {} : { employeeId }),
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
     ...(hasAvailable ? { hasAvailable: true } : {}),
     ...(sort ? { orderBy: sort.key as CommissionOrderBy, orderDir: sort.direction } : {}),
@@ -316,8 +329,8 @@ export function CommissionsView() {
   const items = commissions.data?.items ?? [];
   const total = commissions.data?.meta.total;
   const summary = commissions.data?.meta.summary;
-  const searchActive = Boolean(values.q.trim()) || hasAvailable;
-  const clearAll = () => list.set({ q: '', available: '' });
+  const searchActive = Boolean(values.q.trim()) || hasAvailable || employeeId !== undefined;
+  const clearAll = () => list.set({ q: '', employee: '', available: '' });
   const menu = (item: CommissionSummary): RowMenuItem[] => [
     { label: 'التفاصيل', icon: ListTree, onSelect: () => setSelected(item) },
     { label: 'صرف عمولة', icon: HandCoins, disabled: item.availableAmount === '0.00', onSelect: () => openPayout(item) },
@@ -345,14 +358,26 @@ export function CommissionsView() {
             <ListToolbar
               search={<SearchInput shortcut label="بحث في العمولات" placeholder="اسم الموظف أو كوده" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
               filter={(
-                // A compact control beside the search box, which keeps the width.
-                <MonthPicker
-                  id="commissions-month"
-                  filterLabel="شهر العمولة"
-                  className="shrink-0"
-                  value={month}
-                  onChange={(next) => { list.set({ month: next || defaultMonth }); setSelected(null); setPayoutOpen(false); }}
-                />
+                // Compact controls beside the search box, which keeps the width.
+                <div className="flex flex-wrap items-center gap-2">
+                  <Select
+                    aria-label="الموظف"
+                    className="w-auto min-w-40 shrink-0"
+                    value={employeeId === undefined ? '' : String(employeeId)}
+                    disabled={!employees.isSuccess}
+                    onChange={(event) => { list.set({ employee: event.target.value }); setSelected(null); setPayoutOpen(false); }}
+                  >
+                    <option value="">{employees.isError ? 'تعذر تحميل الموظفين' : employees.isSuccess ? 'كل الموظفين' : 'جارٍ التحميل…'}</option>
+                    {(employees.data ?? []).map((employee) => <option key={employee.id} value={employee.id}>{employee.name}</option>)}
+                  </Select>
+                  <MonthPicker
+                    id="commissions-month"
+                    filterLabel="شهر العمولة"
+                    className="shrink-0"
+                    value={month}
+                    onChange={(next) => { list.set({ month: next || defaultMonth }); setSelected(null); setPayoutOpen(false); }}
+                  />
+                </div>
               )}
               count={total}
               noun="موظف"
@@ -363,6 +388,7 @@ export function CommissionsView() {
             <FilterTags
               tags={[
                 ...filterTags([], { value: values.q, onClear: () => list.set({ q: '' }) }),
+                ...(employeeName === undefined ? [] : [{ key: 'employee', label: `الموظف: ${employeeName}`, onRemove: () => list.set({ employee: '' }) }]),
                 ...(hasAvailable ? [{ key: 'available', label: 'متاح للصرف', onRemove: () => list.set({ available: '' }) }] : []),
               ]}
               onClearAll={clearAll}

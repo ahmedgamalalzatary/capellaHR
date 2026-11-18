@@ -85,9 +85,14 @@ describe('ConsumablesView', () => {
     expect(screen.getByRole('button', { name: 'تأكيد التغيير' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('marks a sold service done without asking for consumables', async () => {
+  it('marks a sold service done from its own button, outside the row menu', async () => {
     mount();
-    await chooseServiceAction(1, 'تمت');
+    const triggers = await screen.findAllByRole('button', { name: 'إجراءات خدمة الدور 1' });
+    fireEvent.click(triggers[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'قيد التنفيذ' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'تمت' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    fireEvent.click((await screen.findAllByRole('button', { name: 'تمت خدمة الدور 1' }))[0]!);
     await waitFor(() => expect(mocks.status).toHaveBeenCalledWith({
       serviceQueueEntryIds: [11], status: 'completed',
     }));
@@ -98,7 +103,7 @@ describe('ConsumablesView', () => {
     mocks.status.mockRejectedValueOnce(new Error('Status update rejected'));
     mount();
 
-    await chooseServiceAction(1, 'تمت');
+    fireEvent.click((await screen.findAllByRole('button', { name: 'تمت خدمة الدور 1' }))[0]!);
     // Failures surface as a toast, not as inline text, so nothing lands in the table.
     await waitFor(() => expect(mocks.status).toHaveBeenCalled());
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -406,6 +411,7 @@ describe('ConsumablesView for reception', () => {
     expect((await screen.findAllByText('تمت')).length).toBeGreaterThan(0);
     // Reception cannot move a service through its steps, only hand it to someone else.
     expect(screen.queryAllByRole('menuitem', { name: /^(لم تبدأ|قيد التنفيذ|تمت)$/ })).toEqual([]);
+    expect(screen.queryAllByRole('button', { name: /^تمت خدمة الدور/ })).toEqual([]);
     // Only the two unfinished services offer a reassignment; the finished one offers none.
     expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 1$/ }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 2$/ }).length).toBeGreaterThan(0);

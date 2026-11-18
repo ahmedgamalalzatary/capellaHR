@@ -142,25 +142,34 @@ interface ServiceActions {
 }
 
 /**
- * A service's actions behind "⋯": move it through its steps (the current step is
- * ticked), then change its employee. Reception only gets the employee change, on
- * unfinished services; a finished service can be moved by an admin only. Renders
- * nothing when the viewer has no action on the row.
+ * A service's actions: "تمت" sits beside the row as its own button, the other steps
+ * (the current one ticked) and the employee change stay behind "⋯". Reception only
+ * gets the employee change, on unfinished services; a finished service can be moved
+ * by an admin only. Renders nothing when the viewer has no action on the row.
  */
 function ServiceMenu({ item, canEdit, canReassign, isAdmin, statusPending, onStatus, onReassign }: ServiceActions & { item: ConsumableServiceExecution }) {
   const open = item.status !== 'completed' && item.status !== 'canceled';
-  const steps: RowMenuItem[] = canEdit && open ? [
+  const canStep = canEdit && open;
+  const steps: RowMenuItem[] = canStep ? [
     { label: 'لم تبدأ', icon: Circle, current: item.status === 'pending', disabled: statusPending, onSelect: () => { if (item.status !== 'pending') onStatus(item, 'pending'); } },
     { label: 'قيد التنفيذ', icon: LoaderCircle, current: item.status === 'in_progress', disabled: statusPending, onSelect: () => { if (item.status !== 'in_progress') onStatus(item, 'in_progress'); } },
-    { label: 'تمت', icon: CheckCircle2, disabled: statusPending, onSelect: () => onStatus(item, 'completed') },
   ] : [];
   const canMove = item.status === 'completed' ? isAdmin && canEdit : open && canReassign;
   const items: RowMenuItem[] = [
     ...steps,
     ...(canMove ? [{ label: 'تغيير الموظف', icon: UserRoundCog, separated: steps.length > 0, onSelect: () => onReassign(item) }] : []),
   ];
-  if (!items.length) return null;
-  return <RowMenu items={items} label={`إجراءات خدمة الدور ${item.queueNumber}`} />;
+  if (!canStep && !items.length) return null;
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      {canStep ? (
+        <Button size="sm" variant="secondary" disabled={statusPending} aria-label={`تمت خدمة الدور ${item.queueNumber}`} onClick={() => onStatus(item, 'completed')}>
+          <CheckCircle2 className="size-4" aria-hidden />تمت
+        </Button>
+      ) : null}
+      {items.length ? <RowMenu items={items} label={`إجراءات خدمة الدور ${item.queueNumber}`} /> : null}
+    </span>
+  );
 }
 
 function Paging({ page, total, totalPages, onPage }: { page: number; total: number | undefined; totalPages: number; onPage: (page: number) => void }) {
