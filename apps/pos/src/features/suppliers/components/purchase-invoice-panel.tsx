@@ -63,7 +63,8 @@ export function PurchaseInvoicePanel({
   purchaseDate: string;
   supplierId: string;
   activeSuppliers: Supplier[];
-  openNewSupplier: () => void;
+  /** Left out when this login may not add suppliers (reception). */
+  openNewSupplier?: () => void;
   lines: DraftLine[];
   lineKey: number;
   updateLine: (key: number, changes: Partial<DraftLine>) => void;
@@ -137,9 +138,11 @@ export function PurchaseInvoicePanel({
                     <option value="">اختر المورد</option>
                     {activeSuppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}
                   </Select>
-                  <Button variant="secondary" size="sm" disabled={commandPending} onClick={openNewSupplier}>
-                    مورد جديد
-                  </Button>
+                  {openNewSupplier ? (
+                    <Button variant="secondary" size="sm" disabled={commandPending} onClick={openNewSupplier}>
+                      مورد جديد
+                    </Button>
+                  ) : null}
                 </div>
               </div>
 

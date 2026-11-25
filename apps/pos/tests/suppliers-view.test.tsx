@@ -9,7 +9,7 @@ const actor = vi.hoisted(() => ({ current: 'admin' as 'admin' | 'cashier' | 'rec
 vi.mock('../src/features/auth', () => ({
   useSession: () => ({
     isSuccess: true,
-    data: { actor: actor.current === 'admin' ? { type: 'admin', accountId: 1 } : { type: 'cashier', accountId: 2 } },
+    data: { actor: actor.current === 'admin' ? { type: 'admin', accountId: 1 } : { type: actor.current, accountId: 2 } },
   }),
   useCanEdit: () => actor.current !== 'reception',
 }));
@@ -115,6 +115,27 @@ describe('SuppliersPurchasesView', () => {
 
     await waitFor(() => expect(mocks.createSupplier).toHaveBeenCalledWith(expect.not.objectContaining({ branchId: expect.anything() })));
     expect(mocks.listPurchases).toHaveBeenCalledWith(expect.not.objectContaining({ branchId: expect.anything() }));
+  });
+
+  it('lets reception post a new purchase without managing suppliers or cancelling purchases', async () => {
+    actor.current = 'reception';
+    renderView();
+
+    await purchaseRow();
+    expect(screen.queryByRole('button', { name: 'مورد جديد' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إجراءات المشتريات 9' })).toBeNull();
+    await openPurchaseForm();
+    expect(screen.queryByRole('button', { name: 'مورد جديد' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('المورد للمشتريات'), { target: { value: '3' } });
+    pickInvoiceProduct(/شامبو/);
+    fireEvent.change(screen.getByLabelText('الكمية'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('تكلفة الوحدة'), { target: { value: '12.50' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ترحيل المشتريات' }));
+
+    await waitFor(() => expect(mocks.postPurchase).toHaveBeenCalledWith(expect.objectContaining({
+      supplierId: 3, lines: [{ expiryDate: '2027-01-01', productId: 4, quantity: 2, unitCost: '12.50' }],
+    })));
+    expect(mocks.postPurchase).toHaveBeenCalledWith(expect.not.objectContaining({ branchId: expect.anything() }));
   });
 
   it('paginates the suppliers table', async () => {

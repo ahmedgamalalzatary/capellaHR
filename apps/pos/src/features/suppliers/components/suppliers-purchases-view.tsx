@@ -53,6 +53,9 @@ export function SuppliersPurchasesView() {
   const session = useSession();
   const isAdmin = session.data?.actor.type === 'admin';
   const canEdit = useCanEdit();
+  // Reception may receive stock from a supplier; managing suppliers and
+  // cancelling purchases stay with the cashier and admin.
+  const canPostPurchase = canEdit || session.data?.actor.type === 'reception';
   const list = useListState(SUPPLIERS_LIST_DEFAULTS);
   const { values, page } = list;
   const tab = values.tab === 'suppliers' ? 'suppliers' : 'purchases';
@@ -273,12 +276,14 @@ export function SuppliersPurchasesView() {
       <PageHeader
         title="الموردون والمشتريات"
         description="ترحيل مشتريات مدفوعة بالكامل إلى المخزون مع سجل غير قابل للتعديل."
-        actions={scopeReady && canEdit ? (
+        actions={scopeReady && canPostPurchase ? (
           <>
-            <Button variant="secondary" disabled={commandPending} onClick={openNewSupplier}>
-              <Plus className="size-4" aria-hidden />
-              مورد جديد
-            </Button>
+            {canEdit ? (
+              <Button variant="secondary" disabled={commandPending} onClick={openNewSupplier}>
+                <Plus className="size-4" aria-hidden />
+                مورد جديد
+              </Button>
+            ) : null}
             <Button disabled={commandPending} onClick={() => setPurchasePanelOpen(true)}>
               <Plus className="size-4" aria-hidden />
               إضافة فاتورة مشتريات
@@ -359,7 +364,7 @@ export function SuppliersPurchasesView() {
               purchaseDate={purchaseDate}
               supplierId={supplierId}
               activeSuppliers={activeSuppliers}
-              openNewSupplier={openNewSupplier}
+              {...(canEdit ? { openNewSupplier } : {})}
               lines={lines}
               lineKey={lineKey}
               updateLine={updateLine}
