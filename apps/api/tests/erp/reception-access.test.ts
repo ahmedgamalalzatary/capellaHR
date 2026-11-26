@@ -170,6 +170,7 @@ describe('reception login access', () => {
     };
     /** Each command reception may run, with a body the route accepts. */
     const commands: Array<[string, string, string, Record<string, unknown>]> = [
+      ['changes the employee of a service', 'post', '/erp/sales/invoices/4/queue/8/reassign', reassignBody],
       ['changes service status', 'patch', '/erp/consumables/services/status', { serviceQueueEntryIds: [8], status: 'completed' }],
       ['records usage', 'post', '/erp/consumables/services/consumptions', { serviceQueueEntryIds: [8], usages: [{ productId: 9, quantity: '2' }], noConsumablesConfirmed: false }],
       ['corrects usage', 'put', '/erp/consumables/services/8', { usages: [], reason: 'Correct usage' }],
@@ -180,13 +181,13 @@ describe('reception login access', () => {
       ['cancels a purchase', 'post', '/erp/suppliers/purchases/6/cancel', { reason: 'خطأ في الكمية' }],
     ];
 
-    it.each([['admin', 201], ['cashier', 403], ['reception', 403]] as const)(
-      'limits employee reassignment for %s to HTTP %i',
-      async (role, status) => {
+    it.each(['admin', 'cashier'] as const)(
+      'lets %s submit an employee reassignment',
+      async (role) => {
         const { app } = makeApp(role);
         const response = await request(app).post('/api/v1/erp/sales/invoices/4/queue/8/reassign')
           .set('Cookie', cookie).send(reassignBody);
-        expect(response.status).toBe(status);
+        expect(response.status).toBe(201);
       },
     );
 

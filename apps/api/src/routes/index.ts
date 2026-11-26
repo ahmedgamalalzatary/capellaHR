@@ -231,7 +231,11 @@ export const createApiRouter = (dependencies: {
       router.use(
         '/erp/sales',
         erpAuth.authenticate,
-        erpAuth.requireErpReader,
+        // Reception can reassign unfinished services during the branch shift.
+        (request, response, next) => (request.method === 'POST'
+          && /^\/invoices\/[^/]+\/queue\/[^/]+\/reassign$/.test(request.path)
+          ? erpAuth.requireErpFrontDesk
+          : erpAuth.requireErpReader)(request, response, next),
         openShift,
         createErpSalesRouter(dependencies.erpSaleService),
       );

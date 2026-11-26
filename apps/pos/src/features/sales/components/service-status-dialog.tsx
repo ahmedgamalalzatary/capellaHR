@@ -30,7 +30,7 @@ export function ServiceStatusDialog({
   invoiceId: number;
   branchId?: number;
   isAdmin: boolean;
-  /** Reception can view service statuses from the invoice. */
+  /** Reception sees where each service stands and may only change its employee. */
   statusEditable?: boolean;
   onClose(): void;
 }) {
@@ -66,7 +66,7 @@ export function ServiceStatusDialog({
             <p className="text-sm font-medium">{item.serviceName}</p>
             <p className="text-xs text-muted">الدور {item.queueNumber}{item.employeeName ? ` — ${item.employeeName}` : ''}</p>
           </div>
-          {isAdmin && item.status !== 'canceled' ? <Button size="sm" variant="secondary" onClick={() => setReassigning(item)}>تغيير الموظف</Button> : null}
+          {(item.status !== 'canceled' && (item.status !== 'completed' || isAdmin)) ? <Button size="sm" variant="secondary" onClick={() => setReassigning(item)}>تغيير الموظف</Button> : null}
           {item.status === 'completed' ? <Badge variant="success">تمت</Badge> : item.status === 'canceled' ? (
             <Badge variant="danger">ملغاة</Badge>
           ) : !statusEditable ? <Badge variant={item.status === 'overdue' ? 'warning' : 'neutral'}>{item.status === 'in_progress' ? 'قيد التنفيذ' : item.status === 'overdue' ? 'متأخرة' : 'لم تبدأ'}</Badge>
@@ -79,6 +79,6 @@ export function ServiceStatusDialog({
         {mutation.isError ? <p role="alert" className="text-sm text-danger">{responseMessage(mutation.error, 'تعذر تحديث حالة الخدمة.')}</p> : null}
       </div>
     )}
-    {isAdmin && reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void services.refetch(); void cache.invalidateQueries({ queryKey: ['consumables-services'] }); void invalidateErpCaches(cache, 'sale'); }} /> : null}
+    {reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin={isAdmin} {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void services.refetch(); void cache.invalidateQueries({ queryKey: ['consumables-services'] }); void invalidateErpCaches(cache, 'sale'); }} /> : null}
   </Modal>;
 }

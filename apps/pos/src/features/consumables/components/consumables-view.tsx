@@ -133,7 +133,7 @@ const statusBadge = (item: ConsumableServiceExecution) => (
 
 interface ServiceActions {
   canEdit: boolean;
-  canReassign: boolean;
+  isAdmin: boolean;
   statusPending: boolean;
   onStatus: (item: ConsumableServiceExecution, status: 'pending' | 'in_progress' | 'completed') => void;
   onReassign: (item: ConsumableServiceExecution) => void;
@@ -143,14 +143,14 @@ interface ServiceActions {
  * A service's actions: "تمت" sits beside the row as its own button, the other steps
  * (the current one ticked) and the employee change stay behind "⋯".
  */
-function ServiceMenu({ item, canEdit, canReassign, statusPending, onStatus, onReassign }: ServiceActions & { item: ConsumableServiceExecution }) {
+function ServiceMenu({ item, canEdit, isAdmin, statusPending, onStatus, onReassign }: ServiceActions & { item: ConsumableServiceExecution }) {
   const open = item.status !== 'completed' && item.status !== 'canceled';
   const canStep = canEdit && open;
   const steps: RowMenuItem[] = canStep ? [
     { label: 'لم تبدأ', icon: Circle, current: item.status === 'pending', disabled: statusPending, onSelect: () => { if (item.status !== 'pending') onStatus(item, 'pending'); } },
     { label: 'قيد التنفيذ', icon: LoaderCircle, current: item.status === 'in_progress', disabled: statusPending, onSelect: () => { if (item.status !== 'in_progress') onStatus(item, 'in_progress'); } },
   ] : [];
-  const canMove = canReassign && item.status !== 'canceled';
+  const canMove = item.status === 'completed' ? isAdmin : canStep;
   const items: RowMenuItem[] = [
     ...steps,
     ...(canMove ? [{ label: 'تغيير الموظف', icon: UserRoundCog, separated: steps.length > 0, onSelect: () => onReassign(item) }] : []),
@@ -186,13 +186,13 @@ function Paging({ page, total, totalPages, onPage }: { page: number; total: numb
  * المستهلكات" lists finished services so the products they used can be recorded,
  * several identical services at once.
  */
-function ServicesPanel({ list, mode, branchId, ready, canEdit, canReassign, selected, onToggle, onReassign, statusPending, onStatus }: {
+function ServicesPanel({ list, mode, branchId, ready, canEdit, isAdmin, selected, onToggle, onReassign, statusPending, onStatus }: {
   list: ListState<ListKey>;
   mode: 'status' | 'consumables';
   branchId: number | undefined;
   ready: boolean;
   canEdit: boolean;
-  canReassign: boolean;
+  isAdmin: boolean;
   selected: number[];
   onToggle: (item: ConsumableServiceExecution) => void;
   onReassign: (item: ConsumableServiceExecution) => void;
@@ -285,7 +285,7 @@ function ServicesPanel({ list, mode, branchId, ready, canEdit, canReassign, sele
 
   const items = services.data?.items ?? [];
   const total = services.data?.meta.total;
-  const actions: ServiceActions = { canEdit, canReassign, statusPending, onStatus, onReassign };
+  const actions: ServiceActions = { canEdit, isAdmin, statusPending, onStatus, onReassign };
 
   return (
     <div className="space-y-4">
@@ -694,7 +694,7 @@ export function ConsumablesView() {
       branchId={branchId}
       ready={ready}
       canEdit={canEdit}
-      canReassign={isAdmin}
+      isAdmin={isAdmin}
       selected={selected}
       onToggle={toggle}
       onReassign={setReassigning}
@@ -731,6 +731,6 @@ export function ConsumablesView() {
       </div>
     ) : null}
     {canEdit && tab === 'consumables' && selected.length && ready && completionOpen ? <CompletionPanel selected={selected} balances={balanceOptions.data ?? []} balancesError={balanceOptions.isError} onRetryBalances={() => void balanceOptions.refetch()} branchId={branchId} onCompleted={async () => { clearSelection(); await refresh(); }} onClose={() => setCompletionOpen(false)} /> : null}
-    {isAdmin && reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void refresh(); void cache.invalidateQueries({ queryKey: ['erp-sales'] }); void cache.invalidateQueries({ queryKey: ['erp-commissions'] }); void cache.invalidateQueries({ queryKey: ['erp-reports'] }); }} /> : null}
+    {(canEdit || isAdmin) && reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin={isAdmin} {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void refresh(); void cache.invalidateQueries({ queryKey: ['erp-sales'] }); void cache.invalidateQueries({ queryKey: ['erp-commissions'] }); void cache.invalidateQueries({ queryKey: ['erp-reports'] }); }} /> : null}
   </section>;
 }

@@ -247,7 +247,7 @@ describe('stored invoice receipt', () => {
     expect(screen.queryByText('افتح وردية لتسجيل دفعة')).toBeNull();
   });
 
-  it('lets reception view an unfinished service without offering reassignment', async () => {
+  it('lets reception change the employee of an unfinished service but not its status', async () => {
     reportExports.actor.current = 'reception';
     listConsumableServices.mockResolvedValue({ items: [
       { id: 31, invoiceId: 1, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', employeeName: 'موظف', employeeId: 2 },
@@ -258,7 +258,7 @@ describe('stored invoice receipt', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'حالة الخدمة' }));
     const dialog = await screen.findByRole('dialog', { name: 'حالة خدمات الفاتورة' });
     expect(await within(dialog).findByText('قص شعر')).toBeDefined();
-    expect(within(dialog).queryByRole('button', { name: 'تغيير الموظف' })).toBeNull();
+    expect(within(dialog).getAllByRole('button', { name: 'تغيير الموظف' })).toHaveLength(1);
     expect(within(dialog).queryAllByRole('button', { name: /لم تبدأ|قيد التنفيذ|^تمت$/ })).toEqual([]);
     expect(within(dialog).getByText('لم تبدأ')).toBeDefined();
   });
@@ -668,15 +668,16 @@ describe('stored invoice receipt', () => {
     await waitFor(() => expect(reportExports.get).toHaveBeenCalledWith(92));
   });
 
-  it('keeps service reassignment unavailable to cashiers', async () => {
+  it('keeps absent employees unavailable to cashiers during service reassignment', async () => {
     reportExports.actor.current = 'cashier';
     listAssignableEmployees.mockResolvedValue([]);
     renderView();
     await screen.findAllByText(saleFixtures.completedInvoice.invoiceNumber);
     fireEvent.click(screen.getByRole('button', { name: 'حالة الخدمة' }));
-    expect(await screen.findByRole('button', { name: 'قيد التنفيذ' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: 'تغيير الموظف' })).toBeNull();
+    fireEvent.click(await screen.findByRole('button', { name: 'تغيير الموظف' }));
+    expect(await screen.findByText('لا يوجد موظف مسجل حضورًا في الفرع الآن')).toBeDefined();
     expect(employeeDirectory).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'تأكيد التغيير' }).hasAttribute('disabled')).toBe(true);
   });
 
   it('recovers the newest usable invoice export from one newest-first history page', async () => {

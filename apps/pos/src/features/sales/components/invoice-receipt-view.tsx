@@ -37,6 +37,7 @@ export function InvoiceReceiptView({ invoiceId, branchId }: { invoiceId: number;
   const queryClient = useQueryClient();
   const session = useSession();
   const isAdmin = session.data?.actor.type === 'admin';
+  // Reception reads and prints; its one change is moving an unfinished service to another employee.
   const canEdit = useCanEdit();
   const isReception = session.data?.actor.type === 'reception';
   const validBranch = branchId === undefined || (Number.isInteger(branchId) && branchId > 0);
@@ -213,7 +214,7 @@ export function InvoiceReceiptView({ invoiceId, branchId }: { invoiceId: number;
       <Card data-print-controls className="mx-auto max-w-2xl">
         <CardContent className="space-y-2 p-4">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm font-medium">{isAdmin ? 'تصحيح موظف الخدمة' : 'خدمات الفاتورة'}</p>
+            <p className="text-sm font-medium">تصحيح موظف الخدمة</p>
             <Button variant="secondary" size="sm" onClick={() => setServiceStatusOpen(true)}>حالة الخدمة</Button>
           </div>
         </CardContent>

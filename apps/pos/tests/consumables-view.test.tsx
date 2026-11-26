@@ -396,7 +396,7 @@ describe('ConsumablesView for reception', () => {
     mocks.session.mockReturnValue({ isSuccess: true, data: { actor: { type: 'reception', accountId: 4 } } });
   });
 
-  it('lets reception complete a service without offering employee reassignment', async () => {
+  it('lets reception complete and reassign unfinished services', async () => {
     mocks.services.mockResolvedValue(page([
       { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
       { id: 12, status: 'in_progress', queueNumber: 2, serviceName: 'صبغة', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميلة', employeeName: 'موظفة' },
@@ -411,9 +411,10 @@ describe('ConsumablesView for reception', () => {
     expect((await screen.findAllByText('تمت')).length).toBeGreaterThan(0);
     fireEvent.click((await screen.findAllByRole('button', { name: 'تمت خدمة الدور 1' }))[0]!);
     await waitFor(() => expect(mocks.status).toHaveBeenCalledWith({ serviceQueueEntryIds: [11], status: 'completed' }));
-    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات خدمة الدور 1' })[0]!);
-    expect(screen.queryByRole('menuitem', { name: 'تغيير الموظف' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'إجراءات خدمة الدور 3' })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات خدمة الدور 2' })[0]!);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'تغيير الموظف' }));
+    expect(await screen.findByRole('dialog', { name: /تغيير موظف الخدمة/ })).toBeDefined();
   });
 
   it('lets reception confirm that no consumables were used', async () => {
