@@ -9,7 +9,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { closeMysqlIntegrationDatabase, createMysqlIntegrationDatabase, prepareMysqlIntegrationDatabase } from '../mysql-integration-database.js';
 
 import { createErpAuditCapability } from '../../src/modules/audit/index.js';
-import { createDrizzleConsumablesRepository } from '../../src/modules/erp/consumables/index.js';
+import { createErpBranchContextResolver } from '../../src/modules/erp/branch-context.js';
+import { createConsumablesService, createDrizzleConsumablesRepository } from '../../src/modules/erp/consumables/index.js';
 
 const database = createMysqlIntegrationDatabase();
 const at = new Date('2026-09-01T12:00:00.000Z');
@@ -81,13 +82,21 @@ describe('consumables MySQL inventory integration', () => {
   it('completes each queue ticket separately, supports no-consumables, and corrects by ledger differences', async () => {
     const data = await fixture();
     const repository = createDrizzleConsumablesRepository(database, createErpAuditCapability(), () => at);
-    await repository.configure(data.productId, data.branchId, 'ml', '150.000', accountId);
-    await repository.transfer({ ...data, direction: 'reserve', packages: 2, accountId });
+    const cashierId = Number((await database.insert(accounts).values({ username: `cashier-${Date.now()}`, passwordHash: 'unused', role: 'cashier', branchId: data.branchId, createdAt: at, updatedAt: at }))[0].insertId);
+    const receptionId = Number((await database.insert(accounts).values({ username: `reception-${Date.now()}`, passwordHash: 'unused', role: 'reception', branchId: data.branchId, createdAt: at, updatedAt: at }))[0].insertId);
+    const consumables = createConsumablesService({
+      repository,
+      resolveBranchContext: createErpBranchContextResolver({ branches: { findById: async () => null } }),
+    });
     const clientId = Number((await database.insert(clients).values({ branchId: data.branchId, fullName: 'Client', createdAt: at, updatedAt: at }))[0].insertId);
     const employeeId = Number((await database.insert(employees).values({ employeeCode: 900001, fullName: 'Employee', personalPhone: '01000000001', whatsappPhone: '01000000001', pinHash: 'unused', age: 25, address: 'Cairo', branchId: data.branchId, shiftDurationMinutes: 480, monthlyBaseSalary: '5000.00', createdAt: at, updatedAt: at }))[0].insertId);
     const categoryId = Number((await database.insert(erpCategories).values({ branchId: data.branchId, type: 'service', name: 'Hair', nameNormalized: `hair-${Date.now()}`, createdAt: at, updatedAt: at }))[0].insertId);
     const serviceId = Number((await database.insert(erpServices).values({ branchId: data.branchId, categoryId, name: 'Haircut', nameNormalized: `haircut-${Date.now()}`, price: '100.00', commissionPercent: '0.00', createdAt: at, updatedAt: at }))[0].insertId);
-    const sessionId = Number((await database.insert(cashierSessions).values({ branchId: data.branchId, openedByAccountId: accountId, openedAt: at }))[0].insertId);
+    const sessionId = Number((await database.insert(cashierSessions).values({ branchId: data.branchId, openedByAccountId: cashierId, openedAt: at }))[0].insertId);
+    const reception = { role: 'reception' as const, accountId: receptionId, branchId: data.branchId, shiftId: sessionId };
+    const receptionInAnotherShift = { ...reception, shiftId: sessionId + 1 };
+    await consumables.configure({ role: 'cashier', accountId: cashierId, branchId: data.branchId }, data.productId, { unit: 'ml', packageSize: '150.000' });
+    await consumables.transfer(reception, data.productId, { direction: 'reserve', packages: 2 });
     const invoiceId = Number((await database.insert(invoices).values({ branchId: data.branchId, clientId, sellerEmployeeId: employeeId, actingAccountId: accountId, cashierSessionId: sessionId, invoiceNumber: `C-${Date.now()}`, idempotencyKey: crypto.randomUUID(), status: 'draft', kind: 'sale', clientNameSnapshot: 'Client', sellerNameSnapshot: 'Employee', authorizedBySnapshot: 'admin', subtotal: '300.00', total: '300.00', amountPaid: '0.00', settlementStatus: 'open', soldAt: at, createdAt: at }))[0].insertId);
     const lineId = Number((await database.insert(invoiceLines).values({ invoiceId, branchId: data.branchId, lineNumber: 1, itemType: 'service', serviceId, itemNameSnapshot: 'Haircut', employeeId, employeeNameSnapshot: 'Employee', employeeCodeSnapshot: 900001, quantity: 3, unitPrice: '100.00', lineTotal: '300.00', commissionRuleSnapshot: 'service_default', commissionRateSnapshot: '0.00', commissionAmountSnapshot: '0.00' }))[0].insertId);
     await database.insert(invoicePayments).values({ invoiceId, method: 'cash', amount: '300.00', operationReference: crypto.randomUUID(), isInitial: true, cashierSessionId: sessionId, actingAccountId: accountId, paidAt: at, createdAt: at });
@@ -103,22 +112,32 @@ describe('consumables MySQL inventory integration', () => {
     expect(assigned[0]).toMatchObject({ employeeId: reassignedEmployeeId, employeeName: 'Reassigned Employee' });
     expect((await repository.listServices(data.branchId, { status: 'unfinished', page: 1, pageSize: 20 })).total).toBe(3);
     // Reception never opens a shift; it sees the services of the shift it shares with the cashier.
-    const receptionId = Number((await database.insert(accounts).values({ username: `reception-${Date.now()}`, passwordHash: 'unused', role: 'reception', branchId: data.branchId, createdAt: at, updatedAt: at }))[0].insertId);
-    expect((await repository.listServices(data.branchId, { status: 'unfinished', page: 1, pageSize: 20 }, receptionId)).total).toBe(3);
+    expect((await consumables.listServices(reception, { status: 'unfinished', page: 1, pageSize: 20 })).total).toBe(3);
     const otherCashierId = Number((await database.insert(accounts).values({ username: `other-cashier-${Date.now()}`, passwordHash: 'unused', role: 'cashier', branchId: data.branchId, active: false, createdAt: at, updatedAt: at }))[0].insertId);
     expect((await repository.listServices(data.branchId, { status: 'unfinished', page: 1, pageSize: 20 }, otherCashierId)).total).toBe(0);
 
     await expect(repository.correct({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryId: queueIds[0]!, reason: 'Too early', usages: [] }))
       .rejects.toMatchObject({ code: 'CONSUMABLE_SERVICE_NOT_COMPLETED' });
-    await repository.updateStatus({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryIds: queueIds, status: 'completed' });
+    await expect(consumables.updateStatus(receptionInAnotherShift, { serviceQueueEntryIds: queueIds, status: 'completed' }))
+      .rejects.toMatchObject({ code: 'CONSUMABLE_SHIFT_CLOSED' });
+    await consumables.updateStatus(reception, { serviceQueueEntryIds: queueIds, status: 'completed' });
     expect(await database.select().from(serviceConsumptionReports)).toHaveLength(0);
     expect((await repository.listServices(data.branchId, { status: 'completed', page: 1, pageSize: 20 })).items)
       .toEqual(expect.arrayContaining([expect.objectContaining({ consumptionRecorded: false })]));
-    await repository.record({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryIds: queueIds.slice(0, 2), usages: [{ productId: data.productId, quantity: '15.000' }] });
-    await repository.record({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryIds: [queueIds[2]!], usages: [] });
+    await expect(consumables.record(receptionInAnotherShift, { serviceQueueEntryIds: queueIds, usages: [], noConsumablesConfirmed: true }))
+      .rejects.toMatchObject({ code: 'CONSUMABLE_SHIFT_CLOSED' });
+    await consumables.record(reception, { serviceQueueEntryIds: queueIds.slice(0, 2), usages: [{ productId: data.productId, quantity: '15.000' }], noConsumablesConfirmed: false });
+    await consumables.record(reception, { serviceQueueEntryIds: [queueIds[2]!], usages: [], noConsumablesConfirmed: true });
     await expect(repository.record({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryIds: [queueIds[2]!], usages: [] }))
       .rejects.toMatchObject({ code: 'CONSUMABLE_SERVICE_ALREADY_COMPLETED' });
-    await repository.correct({ branchId: data.branchId, accountId, accountRole: 'admin', serviceQueueEntryId: queueIds[0]!, reason: 'Actual measurement', usages: [{ productId: data.productId, quantity: '5.000' }] });
+    await expect(consumables.correct(receptionInAnotherShift, queueIds[0]!, { reason: 'Wrong shift', usages: [] }))
+      .rejects.toMatchObject({ code: 'CONSUMABLE_SHIFT_CLOSED' });
+    await consumables.correct(reception, queueIds[0]!, { reason: 'Actual measurement', usages: [{ productId: data.productId, quantity: '5.000' }] });
+
+    await database.update(cashierSessions).set({ closedAt: at, closedByAccountId: accountId })
+      .where(eq(cashierSessions.id, sessionId));
+    await expect(consumables.correct(reception, queueIds[0]!, { reason: 'Shift closed', usages: [] }))
+      .rejects.toMatchObject({ code: 'CONSUMABLE_SHIFT_CLOSED' });
 
     await database.update(erpConsumableConfigurations).set({ unit: 'gm' }).where(and(
       eq(erpConsumableConfigurations.productId, data.productId),
@@ -130,6 +149,7 @@ describe('consumables MySQL inventory integration', () => {
     expect((await database.select().from(erpConsumableBalances).where(eq(erpConsumableBalances.productId, data.productId)).limit(1))[0]?.quantity).toBe('280.000');
     expect((await database.select().from(erpStockBatchBalances).where(eq(erpStockBatchBalances.productId, data.productId)))[0]).toMatchObject({ consumableQuantity: '280.000' });
     expect((await database.select().from(serviceConsumptionReports)).map((report) => [report.revision, report.isCurrent, report.completionKind])).toEqual(expect.arrayContaining([[1, false, 'consumables'], [1, true, 'consumables'], [1, true, 'none'], [2, true, 'consumables']]));
+    expect(await database.select().from(serviceConsumptionReports).where(eq(serviceConsumptionReports.actingAccountId, receptionId))).toHaveLength(4);
     expect((await database.select({ unit: serviceConsumptionUsages.unit }).from(serviceConsumptionUsages)).every(({ unit }) => unit === 'ml')).toBe(true);
     expect((await database.select().from(serviceQueueEntries)).every((entry) => entry.status === 'completed')).toBe(true);
   });

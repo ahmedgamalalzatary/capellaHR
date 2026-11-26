@@ -15,12 +15,17 @@ import { z, ZodError } from 'zod';
 import { responseRequestId } from '../../../shared/http/index.js';
 import { ErpBranchContextError } from '../branch-context.js';
 import { erpActorFromLocals } from '../erp-actor.js';
-import type { ErpAccountIdentity } from '../hr-capabilities.js';
-import { ConsumablesError, type ConsumablesService } from './consumables-service.js';
+import { ConsumablesError, type ConsumablesActor, type ConsumablesService } from './consumables-service.js';
 
-const actorFrom = (response: Response): ErpAccountIdentity => {
-  const actor = erpActorFromLocals(response.locals.actor);
+const actorFrom = (response: Response): ConsumablesActor => {
+  const localActor = response.locals.actor as { type?: unknown } | undefined;
+  const actor = erpActorFromLocals(localActor);
   if (!actor) throw new ErpBranchContextError('ERP_BRANCH_FORBIDDEN', 'غير مصرح بتنفيذ هذا الإجراء');
+  if (actor.role === 'cashier' && localActor?.type === 'reception') {
+    const shiftId: unknown = response.locals.receptionShiftId;
+    if (typeof shiftId !== 'number') throw new ConsumablesError('CONSUMABLE_SHIFT_CLOSED', 'لا توجد وردية مفتوحة');
+    return { ...actor, role: 'reception', shiftId };
+  }
   return actor;
 };
 const failure = (response: Response, status: number, code: string, message: string) => response.status(status).json({ error: { code, message, requestId: responseRequestId(response) } });
@@ -34,7 +39,7 @@ const handle = (cause: unknown, response: Response) => {
     if (cause.code === 'CONSUMABLE_SERVICE_NOT_COMPLETED') {
       return failure(response, 409, cause.code, cause.message);
     }
-    const status = cause.code === 'CONSUMABLE_PRODUCT_NOT_FOUND' || cause.code === 'CONSUMABLE_SERVICE_NOT_FOUND' ? 404 : cause.code === 'CONSUMABLES_ADMIN_REQUIRED' ? 403 : 409;
+    const status = cause.code === 'CONSUMABLE_PRODUCT_NOT_FOUND' || cause.code === 'CONSUMABLE_SERVICE_NOT_FOUND' ? 404 : 409;
     return failure(response, status, cause.code, cause.message);
   }
   if (cause instanceof ErpBranchContextError) return failure(response, cause.code === 'ERP_BRANCH_REQUIRED' ? 400 : 403, cause.code, cause.message);

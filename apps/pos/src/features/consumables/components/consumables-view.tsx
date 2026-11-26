@@ -93,7 +93,6 @@ const TABS: readonly Tab[] = ['status', 'consumables', 'stock'];
 const SERVICE_ORDER_KEYS: readonly ConsumableServiceOrderBy[] = ['createdAt', 'queueNumber', 'clientName', 'employeeName', 'invoiceNumber'];
 const BALANCE_ORDER_KEYS: readonly ConsumableBalanceOrderBy[] = ['name', 'sellable', 'consumable'];
 
-/** What Reception sees in place of the status buttons. */
 const serviceStatusLabel: Record<ConsumableServiceExecution['status'], string> = {
   pending: 'لم تبدأ', in_progress: 'قيد التنفيذ', completed: 'تمت', overdue: 'متأخرة', canceled: 'ملغاة',
 };
@@ -135,7 +134,6 @@ const statusBadge = (item: ConsumableServiceExecution) => (
 interface ServiceActions {
   canEdit: boolean;
   canReassign: boolean;
-  isAdmin: boolean;
   statusPending: boolean;
   onStatus: (item: ConsumableServiceExecution, status: 'pending' | 'in_progress' | 'completed') => void;
   onReassign: (item: ConsumableServiceExecution) => void;
@@ -143,18 +141,16 @@ interface ServiceActions {
 
 /**
  * A service's actions: "تمت" sits beside the row as its own button, the other steps
- * (the current one ticked) and the employee change stay behind "⋯". Reception only
- * gets the employee change, on unfinished services; a finished service can be moved
- * by an admin only. Renders nothing when the viewer has no action on the row.
+ * (the current one ticked) and the employee change stay behind "⋯".
  */
-function ServiceMenu({ item, canEdit, canReassign, isAdmin, statusPending, onStatus, onReassign }: ServiceActions & { item: ConsumableServiceExecution }) {
+function ServiceMenu({ item, canEdit, canReassign, statusPending, onStatus, onReassign }: ServiceActions & { item: ConsumableServiceExecution }) {
   const open = item.status !== 'completed' && item.status !== 'canceled';
   const canStep = canEdit && open;
   const steps: RowMenuItem[] = canStep ? [
     { label: 'لم تبدأ', icon: Circle, current: item.status === 'pending', disabled: statusPending, onSelect: () => { if (item.status !== 'pending') onStatus(item, 'pending'); } },
     { label: 'قيد التنفيذ', icon: LoaderCircle, current: item.status === 'in_progress', disabled: statusPending, onSelect: () => { if (item.status !== 'in_progress') onStatus(item, 'in_progress'); } },
   ] : [];
-  const canMove = item.status === 'completed' ? isAdmin && canEdit : open && canReassign;
+  const canMove = canReassign && item.status !== 'canceled';
   const items: RowMenuItem[] = [
     ...steps,
     ...(canMove ? [{ label: 'تغيير الموظف', icon: UserRoundCog, separated: steps.length > 0, onSelect: () => onReassign(item) }] : []),
@@ -190,12 +186,11 @@ function Paging({ page, total, totalPages, onPage }: { page: number; total: numb
  * المستهلكات" lists finished services so the products they used can be recorded,
  * several identical services at once.
  */
-function ServicesPanel({ list, mode, branchId, ready, isAdmin, canEdit, canReassign, selected, onToggle, onReassign, statusPending, onStatus }: {
+function ServicesPanel({ list, mode, branchId, ready, canEdit, canReassign, selected, onToggle, onReassign, statusPending, onStatus }: {
   list: ListState<ListKey>;
   mode: 'status' | 'consumables';
   branchId: number | undefined;
   ready: boolean;
-  isAdmin: boolean;
   canEdit: boolean;
   canReassign: boolean;
   selected: number[];
@@ -290,7 +285,7 @@ function ServicesPanel({ list, mode, branchId, ready, isAdmin, canEdit, canReass
 
   const items = services.data?.items ?? [];
   const total = services.data?.meta.total;
-  const actions: ServiceActions = { canEdit, canReassign, isAdmin, statusPending, onStatus, onReassign };
+  const actions: ServiceActions = { canEdit, canReassign, statusPending, onStatus, onReassign };
 
   return (
     <div className="space-y-4">
@@ -489,7 +484,7 @@ function CompletionPanel({ selected, balances, balancesError, onRetryBalances, b
   </Modal>;
 }
 
-/** Admin set-up: mark a product as a consumable, and move whole packages between sale and use. */
+/** Set up a consumable and move whole packages between sale and use. */
 function StockActions({ branchId, allBalances, refresh, initialProductId }: {
   branchId: number | undefined; allBalances: ConsumableBalance[]; refresh: () => Promise<void>; initialProductId?: number | undefined;
 }) {
@@ -632,10 +627,7 @@ function BalancesPanel({ list, branchId, ready }: { list: ListState<ListKey>; br
 export function ConsumablesView() {
   const cache = useQueryClient(); const session = useSession();
   const { branchId, setBranchId, isAdmin, ready: branchReady } = usePageBranch();
-  // Reception follows client services and stock; its one change is moving an unfinished service to another employee.
-  const canEdit = useCanEdit();
-  const isReception = session.data?.actor.type === 'reception';
-  const canReassign = canEdit || isReception;
+  const canEdit = useCanEdit() || session.data?.actor.type === 'reception';
   const list = useListState(LIST_DEFAULTS);
   // Deep links from a product (?productId=&branchId=) open its consumable set-up once.
   const [deepLink] = useState(() => {
@@ -667,7 +659,7 @@ export function ConsumablesView() {
   // Cashiers are server-pinned to their session branch: never send a stored
   // admin branch on their queries or mutations.
   const params = !isAdmin || branchId === undefined ? {} : { branchId };
-  const balanceOptions = useQuery({ queryKey: ['consumables-balance-options', branchId], queryFn: () => fetchAllPages((page) => listConsumableBalances({ ...params, page, pageSize: 100 }), (balance) => balance.productId), enabled: ready && (tab === 'consumables' || (tab === 'stock' && isAdmin)) });
+  const balanceOptions = useQuery({ queryKey: ['consumables-balance-options', branchId], queryFn: () => fetchAllPages((page) => listConsumableBalances({ ...params, page, pageSize: 100 }), (balance) => balance.productId), enabled: ready && canEdit && (tab === 'consumables' || tab === 'stock') });
   const refresh = async () => { await Promise.all([cache.invalidateQueries({ queryKey: ['product-batches'] }), cache.invalidateQueries({ queryKey: ['erp-products'] }), cache.invalidateQueries({ queryKey: ['consumables-balance-options'] }), cache.invalidateQueries({ queryKey: ['erp-reports'] }), cache.invalidateQueries({ queryKey: ['consumables-balances'] }), cache.invalidateQueries({ queryKey: ['consumables-services'] })]); };
   const statusMutation = useMutation({
     mutationFn: ({ item, status }: { item: ConsumableServiceExecution; status: 'pending' | 'in_progress' | 'completed' }) => updateServiceExecutionStatus({
@@ -701,9 +693,8 @@ export function ConsumablesView() {
       mode={mode}
       branchId={branchId}
       ready={ready}
-      isAdmin={isAdmin}
       canEdit={canEdit}
-      canReassign={canReassign}
+      canReassign={isAdmin}
       selected={selected}
       onToggle={toggle}
       onReassign={setReassigning}
@@ -716,7 +707,7 @@ export function ConsumablesView() {
     <PageHeader
       title="خدمات العملاء والمستهلكات"
       description={canEdit ? 'تابع خدمات العملاء، سجّل استهلاكها، وأدر رصيد المنتجات المستخدمة.' : 'تابع خدمات العملاء ورصيد المنتجات المستخدمة.'}
-      {...(isAdmin && tab === 'stock' && ready ? {
+      {...(canEdit && tab === 'stock' && ready ? {
         actions: <StockActions branchId={branchId} allBalances={balanceOptions.data ?? []} refresh={refresh} initialProductId={deepLink.productId} />,
       } : {})}
     />
@@ -740,6 +731,6 @@ export function ConsumablesView() {
       </div>
     ) : null}
     {canEdit && tab === 'consumables' && selected.length && ready && completionOpen ? <CompletionPanel selected={selected} balances={balanceOptions.data ?? []} balancesError={balanceOptions.isError} onRetryBalances={() => void balanceOptions.refetch()} branchId={branchId} onCompleted={async () => { clearSelection(); await refresh(); }} onClose={() => setCompletionOpen(false)} /> : null}
-    {canReassign && reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin={isAdmin} {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void refresh(); void cache.invalidateQueries({ queryKey: ['erp-sales'] }); void cache.invalidateQueries({ queryKey: ['erp-commissions'] }); void cache.invalidateQueries({ queryKey: ['erp-reports'] }); }} /> : null}
+    {isAdmin && reassigning ? <QueueReassignmentDialog ticket={reassigning} isAdmin {...(branchId === undefined ? {} : { branchId })} onClose={() => setReassigning(null)} onUpdated={() => { void refresh(); void cache.invalidateQueries({ queryKey: ['erp-sales'] }); void cache.invalidateQueries({ queryKey: ['erp-commissions'] }); void cache.invalidateQueries({ queryKey: ['erp-reports'] }); }} /> : null}
   </section>;
 }

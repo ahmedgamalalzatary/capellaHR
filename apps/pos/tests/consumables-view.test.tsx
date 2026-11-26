@@ -181,12 +181,12 @@ describe('ConsumablesView', () => {
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 
-  it('lets cashiers inspect consumable stock without exposing admin stock controls', async () => {
+  it('lets cashiers configure consumables and transfer stock', async () => {
     mount();
     fireEvent.click(screen.getByRole('tab', { name: 'مخزون المستهلكات' }));
     expect((await screen.findAllByText('شامبو')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'حفظ الإعداد' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تنفيذ التحويل' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'إعداد منتج كمستهلك' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'تحويل عبوات كاملة' })).toBeDefined();
   });
 
   it('paginates services and consumable stock independently', async () => {
@@ -396,7 +396,7 @@ describe('ConsumablesView for reception', () => {
     mocks.session.mockReturnValue({ isSuccess: true, data: { actor: { type: 'reception', accountId: 4 } } });
   });
 
-  it('shows where each client service stands without letting reception change its status', async () => {
+  it('lets reception complete a service without offering employee reassignment', async () => {
     mocks.services.mockResolvedValue(page([
       { id: 11, status: 'pending', queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميل', employeeName: 'موظف' },
       { id: 12, status: 'in_progress', queueNumber: 2, serviceName: 'صبغة', invoiceNumber: 'INV-2', createdAt: '2026-09-05T12:00:00.000Z', clientName: 'عميلة', employeeName: 'موظفة' },
@@ -409,16 +409,14 @@ describe('ConsumablesView for reception', () => {
     expect((await screen.findAllByText('لم تبدأ')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('قيد التنفيذ')).length).toBeGreaterThan(0);
     expect((await screen.findAllByText('تمت')).length).toBeGreaterThan(0);
-    // Reception cannot move a service through its steps, only hand it to someone else.
-    expect(screen.queryAllByRole('menuitem', { name: /^(لم تبدأ|قيد التنفيذ|تمت)$/ })).toEqual([]);
-    expect(screen.queryAllByRole('button', { name: /^تمت خدمة الدور/ })).toEqual([]);
-    // Only the two unfinished services offer a reassignment; the finished one offers none.
-    expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 1$/ }).length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('button', { name: /^إجراءات خدمة الدور 2$/ }).length).toBeGreaterThan(0);
-    expect(screen.queryAllByRole('button', { name: /^إجراءات خدمة الدور 3$/ })).toEqual([]);
+    fireEvent.click((await screen.findAllByRole('button', { name: 'تمت خدمة الدور 1' }))[0]!);
+    await waitFor(() => expect(mocks.status).toHaveBeenCalledWith({ serviceQueueEntryIds: [11], status: 'completed' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات خدمة الدور 1' })[0]!);
+    expect(screen.queryByRole('menuitem', { name: 'تغيير الموظف' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'إجراءات خدمة الدور 3' })).toBeNull();
   });
 
-  it('shows whether consumption was recorded without letting reception record it', async () => {
+  it('lets reception confirm that no consumables were used', async () => {
     mocks.services.mockResolvedValue(page([
       { id: 11, serviceId: 5, status: 'completed', consumptionRecorded: false, queueNumber: 1, serviceName: 'قص شعر', invoiceNumber: 'INV-1', createdAt: '2026-09-05T12:00:00.000Z' },
     ]));
@@ -426,16 +424,19 @@ describe('ConsumablesView for reception', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: /تسجيل المستهلكات/ }));
     expect(await screen.findByText('لم تسجل')).toBeDefined();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.queryByRole('columnheader', { name: 'اختيار' })).toBeNull();
+    fireEvent.click(await serviceCheckbox(1));
+    openCompletion();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'لم تُستخدم مستهلكات' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ المستهلكات' }));
+    await waitFor(() => expect(mocks.record).toHaveBeenCalledWith({ serviceQueueEntryIds: [11], usages: [], noConsumablesConfirmed: true }));
   });
 
-  it('shows consumable stock without setup or transfer controls', async () => {
+  it('lets reception configure consumables and transfer stock', async () => {
     mount();
 
     fireEvent.click(screen.getByRole('tab', { name: /مخزون المستهلكات/ }));
     expect((await screen.findAllByText('شامبو')).length).toBeGreaterThan(0);
-    expect(screen.queryByRole('button', { name: 'إعداد منتج كمستهلك' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'تحويل عبوات كاملة' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'إعداد منتج كمستهلك' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'تحويل عبوات كاملة' })).toBeDefined();
   });
 });

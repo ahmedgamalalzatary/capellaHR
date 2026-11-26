@@ -177,7 +177,7 @@ type SaleErrorCode =
 const messages: Record<SaleErrorCode, string> = {
   VOID_ADMIN_REQUIRED: 'يمكن للمسؤول فقط إلغاء الفاتورة.',
   REFUND_ADMIN_REQUIRED: 'يمكن للمسؤول فقط الوصول إلى المرتجعات وتنفيذ الاسترداد.',
-  REASSIGN_ADMIN_REQUIRED: 'يمكن للمسؤول فقط تغيير موظف خدمة مكتملة.',
+  REASSIGN_ADMIN_REQUIRED: 'يمكن للمسؤول فقط تغيير موظف الخدمة.',
   SALE_VALIDATION_FAILED: 'بيانات البيع غير صالحة',
   CLIENT_NOT_FOUND: 'العميل غير موجود',
   EMPLOYEE_NOT_ASSIGNABLE: 'الموظف غير متاح للإسناد في هذا الفرع',

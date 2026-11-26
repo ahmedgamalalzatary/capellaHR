@@ -161,12 +161,14 @@ export const createErpSalesRouter = (service: SaleService) => {
 
   router.post('/invoices/:invoiceId/queue/:queueEntryId/reassign', async (request, response, next) => {
     try {
+      const actor = actorFrom(response);
+      if (actor.role !== 'admin') throw new SaleError('REASSIGN_ADMIN_REQUIRED');
       const { invoiceId, lineId: queueEntryId } = invoiceLineParamsSchema.parse({
         invoiceId: request.params.invoiceId, lineId: request.params.queueEntryId,
       });
       const input = reassignInvoiceLineSchema.parse(request.body);
       response.status(201).json({ data: await service.reassignQueue(
-        actorFrom(response), invoiceId, queueEntryId, input,
+        actor, invoiceId, queueEntryId, input,
       ) });
     } catch (error) {
       handleError(error, response, next);

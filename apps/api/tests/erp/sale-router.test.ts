@@ -8,7 +8,7 @@ import { SaleError, type SaleService } from '../../src/modules/erp/sales/sale-se
 
 const actor = { role: 'cashier' as const, accountId: 3, branchId: 2 };
 
-const setup = (overrides: Partial<SaleService> = {}) => {
+const setup = (overrides: Partial<SaleService> = {}, role: 'admin' | 'cashier' = 'cashier') => {
   const quote = vi.fn().mockResolvedValue({ lines: [], totals: {} });
   const complete = vi.fn().mockResolvedValue({ id: 44 });
   const listClientVisits = vi.fn().mockResolvedValue({ items: [], total: 0 });
@@ -37,7 +37,7 @@ const setup = (overrides: Partial<SaleService> = {}) => {
   const app = express();
   app.use(express.json());
   app.use((_request, response, next) => {
-    response.locals.actor = { type: 'cashier', accountId: 3, branchId: 2 };
+    response.locals.actor = { type: role, accountId: 3, branchId: 2 };
     next();
   });
   app.use('/erp/sales', createErpSalesRouter(service));
@@ -73,14 +73,14 @@ describe('ERP sales router', () => {
     expect(saleErrorSchema.safeParse({ code: response.body.error.code, message: response.body.error.message }).success).toBe(true);
   });
   it('submits reassignment for one queue entry', async () => {
-    const { app, reassignQueue } = setup();
+    const { app, reassignQueue } = setup({}, 'admin');
     const response = await request(app).post('/erp/sales/invoices/44/queue/91/reassign').send({
       branchId: 2, employeeId: 11,
       operationReference: '018f47a6-7b2f-7c41-91e9-a5dd1d8e1633',
       reason: 'Correct performer',
     });
     expect(response.status).toBe(201);
-    expect(reassignQueue).toHaveBeenCalledWith(actor, 44, 91, {
+    expect(reassignQueue).toHaveBeenCalledWith({ role: 'admin', accountId: 3 }, 44, 91, {
       branchId: 2, employeeId: 11,
       operationReference: '018f47a6-7b2f-7c41-91e9-a5dd1d8e1633',
       reason: 'Correct performer',

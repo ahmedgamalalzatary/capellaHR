@@ -59,7 +59,9 @@ const receptionNeedsOpenShift = (shifts: CashierSessionService | undefined): Req
     }
     try {
       const identity = erpActorFromLocals(response.locals.actor);
-      if (shifts && identity && await shifts.current(identity)) {
+      const shift = shifts && identity ? await shifts.current(identity) : null;
+      if (shift) {
+        response.locals.receptionShiftId = shift.id;
         next();
         return;
       }
@@ -229,12 +231,7 @@ export const createApiRouter = (dependencies: {
       router.use(
         '/erp/sales',
         erpAuth.authenticate,
-        // Reception reads invoices; the one change it may make is moving an
-        // unfinished service to another employee (the repository refuses done ones).
-        (request, response, next) => (request.method === 'POST'
-          && /^\/invoices\/[^/]+\/queue\/[^/]+\/reassign$/.test(request.path)
-          ? erpAuth.requireErpFrontDesk
-          : erpAuth.requireErpReader)(request, response, next),
+        erpAuth.requireErpReader,
         openShift,
         createErpSalesRouter(dependencies.erpSaleService),
       );
@@ -306,7 +303,7 @@ export const createApiRouter = (dependencies: {
     }
     if (dependencies.erpConsumablesService) {
       const erpAuth = createAuthMiddleware(dependencies.authService);
-      router.use('/erp/consumables', erpAuth.authenticate, erpAuth.requireErpReader, openShift, createConsumablesRouter(dependencies.erpConsumablesService));
+      router.use('/erp/consumables', erpAuth.authenticate, erpAuth.requireErpFrontDesk, openShift, createConsumablesRouter(dependencies.erpConsumablesService));
     }
     if (dependencies.erpSupplierPurchaseService) {
       const erpAuth = createAuthMiddleware(dependencies.authService);
@@ -347,7 +344,6 @@ export const createApiRouter = (dependencies: {
       router.use(
         '/erp/assignable-employees',
         erpAuth.authenticate,
-        // Reception picks the new employee when it moves a service.
         erpAuth.requireErpReader,
         openShift,
         createErpAssignmentRouter(dependencies.erpAssignmentService),

@@ -21,7 +21,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, like, lt, or, sql } fr
 
 import { nextDay, startOfCairoDate } from '../cairo-calendar.js';
 import type { ErpAuditCapability } from '../hr-capabilities.js';
-import { ConsumablesError, type ConsumablesRepository } from './consumables-service.js';
+import { ConsumablesError, type ConsumableServiceEditor, type ConsumablesRepository } from './consumables-service.js';
 
 import { allocateBatchQuantities, type BatchAllocation } from '@capella/contracts';
 import { readStockBatches, ensureLegacyBatch, takeBatchQuantities, addBatchQuantities, legacyRestoration, StockBatchError } from '../stock/index.js';
@@ -48,6 +48,23 @@ const costMoney = (quantityMilli: bigint, unitCostMicros: bigint) => {
 };
 const fail = (code: ConstructorParameters<typeof ConsumablesError>[0], message: string): never => {
   throw new ConsumablesError(code, message);
+};
+
+const requireEditableShifts = async (tx: Executor, editor: ConsumableServiceEditor, executions: { cashierSessionId: number }[]) => {
+  if (editor.accountRole === 'admin') return;
+
+  const sessionIds = [...new Set(executions.map((entry) => entry.cashierSessionId))];
+  const open = await tx.select({ id: cashierSessions.id }).from(cashierSessions).where(and(
+    inArray(cashierSessions.id, sessionIds),
+    eq(cashierSessions.branchId, editor.branchId),
+    isNull(cashierSessions.closedAt),
+    editor.accountRole === 'reception'
+      ? eq(cashierSessions.id, editor.shiftId)
+      : eq(cashierSessions.openedByAccountId, editor.accountId),
+  )).for('update');
+  if (open.length !== sessionIds.length) {
+    fail('CONSUMABLE_SHIFT_CLOSED', 'يمكن تعديل خدمات الوردية المفتوحة فقط');
+  }
 };
 
 const valuation = async (tx: Executor, productId: number, branchId: number, balanceMilli: bigint) => {
@@ -300,17 +317,7 @@ export const createDrizzleConsumablesRepository = (
       if (executions.some((entry) => entry.status === 'canceled')) {
         return fail('CONSUMABLE_SERVICE_CANCELLED', 'إحدى الخدمات ملغاة');
       }
-      if (input.accountRole === 'cashier') {
-        const sessionIds = [...new Set(executions.map((entry) => entry.cashierSessionId))];
-        const open = await tx.select({ id: cashierSessions.id }).from(cashierSessions).where(and(
-          inArray(cashierSessions.id, sessionIds),
-          isNull(cashierSessions.closedAt),
-          eq(cashierSessions.openedByAccountId, input.accountId),
-        ));
-        if (open.length !== sessionIds.length) {
-          return fail('CONSUMABLE_SHIFT_CLOSED', 'لا يمكن للكاشير تعديل خدمات وردية مغلقة');
-        }
-      }
+      await requireEditableShifts(tx, input, executions);
       await tx.update(serviceQueueEntries).set(input.status === 'completed'
         ? { status: input.status, completedAt: at, completedByAccountId: input.accountId }
         : { status: input.status, completedAt: null, completedByAccountId: null })
@@ -339,13 +346,7 @@ export const createDrizzleConsumablesRepository = (
         )).for('update');
       if (existingReports.length) return fail('CONSUMABLE_SERVICE_ALREADY_COMPLETED', 'تم تسجيل مستهلكات إحدى الخدمات بالفعل');
       if (new Set(input.usages.map((usage) => usage.productId)).size !== input.usages.length) return fail('CONSUMABLE_DUPLICATE_USAGE', 'تم تكرار أحد المستهلكات');
-      if (input.accountRole === 'cashier') {
-        const sessionIds = [...new Set(executions.map((entry) => entry.cashierSessionId))];
-        const open = await tx.select({ id: cashierSessions.id }).from(cashierSessions).where(and(
-          inArray(cashierSessions.id, sessionIds), isNull(cashierSessions.closedAt), eq(cashierSessions.openedByAccountId, input.accountId),
-        )).for('update');
-        if (open.length !== sessionIds.length) return fail('CONSUMABLE_SHIFT_CLOSED', 'لا يمكن للكاشير تعديل خدمات وردية مغلقة');
-      }
+      await requireEditableShifts(tx, input, executions);
       const demandMultiplier = BigInt(executions.length);
       const balances = new Map<number, { current: bigint; unitCost: bigint; unit: 'ml' | 'gm' }>();
       for (const usage of [...input.usages].sort((left, right) => left.productId - right.productId)) {
@@ -397,8 +398,7 @@ export const createDrizzleConsumablesRepository = (
       if (!execution) return fail('CONSUMABLE_SERVICE_NOT_FOUND', 'الخدمة غير موجودة');
       if (execution.status !== 'completed') return fail('CONSUMABLE_SERVICE_NOT_COMPLETED', 'يجب إكمال الخدمة قبل تصحيحها');
       if (new Set(input.usages.map((usage) => usage.productId)).size !== input.usages.length) return fail('CONSUMABLE_DUPLICATE_USAGE', 'تم تكرار أحد المستهلكات');
-      const session = (await tx.select().from(cashierSessions).where(eq(cashierSessions.id, execution.cashierSessionId)).limit(1))[0]!;
-      if (input.accountRole === 'cashier' && (session.closedAt || session.openedByAccountId !== input.accountId)) return fail('CONSUMABLE_SHIFT_CLOSED', 'لا يمكن للكاشير تعديل خدمات وردية مغلقة');
+      await requireEditableShifts(tx, input, [execution]);
       const previous = (await tx.select().from(serviceConsumptionReports).where(and(eq(serviceConsumptionReports.serviceQueueEntryId, execution.id), eq(serviceConsumptionReports.isCurrent, true))).for('update').limit(1))[0];
       if (!previous) return fail('CONSUMABLE_SERVICE_NOT_FOUND', 'تقرير الخدمة غير موجود');
       const oldUsages = await tx.select().from(serviceConsumptionUsages).where(eq(serviceConsumptionUsages.reportId, previous.id));

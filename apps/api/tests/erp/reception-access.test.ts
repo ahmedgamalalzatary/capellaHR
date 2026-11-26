@@ -24,7 +24,7 @@ const openShift = {
 };
 
 const makeApp = (
-  accountRole: 'cashier' | 'reception',
+  accountRole: 'admin' | 'cashier' | 'reception',
   options: { shiftOpen?: boolean } = {},
 ) => {
   const calls: Call[] = [];
@@ -102,10 +102,12 @@ describe('reception login access', () => {
     expect(response.status).not.toBe(401);
     expect(response.status).not.toBe(403);
     expect(calls.length).toBeGreaterThan(0);
-    expect(calls[0]!.args[0]).toEqual({ role: 'cashier', accountId: 22, branchId: 3 });
+    expect(calls[0]!.args[0]).toEqual(path === '/erp/consumables'
+      ? { role: 'reception', accountId: 22, branchId: 3, shiftId: 9 }
+      : { role: 'cashier', accountId: 22, branchId: 3 });
   });
 
-  it.each(readableAreas)('cannot change anything in %s', async (path) => {
+  it.each(readableAreas.filter((path) => path !== '/erp/consumables'))('cannot change anything in %s', async (path) => {
     const { app, calls } = makeApp('reception');
 
     for (const send of [
@@ -168,11 +170,25 @@ describe('reception login access', () => {
     };
     /** Each command reception may run, with a body the route accepts. */
     const commands: Array<[string, string, string, Record<string, unknown>]> = [
-      ['changes the employee of a service', 'post', '/erp/sales/invoices/4/queue/8/reassign', reassignBody],
+      ['changes service status', 'patch', '/erp/consumables/services/status', { serviceQueueEntryIds: [8], status: 'completed' }],
+      ['records usage', 'post', '/erp/consumables/services/consumptions', { serviceQueueEntryIds: [8], usages: [{ productId: 9, quantity: '2' }], noConsumablesConfirmed: false }],
+      ['corrects usage', 'put', '/erp/consumables/services/8', { usages: [], reason: 'Correct usage' }],
+      ['configures a consumable', 'put', '/erp/consumables/products/9/configuration', { unit: 'ml', packageSize: '150' }],
+      ['transfers packages', 'post', '/erp/consumables/products/9/transfers', { direction: 'reserve', packages: 1 }],
       ['adds a supplier', 'post', '/erp/suppliers', { name: 'مورد جديد' }],
       ['edits a supplier', 'patch', '/erp/suppliers/5', { phone: '01000000000' }],
       ['cancels a purchase', 'post', '/erp/suppliers/purchases/6/cancel', { reason: 'خطأ في الكمية' }],
     ];
+
+    it.each([['admin', 201], ['cashier', 403], ['reception', 403]] as const)(
+      'limits employee reassignment for %s to HTTP %i',
+      async (role, status) => {
+        const { app } = makeApp(role);
+        const response = await request(app).post('/api/v1/erp/sales/invoices/4/queue/8/reassign')
+          .set('Cookie', cookie).send(reassignBody);
+        expect(response.status).toBe(status);
+      },
+    );
 
     it.each(commands)('%s scoped to its own branch', async (_label, method, path, body) => {
       const { app, calls } = makeApp('reception');
@@ -181,7 +197,9 @@ describe('reception login access', () => {
         .set('Cookie', cookie).send(body);
 
       expect(response.status).toBeLessThan(300);
-      expect(calls[0]!.args[0]).toEqual({ role: 'cashier', accountId: 22, branchId: 3 });
+      expect(calls[0]!.args[0]).toEqual(path.startsWith('/erp/consumables/')
+        ? { role: 'reception', accountId: 22, branchId: 3, shiftId: 9 }
+        : { role: 'cashier', accountId: 22, branchId: 3 });
     });
 
     it.each(commands)('cannot do it (%s) while no shift is open', async (_label, method, path, body) => {

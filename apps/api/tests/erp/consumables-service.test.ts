@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ConsumablesError, createConsumablesService } from '../../src/modules/erp/consumables/consumables-service.js';
+import { createErpBranchContextResolver } from '../../src/modules/erp/branch-context.js';
 
 const admin = { accountId: 1, role: 'admin' as const };
 const cashier = { accountId: 2, role: 'cashier' as const, branchId: 3 };
+const reception = { accountId: 4, role: 'reception' as const, branchId: 3, shiftId: 9 };
 const context = (actor: typeof admin | typeof cashier) => Promise.resolve({
   accountId: actor.accountId,
   accountRole: actor.role,
@@ -22,14 +24,35 @@ const repository = () => ({
 });
 
 describe('consumables service', () => {
-  it('allows only admins to configure products and transfer packages', async () => {
+  it.each([cashier, reception])('lets $role configure and transfer stock in their own branch', async (actor) => {
     const repo = repository();
     const service = createConsumablesService({ repository: repo, resolveBranchContext: context });
-    await service.configure(admin, 9, { unit: 'ml', packageSize: '150.000', branchId: 3 });
-    await service.transfer(admin, 9, { direction: 'reserve', packages: 2, branchId: 3 });
-    expect(repo.configure).toHaveBeenCalledWith(9, 3, 'ml', '150.000', 1);
-    await expect(service.transfer(cashier, 9, { direction: 'reserve', packages: 1 }))
-      .rejects.toMatchObject({ code: 'CONSUMABLES_ADMIN_REQUIRED' });
+    await service.configure(actor, 9, { unit: 'ml', packageSize: '150.000' });
+    await service.transfer(actor, 9, { direction: 'reserve', packages: 2 });
+    expect(repo.configure).toHaveBeenCalledWith(9, 3, 'ml', '150.000', actor.accountId);
+    expect(repo.transfer).toHaveBeenCalledWith({ productId: 9, branchId: 3, direction: 'reserve', packages: 2, accountId: actor.accountId });
+  });
+
+  it('rejects a service change requested for another branch by reception', async () => {
+    const repo = repository();
+    const service = createConsumablesService({
+      repository: repo, resolveBranchContext: createErpBranchContextResolver({ branches: { findById: vi.fn() } }),
+    });
+    await expect(service.updateStatus(reception, { serviceQueueEntryIds: [11], status: 'completed', branchId: 5 }))
+      .rejects.toMatchObject({ code: 'ERP_BRANCH_FORBIDDEN' });
+    expect(repo.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('passes the reception account and shared shift to the repository when editing services', async () => {
+    const repo = repository();
+    const service = createConsumablesService({ repository: repo, resolveBranchContext: context });
+    await service.updateStatus(reception, { serviceQueueEntryIds: [11], status: 'completed' });
+    await service.record(reception, { serviceQueueEntryIds: [11], usages: [], noConsumablesConfirmed: true });
+    await service.correct(reception, 11, { usages: [], reason: 'Correct usage' });
+    const editor = { branchId: 3, accountId: 4, accountRole: 'reception', shiftId: 9 };
+    expect(repo.updateStatus).toHaveBeenCalledWith(expect.objectContaining(editor));
+    expect(repo.record).toHaveBeenCalledWith(expect.objectContaining(editor));
+    expect(repo.correct).toHaveBeenCalledWith(expect.objectContaining(editor));
   });
 
   it('lets a cashier update service status without recording consumables', async () => {
