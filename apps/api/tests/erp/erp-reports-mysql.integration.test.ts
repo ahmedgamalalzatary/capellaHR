@@ -31,6 +31,7 @@ import { createDrizzleSaleRepository } from '../../src/modules/erp/sales/sale-re
 import type { CompleteSaleOperation } from '../../src/modules/erp/sales/sale-service.js';
 import { createErpPayrollCapability } from '../../src/modules/payroll/index.js';
 import { closeMysqlIntegrationDatabase, createMysqlIntegrationDatabase, prepareMysqlIntegrationDatabase } from '../mysql-integration-database.js';
+import { openShiftAt } from './open-shift-at.js';
 
 const database = createMysqlIntegrationDatabase();
 const soldAt = new Date('2026-08-09T09:00:00.000Z');
@@ -170,6 +171,7 @@ beforeAll(async () => {
     pricing: 'cost',
     kind: 'branch_transfer',
   })).id;
+  const refundShift = await openShiftAt(database, { branchId, accountId: adminId, at: reversedAt });
   await sales.reverse({
     type: 'refund', invoiceId,
     input: {
@@ -179,6 +181,7 @@ beforeAll(async () => {
     },
     actingAccountId: adminId, actingAccountRole: 'admin', reversedAt,
   });
+  await refundShift.restore();
   await database.update(erpProducts).set({ name: 'اسم منتج جديد', updatedAt: reversedAt })
     .where(eq(erpProducts.id, productId));
   await database.update(erpServices).set({ name: 'اسم خدمة جديد', updatedAt: reversedAt })
@@ -675,6 +678,7 @@ describe('ERP reports MySQL reader', () => {
     const [productOnlyLine] = await database.select().from(invoiceLines)
       .where(eq(invoiceLines.invoiceId, productOnlyInvoiceId));
     const handedBackAt = new Date('2026-09-02T09:00:00.000Z');
+    const refundShift = await openShiftAt(database, { branchId, accountId: adminId, at: handedBackAt });
     await sales.reverse({
       type: 'refund', invoiceId: productOnlyInvoiceId,
       input: {
@@ -684,6 +688,7 @@ describe('ERP reports MySQL reader', () => {
       },
       actingAccountId: adminId, actingAccountRole: 'admin', reversedAt: handedBackAt,
     });
+    await refundShift.restore();
 
     const result = await createErpReportsModule(database).reader.read(
       'erp-payment-methods',
@@ -783,6 +788,7 @@ describe('ERP reports MySQL reader', () => {
         expect.objectContaining({ id: reassignedEmployeeId, serviceCount: 2,
           earnedAmount: '60.00', reversedAmount: '0.00', netAmount: '60.00' }),
       ]) } });
+    const refundShift = await openShiftAt(database, { branchId, accountId: adminId, at: reversedAt });
     await sales.reverse({
       type: 'refund', invoiceId: invoice.id,
       input: { branchId, idempotencyKey: crypto.randomUUID(),
@@ -791,6 +797,7 @@ describe('ERP reports MySQL reader', () => {
         payments: [{ method: 'cash', amount: '200.00' }] },
       actingAccountId: adminId, actingAccountRole: 'admin', reversedAt,
     });
+    await refundShift.restore();
     const afterRefund = await reader.read('erp-employees', filters,
       { mode: 'all' }, { page: 1, pageSize: 20 }, reversedAt);
     expect(afterRefund).toMatchObject({ kind: 'success',

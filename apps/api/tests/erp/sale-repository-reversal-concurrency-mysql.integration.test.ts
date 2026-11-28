@@ -50,7 +50,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier' as const,
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     });
 
     const results = await Promise.allSettled([
@@ -89,7 +89,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier' as const,
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     };
 
     const results = await Promise.all([
@@ -123,7 +123,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier' as const,
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     });
 
     await reverse(1, '50.00');

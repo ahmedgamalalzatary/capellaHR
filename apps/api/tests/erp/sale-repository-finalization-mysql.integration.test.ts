@@ -358,7 +358,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier',
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     });
     expect(first.status).toBe('partially_refunded');
     expect(first.reversals[0]).toMatchObject({ totals: { total: '0.00' }, payments: [] });
@@ -375,7 +375,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier',
-      reversedAt: new Date('2026-08-04T09:01:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:01:00.000Z'),
     });
     expect(second.status).toBe('refunded');
     expect((await database.select().from(erpProductStocks)
@@ -405,7 +405,7 @@ describe('ERP sale repository MySQL integration', () => {
         },
         actingAccountId: data.accountId,
         actingAccountRole: 'cashier',
-        reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+        reversedAt: new Date('2026-08-03T12:00:00.000Z'),
       })).rejects.toBeDefined();
       expect((await database.select().from(invoices)
         .where(eq(invoices.id, completed.id)))[0]?.status).toBe('completed');

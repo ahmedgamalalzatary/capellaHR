@@ -58,7 +58,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier',
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     });
     const reversal = (await database.select().from(invoiceReversals)
       .where(eq(invoiceReversals.invoiceId, completed.id)))[0]!;
@@ -90,7 +90,7 @@ describe('ERP sale repository MySQL integration', () => {
       },
       actingAccountId: data.accountId,
       actingAccountRole: 'cashier',
-      reversedAt: new Date('2026-08-04T09:00:00.000Z'),
+      reversedAt: new Date('2026-08-03T12:00:00.000Z'),
     });
     const finalized = (await database.select().from(invoiceReversals)
       .where(eq(invoiceReversals.invoiceId, completed.id)))[0]!;

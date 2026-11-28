@@ -15,7 +15,11 @@ import { createDrizzleCommissionRepository } from '../../src/modules/erp/commiss
 import { createDrizzleSaleRepository } from '../../src/modules/erp/sales/sale-repository.js';
 import { createErpPayrollCapability, type ErpPayrollCapability } from '../../src/modules/payroll/index.js';
 import { closeMysqlIntegrationDatabase, prepareMysqlIntegrationDatabase } from '../mysql-integration-database.js';
+import { openShiftAt } from './open-shift-at.js';
 import { createSaleRepositoryMysqlFixtures } from './sale-repository-mysql-fixtures.js';
+
+/** The refunds land in September, after August payroll, on a shift opened that morning. */
+const refundedAt = new Date('2026-09-01T09:00:00.000Z');
 
 const erp17Migration = readFileSync(path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -61,6 +65,7 @@ describe('ERP sale repository MySQL integration', () => {
       reference: `erp-commission:2026-08:${data.employeeId}`,
     })]);
 
+    await openShiftAt(database, { ...data, at: refundedAt });
     await repository.reverse({
       type: 'refund',
       invoiceId: completed.id,
@@ -131,6 +136,7 @@ describe('ERP sale repository MySQL integration', () => {
       reversedAt: new Date('2026-09-01T09:00:00.000Z'),
     });
 
+    await openShiftAt(database, { ...data, at: refundedAt });
     await Promise.all([reverse(first.id), reverse(second.id)]);
 
     expect(await database.select().from(erpCommissionPayrollInputs).where(
@@ -171,6 +177,7 @@ describe('ERP sale repository MySQL integration', () => {
       reversedAt: new Date('2026-09-01T09:00:00.000Z'),
     };
 
+    await openShiftAt(database, { ...data, at: refundedAt });
     const refunded = await repository.reverse(command);
     await expect(repository.reverse(command)).resolves.toEqual(refunded);
 
@@ -201,6 +208,7 @@ describe('ERP sale repository MySQL integration', () => {
       finalizedAt, createdAt: finalizedAt, updatedAt: finalizedAt,
     });
 
+    await openShiftAt(database, { ...data, at: refundedAt });
     await repository.reverse({
       type: 'refund', invoiceId: completed.id,
       input: {
@@ -253,6 +261,7 @@ describe('ERP sale repository MySQL integration', () => {
     const data = await fixture();
     const sales = createDrizzleSaleRepository(database, createErpAuditCapability());
     const completed = await sales.complete(operation(data, crypto.randomUUID()));
+    await openShiftAt(database, { ...data, at: refundedAt });
     await sales.reverse({
       type: 'refund', invoiceId: completed.id,
       input: {

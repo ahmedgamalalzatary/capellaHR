@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createErpAuditCapability } from '../../src/modules/audit/index.js';
 import { createDrizzleSaleRepository } from '../../src/modules/erp/sales/sale-repository.js';
 import { closeMysqlIntegrationDatabase, prepareMysqlIntegrationDatabase } from '../mysql-integration-database.js';
+import { openShiftAt } from './open-shift-at.js';
 import { createSaleRepositoryMysqlFixtures } from './sale-repository-mysql-fixtures.js';
 
 const { database, fixture, operation } = createSaleRepositoryMysqlFixtures();
@@ -119,6 +120,7 @@ describe('ERP sale repository MySQL integration', () => {
     const data = await fixture();
     const repository = createDrizzleSaleRepository(database, createErpAuditCapability());
     const completed = await repository.complete(operation(data, crypto.randomUUID()));
+    await openShiftAt(database, { ...data, at: new Date('2026-08-04T09:00:00.000Z') });
 
     const refunded = await repository.reverse({
       type: 'refund',
@@ -142,12 +144,12 @@ describe('ERP sale repository MySQL integration', () => {
     });
   });
 
-  it('attributes a refund to the shift that handed the money back, or to none', async () => {
+  it('attributes a refund to the shift that hands the money back, and needs one open', async () => {
     const repository = createDrizzleSaleRepository(database, createErpAuditCapability());
     const refundOwnInvoice = async (reversedAt: Date) => {
       const data = await fixture();
       const completed = await repository.complete(operation(data, crypto.randomUUID()));
-      const refunded = await repository.reverse({
+      const refund = repository.reverse({
         type: 'refund',
         invoiceId: completed.id,
         input: {
@@ -161,25 +163,55 @@ describe('ERP sale repository MySQL integration', () => {
         actingAccountRole: 'admin' as const,
         reversedAt,
       });
-      const [stored] = await database.select().from(invoiceReversals)
-        .where(eq(invoiceReversals.id, refunded.reversals[0]!.id));
-      return { data, stored: stored! };
+      return { data, completed, refund };
     };
 
     // Handed back while the till that sold it is still open: the same shift.
     const inside = await refundOwnInvoice(new Date('2026-08-03T11:36:00.000Z'));
-    expect(inside.stored.cashierSessionId).toBe(inside.data.cashierSessionId);
+    const [stored] = await database.select().from(invoiceReversals)
+      .where(eq(invoiceReversals.id, (await inside.refund).reversals[0]!.id));
+    expect(stored!.cashierSessionId).toBe(inside.data.cashierSessionId);
 
-    // A day later that shift has run past its sixteen hours and no till is open,
-    // so the refund belongs to no shift rather than to a stale one.
+    // A day later that shift has run past its sixteen hours and no till is open.
+    // Money handed back then would leave a drawer nobody counts, so it waits.
     const outside = await refundOwnInvoice(new Date('2026-08-05T09:00:00.000Z'));
-    expect(outside.stored.cashierSessionId).toBeNull();
+    await expect(outside.refund).rejects.toMatchObject({ code: 'CASHIER_SESSION_NOT_OPEN' });
+    expect(await database.select().from(invoiceReversals)
+      .where(eq(invoiceReversals.invoiceId, outside.completed.id))).toHaveLength(0);
+  });
+
+  it('needs an open shift even when the refund only clears what the client owes', async () => {
+    const data = await fixture();
+    const repository = createDrizzleSaleRepository(database, createErpAuditCapability());
+    const sale = operation(data, crypto.randomUUID());
+    sale.input.lines = [{ itemType: 'product', productId: data.productId, quantity: 2, employeeId: data.employeeId }];
+    sale.input.discount = undefined;
+    sale.input.tax = undefined;
+    sale.input.payments = [{ method: 'cash', amount: '40.00' }];
+    const completed = await repository.complete(sale);
+
+    // 60 is still owed, so returning one unit (50) hands no money back at all.
+    await expect(repository.reverse({
+      type: 'refund',
+      invoiceId: completed.id,
+      input: {
+        branchId: data.branchId,
+        idempotencyKey: crypto.randomUUID(),
+        reason: 'Debt only',
+        lines: [{ ...(completed.lines[0]!.batches?.length ? { batches: [{ batchId: completed.lines[0]!.batches[0]!.batchId, quantity: `${1}.000` }] } : {}), invoiceLineId: completed.lines[0]!.id, quantity: 1 }],
+        payments: [],
+      },
+      actingAccountId: data.adminAccountId,
+      actingAccountRole: 'admin',
+      reversedAt: new Date('2026-08-05T09:00:00.000Z'),
+    })).rejects.toMatchObject({ code: 'CASHIER_SESSION_NOT_OPEN' });
   });
 
   it('hands the money back on a method the sale never used', async () => {
     const data = await fixture();
     const repository = createDrizzleSaleRepository(database, createErpAuditCapability());
     const completed = await repository.complete(operation(data, crypto.randomUUID()));
+    await openShiftAt(database, { ...data, at: new Date('2026-08-04T09:00:00.000Z') });
 
     const refunded = await repository.reverse({
       type: 'refund',
@@ -213,6 +245,7 @@ describe('ERP sale repository MySQL integration', () => {
     const data = await fixture();
     const repository = createDrizzleSaleRepository(database, createErpAuditCapability());
     const completed = await repository.complete(operation(data, crypto.randomUUID()));
+    await openShiftAt(database, { ...data, at: new Date('2026-08-04T09:00:00.000Z') });
     const [cashPayment] = await database.select().from(invoicePayments)
       .where(eq(invoicePayments.invoiceId, completed.id));
 
@@ -251,6 +284,7 @@ describe('ERP sale repository MySQL integration', () => {
       { method: 'visa', amount: '70.00' },
     ];
     const completed = await repository.complete(sale);
+    await openShiftAt(database, { ...data, at: new Date('2026-08-04T09:00:00.000Z') });
 
     const refunded = await repository.reverse({
       type: 'refund',
@@ -342,6 +376,7 @@ describe('ERP sale repository MySQL integration', () => {
       { method: 'visa', amount: '70.00' },
     ];
     const completed = await repository.complete(sale);
+    await openShiftAt(database, { ...data, at: new Date('2026-08-04T09:00:00.000Z') });
     const refund = (key: string, method: 'cash' | 'visa', amount: string) => repository.reverse({
       type: 'refund',
       invoiceId: completed.id,

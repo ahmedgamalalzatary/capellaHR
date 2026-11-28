@@ -274,9 +274,8 @@ export const createSaleRepositoryReversals = (
 
 const beforeState = await hydrateInvoice(transaction, original.id);
           // The money goes back out of whichever till is open now, which is not the
-          // till that sold the invoice. An admin may refund days later with no
-          // till open at all, and a shift past its sixteen hours is spent whether
-          // or not the sweep has written the close, so both leave this null.
+          // till that sold the invoice. A shift past its sixteen hours is spent
+          // whether or not the sweep has written the close, so it does not count.
           const payingSession = (await transaction.select({ id: cashierSessions.id })
             .from(cashierSessions).where(and(
               eq(cashierSessions.branchId, original.branchId),
@@ -286,11 +285,11 @@ const beforeState = await hydrateInvoice(transaction, original.id);
                 new Date(operation.reversedAt.getTime() - CASHIER_SESSION_MAX_DURATION_MS),
               ),
             )).limit(1))[0];
-          // A void is only valid on the sale's own Cairo day, so it is always a
-          // correction at the till: handing that money back with no drawer open
-          // would take it out of a branch nobody is counting. A refund may
-          // legitimately land days later with no till open, so it stays allowed.
-          if (operation.type === 'void' && cashPayoutCents > 0n && !payingSession) {
+          // Handing money back with no drawer open would take it out of a branch
+          // nobody is counting, so a refund always waits for an open shift, even
+          // one that only clears debt, to keep every refund on a shift report.
+          // A void that moves no money stays a pure correction and needs none.
+          if (!payingSession && (operation.type === 'refund' || cashPayoutCents > 0n)) {
             throw new SaleError('CASHIER_SESSION_NOT_OPEN');
           }
 
