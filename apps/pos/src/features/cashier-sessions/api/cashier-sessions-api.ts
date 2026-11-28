@@ -1,4 +1,6 @@
 import type {
+  AdminOpenCashierSessionInput,
+  CashierSessionBranchCashierDto,
   CashierSessionDetailDto,
   CashierSessionDto,
   CashierSessionReportDto,
@@ -24,8 +26,16 @@ export function getCurrentCashierSession(branchId?: number) {
   return api.get<CashierSession | null>(`/erp/cashier-sessions/current${query}`);
 }
 
-export function openCashierSession() {
-  return api.post<CashierSession>('/erp/cashier-sessions/open');
+/** A Cashier opens their own branch; an Admin names the branch to open it for. */
+export function openCashierSession(input?: AdminOpenCashierSessionInput) {
+  return input
+    ? api.post<CashierSession>('/erp/cashier-sessions/open', input)
+    : api.post<CashierSession>('/erp/cashier-sessions/open');
+}
+
+/** Each branch with the one cashier login an Admin-opened shift would belong to. */
+export function listBranchCashiers() {
+  return api.get<CashierSessionBranchCashierDto[]>('/erp/cashier-sessions/branch-cashiers');
 }
 
 export function closeCashierSession() {

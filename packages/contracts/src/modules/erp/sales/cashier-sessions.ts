@@ -24,6 +24,22 @@ export const cashierSessionParamsSchema = z.object({
   sessionId: coercedMysqlIntSchema,
 }).strict();
 
+/** An Admin opens a shift for one branch; it belongs to that branch's cashier login. */
+export const adminOpenCashierSessionSchema = z.object({
+  branchId: positiveMysqlIntSchema,
+}).strict();
+
+/** A branch an Admin may open a shift for, with the one cashier login that will own it. */
+export const cashierSessionBranchCashierSchema = z.object({
+  branchId: positiveMysqlIntSchema,
+  branchName: z.string().min(1).max(255),
+  cashierAccountId: positiveMysqlIntSchema,
+  cashierUsername: z.string().min(1).max(255),
+}).strict();
+
+export type AdminOpenCashierSessionInput = z.infer<typeof adminOpenCashierSessionSchema>;
+export type CashierSessionBranchCashierDto = z.infer<typeof cashierSessionBranchCashierSchema>;
+
 export const recoveryCloseCashierSessionSchema = z.object({
   reason: z.string().trim()
     .min(1, 'سبب الإغلاق الاستثنائي مطلوب')

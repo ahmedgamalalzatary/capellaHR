@@ -169,6 +169,44 @@ describe('ERP Cashier-session repository', () => {
     expect(audit[0]).toMatchObject({ action: 'open', actorType: 'system' });
   });
 
+  it('finds each branch cashier and records the Admin who opened a shift for one', async () => {
+    const data = await fixture();
+    const repo = repository();
+
+    await expect(repo.findBranchCashier(data.branchId))
+      .resolves.toEqual({ accountId: data.first.accountId, username: data.first.username });
+    expect(await repo.listBranchCashiers()).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        branchId: data.branchId,
+        cashierAccountId: data.first.accountId,
+        cashierUsername: data.first.username,
+      }),
+      expect.objectContaining({ branchId: data.second.branchId, cashierAccountId: data.second.accountId }),
+    ]));
+
+    // A deactivated login no longer owns its branch's shifts.
+    await database.update(accounts).set({ active: false })
+      .where(eq(accounts.id, data.second.accountId));
+    await expect(repo.findBranchCashier(data.second.branchId)).resolves.toBeNull();
+    expect((await repo.listBranchCashiers()).map(({ branchId }: { branchId: number }) => branchId))
+      .not.toContain(data.second.branchId);
+
+    const result = await repo.open({
+      branchId: data.branchId,
+      openedByAccountId: data.first.accountId,
+      openedAt: now,
+      actingAccountId: 42,
+    });
+    expect(result.session.openedByAccountId).toBe(data.first.accountId);
+    const [audit] = await database.select().from(auditEvents).where(and(
+      eq(auditEvents.module, 'erp_cashier_sessions'),
+      eq(auditEvents.entityId, String(result.session.id)),
+    ));
+    expect(audit!.relatedIds).toMatchObject({
+      openedByAccountId: String(data.first.accountId), actingAccountId: '42',
+    });
+  });
+
   it('ends an expired shift at its own limit, signs the till out, and leaves fresh ones open', async () => {
     const data = await fixture();
     const repo = repository();

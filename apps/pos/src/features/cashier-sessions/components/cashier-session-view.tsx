@@ -24,6 +24,7 @@ import {
   recoveryCloseCashierSession,
 } from '../api/cashier-sessions-api';
 import { cashierSessionQueryKeys } from '../query-keys';
+import { AdminOpenShiftDialog } from './admin-open-shift-dialog';
 import { RecoveryCloseDialog } from './recovery-close-dialog';
 import { ShiftHistoryView } from './shift-history-view';
 import { cashLeftInDrawer, formatShiftMoney, ShiftMoney } from './shift-money';
@@ -90,8 +91,16 @@ export function CashierSessionView() {
   });
 
   const openMutation = useMutation({
-    mutationFn: openCashierSession,
-    onSuccess: (openedSession) => { setConfirmOpen(false); queryClient.setQueryData(currentKey, openedSession); notifySuccess('تم فتح الوردية.'); },
+    mutationFn: (input?: { branchId: number }) => openCashierSession(input),
+    onSuccess: (openedSession) => {
+      setConfirmOpen(false);
+      // An Admin may open a branch other than the one on screen; cache it under its own.
+      queryClient.setQueryData(
+        cashierSessionQueryKeys.current(isAdmin ? openedSession.branchId : undefined),
+        openedSession,
+      );
+      notifySuccess('تم فتح الوردية.');
+    },
     onError: async (error: unknown) => {
       if (error instanceof ApiError && error.code === 'ERP_CASHIER_SESSION_ALREADY_OPEN') {
         await currentQuery.refetch();
@@ -161,7 +170,7 @@ export function CashierSessionView() {
               بيع جديد
             </Link>
           ),
-        } : isCashier && session === null ? {
+        } : (isCashier || (isAdmin && selectedBranchId !== undefined)) && session === null ? {
           actions: (
             <Button size="lg" disabled={openMutation.isPending} onClick={() => setConfirmOpen(true)}>
               <LockOpen className="size-5" aria-hidden />
@@ -251,7 +260,7 @@ export function CashierSessionView() {
         <Card className="shadow-card">
           <EmptyState
             title="لا توجد وردية مفتوحة"
-            description={isCashier ? 'افتح ورديتك من الزر أعلى الصفحة قبل بدء عمليات البيع.' : 'لا توجد وردية مفتوحة لهذا الفرع.'}
+            description={isCashier ? 'افتح ورديتك من الزر أعلى الصفحة قبل بدء عمليات البيع.' : 'لا توجد وردية مفتوحة لهذا الفرع. يمكنك فتحها باسم كاشير الفرع من الزر أعلى الصفحة.'}
           />
           {actionError ? (
             <FieldError className="px-5 pb-4 text-center">{actionError}</FieldError>
@@ -266,7 +275,15 @@ export function CashierSessionView() {
         />
       )}
 
-      {confirmOpen ? (
+      {confirmOpen && isAdmin && selectedBranchId !== undefined ? (
+        <AdminOpenShiftDialog
+          defaultBranchId={selectedBranchId}
+          pending={openMutation.isPending}
+          serverError={errorMessage(openMutation.error)}
+          onConfirm={(branchId) => openMutation.mutate({ branchId })}
+          onCancel={() => { if (!openMutation.isPending) { openMutation.reset(); setConfirmOpen(false); } }}
+        />
+      ) : confirmOpen ? (
         <ConfirmDialog
           title="فتح الوردية"
           description={(
@@ -281,7 +298,7 @@ export function CashierSessionView() {
           )}
           confirmLabel="تأكيد فتح الوردية"
           pending={openMutation.isPending}
-          onConfirm={() => openMutation.mutate()}
+          onConfirm={() => openMutation.mutate(undefined)}
           onCancel={() => { if (!openMutation.isPending) { openMutation.reset(); setConfirmOpen(false); } }}
         />
       ) : null}

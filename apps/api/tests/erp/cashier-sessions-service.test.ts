@@ -36,6 +36,12 @@ const setup = () => {
       session,
     })),
     findOpenByBranch: vi.fn<CashierSessionRepository['findOpenByBranch']>(async () => session),
+    findBranchCashier: vi.fn<CashierSessionRepository['findBranchCashier']>(async () => ({
+      accountId: 8, username: 'cashier.one',
+    })),
+    listBranchCashiers: vi.fn<CashierSessionRepository['listBranchCashiers']>(async () => [
+      { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 8, cashierUsername: 'cashier.one' },
+    ]),
     close: vi.fn<CashierSessionRepository['close']>(async () => ({
       kind: 'success' as const,
       session: {
@@ -100,18 +106,53 @@ describe('ERP Cashier-session service', () => {
     });
   });
 
-  it('rejects Admin normal opening and closing', async () => {
+  it('rejects Admin normal closing', async () => {
     const { repository, service } = setup();
     const admin = { role: 'admin' as const, accountId: 1 };
 
-    await expect(service.open(admin)).rejects.toMatchObject({
-      code: 'ERP_CASHIER_SESSION_CASHIER_REQUIRED',
-    });
     await expect(service.close(admin)).rejects.toMatchObject({
       code: 'ERP_CASHIER_SESSION_CASHIER_REQUIRED',
     });
-    expect(repository.open).not.toHaveBeenCalled();
     expect(repository.close).not.toHaveBeenCalled();
+  });
+
+  it('lets an Admin open a shift for the chosen branch, owned by that branch cashier', async () => {
+    const { repository, resolveBranchContext, service } = setup();
+    const admin = { role: 'admin' as const, accountId: 1 };
+
+    await expect(service.open(admin, { branchId: 4 })).resolves.toEqual(session);
+    expect(resolveBranchContext).toHaveBeenCalledWith(admin, 4);
+    expect(repository.findBranchCashier).toHaveBeenCalledWith(4);
+    // The till belongs to the branch cashier, so they can sell on it and close it.
+    expect(repository.open).toHaveBeenCalledWith({
+      branchId: 4,
+      openedByAccountId: 8,
+      openedAt: now,
+      actingAccountId: 1,
+    });
+  });
+
+  it('refuses an Admin open with no branch, or for a branch with no cashier login', async () => {
+    const { repository, service } = setup();
+    const admin = { role: 'admin' as const, accountId: 1 };
+
+    await expect(service.open(admin)).rejects.toMatchObject({ code: 'ERP_BRANCH_REQUIRED' });
+    repository.findBranchCashier.mockResolvedValueOnce(null);
+    await expect(service.open(admin, { branchId: 4 })).rejects.toMatchObject({
+      code: 'ERP_CASHIER_SESSION_NO_BRANCH_CASHIER',
+    });
+    expect(repository.open).not.toHaveBeenCalled();
+  });
+
+  it('lists each branch with its cashier for the Admin open choice only', async () => {
+    const { repository, service } = setup();
+
+    await expect(service.branchCashiers({ role: 'admin', accountId: 1 })).resolves.toEqual([
+      { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 8, cashierUsername: 'cashier.one' },
+    ]);
+    await expect(service.branchCashiers({ role: 'cashier', accountId: 8, branchId: 3 }))
+      .rejects.toMatchObject({ code: 'ERP_CASHIER_SESSION_ADMIN_REQUIRED' });
+    expect(repository.listBranchCashiers).toHaveBeenCalledTimes(1);
   });
 
   it('returns the open session for a Cashier branch or an Admin-selected branch', async () => {

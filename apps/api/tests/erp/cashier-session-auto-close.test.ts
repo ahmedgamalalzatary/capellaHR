@@ -24,6 +24,8 @@ const setup = (current: typeof session | null = session) => {
   const repository = {
     open: vi.fn<CashierSessionRepository['open']>(async () => ({ kind: 'success', session })),
     findOpenByBranch: vi.fn<CashierSessionRepository['findOpenByBranch']>(async () => current),
+    findBranchCashier: vi.fn(async () => ({ accountId: 8, username: 'cashier.one' })),
+    listBranchCashiers: vi.fn(async () => []),
     close: vi.fn<CashierSessionRepository['close']>(async () => ({
       kind: 'success' as const,
       session: { ...session, closedAt: now, closedByAccountId: 8, closedByUsername: 'cashier.one' },

@@ -11,6 +11,16 @@ describe('ERP Cashier-session contracts', () => {
       .toBe(false);
   });
 
+  it('requires the branch an Admin opens a shift for and nothing else', () => {
+    expect(contracts.adminOpenCashierSessionSchema.parse({ branchId: 4 })).toEqual({ branchId: 4 });
+    expect(contracts.adminOpenCashierSessionSchema.safeParse({}).success).toBe(false);
+    expect(contracts.adminOpenCashierSessionSchema.safeParse({ branchId: 'main' }).success).toBe(false);
+    // The owner is always the branch cashier, so the request cannot name one.
+    expect(contracts.adminOpenCashierSessionSchema.safeParse({
+      branchId: 4, openedByAccountId: 9,
+    }).success).toBe(false);
+  });
+
   it('requires a trimmed recovery reason and caps it at 1000 characters', () => {
     expect(contracts.recoveryCloseCashierSessionSchema.parse({ reason: '  انقطاع الجهاز  ' }))
       .toEqual({ reason: 'انقطاع الجهاز' });

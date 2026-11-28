@@ -1,4 +1,5 @@
 import {
+  adminOpenCashierSessionSchema,
   cashierSessionCurrentQuerySchema,
   cashierSessionListQuerySchema,
   cashierSessionParamsSchema,
@@ -93,9 +94,22 @@ const handleError = (error: unknown, response: Response, next: NextFunction) => 
 export const createCashierSessionsRouter = (service: CashierSessionService) => {
   const router = Router();
 
-  router.post('/open', async (_request, response, next) => {
+  router.post('/open', async (request, response, next) => {
     try {
-      response.status(201).json({ data: await service.open(actorFrom(response)) });
+      const actor = actorFrom(response);
+      // A Cashier's branch is their login's own, so only an Admin's body counts.
+      const session = actor.role === 'admin'
+        ? await service.open(actor, adminOpenCashierSessionSchema.parse(request.body ?? {}))
+        : await service.open(actor);
+      response.status(201).json({ data: session });
+    } catch (error) {
+      handleError(error, response, next);
+    }
+  });
+
+  router.get('/branch-cashiers', async (_request, response, next) => {
+    try {
+      response.json({ data: await service.branchCashiers(actorFrom(response)) });
     } catch (error) {
       handleError(error, response, next);
     }

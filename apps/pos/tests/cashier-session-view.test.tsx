@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-import { ApiError } from '../src/lib/api/client';
+import { ApiError, api } from '../src/lib/api/client';
 
 const mocks = vi.hoisted(() => ({
   push: vi.fn(),
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   closeCashierSession: vi.fn(),
   recoveryCloseCashierSession: vi.fn(),
   listCashierSessionBranches: vi.fn(),
+  listBranchCashiers: vi.fn(),
   getCashierSessionSummary: vi.fn(),
   listCashierSessions: vi.fn(),
 }));
@@ -33,6 +34,7 @@ vi.mock('../src/features/cashier-sessions/api/cashier-sessions-api', async (impo
   closeCashierSession: mocks.closeCashierSession,
   recoveryCloseCashierSession: mocks.recoveryCloseCashierSession,
   listCashierSessionBranches: mocks.listCashierSessionBranches,
+  listBranchCashiers: mocks.listBranchCashiers,
   getCashierSessionSummary: mocks.getCashierSessionSummary,
   listCashierSessions: mocks.listCashierSessions,
 }));
@@ -105,6 +107,10 @@ beforeEach(() => {
     items: [],
     meta: { page: 1, pageSize: 10, total: 0, totalPages: 0 },
   });
+  mocks.listBranchCashiers.mockResolvedValue([
+    { branchId: 3, branchName: 'الفرع الرئيسي', cashierAccountId: 8, cashierUsername: 'cashier.one' },
+    { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 9, cashierUsername: 'cashier.maadi' },
+  ]);
   mocks.listCashierSessionBranches.mockResolvedValue(pageOf([
     { id: 3, name: 'الفرع الرئيسي' },
     { id: 4, name: 'فرع المعادي' },
@@ -329,7 +335,55 @@ describe('CashierSessionView', () => {
   const asAdminOnBranch = () => {
     mocks.getSession.mockResolvedValue({ actor: { type: 'admin' } });
     sessionStorage.setItem('capella:pos-admin-branch', '3');
+    // The shared branch list the top bar and the open dialog read.
+    vi.spyOn(api, 'getPage').mockResolvedValue(pageOf([
+      { id: 3, name: 'الفرع الرئيسي' },
+      { id: 4, name: 'فرع المعادي' },
+    ]));
   };
+
+  test('lets an Admin open a shift for the top-bar branch, owned by its cashier', async () => {
+    asAdminOnBranch();
+    renderView();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'فتح الوردية' }));
+    const dialog = await screen.findByRole('dialog', { name: 'فتح الوردية' });
+    const branch = await within(dialog).findByRole('combobox', { name: 'الفرع' });
+    expect((branch as HTMLSelectElement).value).toBe('3');
+    expect(within(dialog).getByText('cashier.one')).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد فتح الوردية' }));
+    await waitFor(() => expect(mocks.openCashierSession).toHaveBeenCalledWith({ branchId: 3 }));
+  });
+
+  test('lets an Admin choose another branch and shows that branch cashier', async () => {
+    asAdminOnBranch();
+    renderView();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'فتح الوردية' }));
+    const dialog = await screen.findByRole('dialog', { name: 'فتح الوردية' });
+    fireEvent.change(await within(dialog).findByRole('combobox', { name: 'الفرع' }), {
+      target: { value: '4' },
+    });
+    expect(within(dialog).getByText('cashier.maadi')).toBeDefined();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'تأكيد فتح الوردية' }));
+    await waitFor(() => expect(mocks.openCashierSession).toHaveBeenCalledWith({ branchId: 4 }));
+  });
+
+  test('tells an Admin a branch without a cashier login cannot take a shift', async () => {
+    asAdminOnBranch();
+    mocks.listBranchCashiers.mockResolvedValue([
+      { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 9, cashierUsername: 'cashier.maadi' },
+    ]);
+    renderView();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'فتح الوردية' }));
+    const dialog = await screen.findByRole('dialog', { name: 'فتح الوردية' });
+    expect(await within(dialog).findByText('لا يوجد حساب كاشير نشط لهذا الفرع.')).toBeDefined();
+    expect((within(dialog).getByRole('button', { name: 'تأكيد فتح الوردية' }) as HTMLButtonElement).disabled)
+      .toBe(true);
+  });
 
   test('lets an Admin select a branch and recovery-close with a trimmed mandatory reason', async () => {
     asAdminOnBranch();

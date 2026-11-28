@@ -552,7 +552,7 @@ export const createDrizzleCashierSessionRepository = (
     }));
   },
 
-  async open(input) {
+  async open({ actingAccountId, ...input }) {
     try {
       return await database.transaction(async (transaction) => {
         const inserted = await transaction.insert(cashierSessions).values(input);
@@ -567,6 +567,8 @@ export const createDrizzleCashierSessionRepository = (
           relatedIds: {
             branchId: input.branchId,
             openedByAccountId: input.openedByAccountId,
+            // Present only when an Admin opened the shift for the branch cashier.
+            ...(actingAccountId === undefined ? {} : { actingAccountId }),
           },
           createdAt: input.openedAt,
         });
@@ -582,6 +584,23 @@ export const createDrizzleCashierSessionRepository = (
 
   findOpenByBranch(branchId) {
     return findOpenByBranch(database, branchId);
+  },
+
+  async findBranchCashier(branchId) {
+    return (await database.select({ accountId: accounts.id, username: accounts.username })
+      .from(accounts).where(eq(accounts.activeCashierBranch, branchId)).limit(1))[0] ?? null;
+  },
+
+  listBranchCashiers() {
+    // `active_cashier_branch` is set only on a branch's one active cashier login.
+    return database.select({
+      branchId: branches.id,
+      branchName: branches.name,
+      cashierAccountId: accounts.id,
+      cashierUsername: accounts.username,
+    }).from(accounts)
+      .innerJoin(branches, eq(branches.id, accounts.activeCashierBranch))
+      .orderBy(asc(branches.name));
   },
 
   bookingMoney(sessionId) {

@@ -1,4 +1,4 @@
-import type { ErpBranchContext } from '../branch-context.js';
+import { ErpBranchContextError, type ErpBranchContext } from '../branch-context.js';
 import type { ErpAccountIdentity } from '../hr-capabilities.js';
 
 /**
@@ -106,6 +106,13 @@ export type CashierSessionInvoiceRecord = {
   soldAt: Date;
 };
 
+export type CashierSessionBranchCashierRecord = {
+  branchId: number;
+  branchName: string;
+  cashierAccountId: number;
+  cashierUsername: string;
+};
+
 export interface CashierSessionListQueryInput {
   page: number;
   pageSize: number;
@@ -146,11 +153,16 @@ export interface CashierSessionRepository {
     branchId: number;
     openedByAccountId: number;
     openedAt: Date;
+    /** The Admin who opened the shift for the branch cashier, kept in the audit trail. */
+    actingAccountId?: number;
   }): Promise<
     | { kind: 'success'; session: CashierSessionRecord }
     | { kind: 'already_open'; session: CashierSessionRecord }
   >;
   findOpenByBranch(branchId: number): Promise<CashierSessionRecord | null>;
+  /** The branch's one active cashier login, the account every shift there belongs to. */
+  findBranchCashier(branchId: number): Promise<{ accountId: number; username: string } | null>;
+  listBranchCashiers(): Promise<CashierSessionBranchCashierRecord[]>;
   close(input: {
     branchId: number;
     closedByAccountId: number;
@@ -183,6 +195,7 @@ export type CashierSessionErrorCode =
   | 'ERP_CASHIER_SESSION_CASHIER_REQUIRED'
   | 'ERP_CASHIER_SESSION_ADMIN_REQUIRED'
   | 'ERP_CASHIER_SESSION_ALREADY_OPEN'
+  | 'ERP_CASHIER_SESSION_NO_BRANCH_CASHIER'
   | 'ERP_CASHIER_SESSION_NOT_OPEN'
   | 'ERP_CASHIER_SESSION_NOT_OWNER'
   | 'ERP_CASHIER_SESSION_NOT_FOUND'
@@ -323,15 +336,33 @@ export const createCashierSessionService = (dependencies: {
       return { summary, ...accounting, netByMethod };
     },
 
-    async open(actor: ErpAccountIdentity) {
-      const cashier = requireCashier(actor);
-      const context = await dependencies.resolveBranchContext(cashier, undefined);
+    async open(actor: ErpAccountIdentity, input?: { branchId?: number }) {
+      let opening: { branchId: number; openedByAccountId: number; actingAccountId?: number };
+      if (actor.role === 'admin') {
+        if (input?.branchId === undefined) {
+          throw new ErpBranchContextError('ERP_BRANCH_REQUIRED', 'يجب اختيار الفرع');
+        }
+        const context = await dependencies.resolveBranchContext(actor, input.branchId);
+        // A shift always belongs to the branch cashier, so the cashier sells on
+        // it and closes it as if they had opened it; the Admin is the audit actor.
+        const cashier = await dependencies.repository.findBranchCashier(context.branchId);
+        if (!cashier) {
+          throw new CashierSessionError(
+            'ERP_CASHIER_SESSION_NO_BRANCH_CASHIER',
+            'لا يوجد حساب كاشير نشط لهذا الفرع',
+          );
+        }
+        opening = {
+          branchId: context.branchId,
+          openedByAccountId: cashier.accountId,
+          actingAccountId: actor.accountId,
+        };
+      } else {
+        const context = await dependencies.resolveBranchContext(actor, undefined);
+        opening = { branchId: context.branchId, openedByAccountId: context.accountId };
+      }
       await closeExpired();
-      const result = await dependencies.repository.open({
-        branchId: context.branchId,
-        openedByAccountId: context.accountId,
-        openedAt: now(),
-      });
+      const result = await dependencies.repository.open({ ...opening, openedAt: now() });
       if (result.kind === 'already_open') {
         throw new CashierSessionError(
           'ERP_CASHIER_SESSION_ALREADY_OPEN',
@@ -339,6 +370,16 @@ export const createCashierSessionService = (dependencies: {
         );
       }
       return result.session;
+    },
+
+    async branchCashiers(actor: ErpAccountIdentity) {
+      if (actor.role !== 'admin') {
+        throw new CashierSessionError(
+          'ERP_CASHIER_SESSION_ADMIN_REQUIRED',
+          'فتح وردية لفرع آخر متاح للمسؤول فقط',
+        );
+      }
+      return dependencies.repository.listBranchCashiers();
     },
 
     async current(actor: ErpAccountIdentity, requestedBranchId?: number) {

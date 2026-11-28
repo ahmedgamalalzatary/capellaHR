@@ -53,6 +53,9 @@ const setup = () => {
   const service = {
     closeExpired: vi.fn(async () => []),
     open: vi.fn(async () => session),
+    branchCashiers: vi.fn(async () => [
+      { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 8, cashierUsername: 'cashier.one' },
+    ]),
     current: vi.fn(async () => session),
     close: vi.fn(async () => ({
       ...session,
@@ -124,6 +127,56 @@ describe('ERP Cashier-session routes', () => {
       accountId: 8,
       branchId: 3,
     });
+  });
+
+  it('opens an Admin shift for the branch named in the body', async () => {
+    const { app, service } = setup();
+    const response = await request(app)
+      .post('/api/v1/erp/cashier-sessions/open')
+      .set('Cookie', 'capella_session=admin')
+      .send({ branchId: 4 });
+
+    expect(response.status).toBe(201);
+    expect(service.open).toHaveBeenCalledWith({ role: 'admin', accountId: 1 }, { branchId: 4 });
+  });
+
+  it('rejects an Admin open whose branch is not a valid identifier', async () => {
+    const { app, service } = setup();
+    const response = await request(app)
+      .post('/api/v1/erp/cashier-sessions/open')
+      .set('Cookie', 'capella_session=admin')
+      .send({ branchId: 'main' });
+
+    expect(response.status).toBe(400);
+    expect(service.open).not.toHaveBeenCalled();
+  });
+
+  it('answers a branch without a cashier login with a conflict', async () => {
+    const { app, service } = setup();
+    service.open.mockRejectedValueOnce(new CashierSessionError(
+      'ERP_CASHIER_SESSION_NO_BRANCH_CASHIER',
+      'لا يوجد حساب كاشير لهذا الفرع',
+    ));
+    const response = await request(app)
+      .post('/api/v1/erp/cashier-sessions/open')
+      .set('Cookie', 'capella_session=admin')
+      .send({ branchId: 4 });
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('ERP_CASHIER_SESSION_NO_BRANCH_CASHIER');
+  });
+
+  it('lists the branch cashiers the Admin can open a shift for', async () => {
+    const { app, service } = setup();
+    const response = await request(app)
+      .get('/api/v1/erp/cashier-sessions/branch-cashiers')
+      .set('Cookie', 'capella_session=admin');
+
+    expect(response.status).toBe(200);
+    expect(response.body.data).toEqual([
+      { branchId: 4, branchName: 'فرع المعادي', cashierAccountId: 8, cashierUsername: 'cashier.one' },
+    ]);
+    expect(service.branchCashiers).toHaveBeenCalledWith({ role: 'admin', accountId: 1 });
   });
 
   it('reads a Cashier branch implicitly and an Admin-selected branch explicitly', async () => {
