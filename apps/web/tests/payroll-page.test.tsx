@@ -62,7 +62,11 @@ const payroll = {
   fullMonthWorkdays: 26,
   requiredMinutes: 12480,
   overtimeMinutes: 60,
-  shortageMinutes: 20,
+  shortageMinutes: 980,
+  absenceMinutes: 960,
+  absenceDeductionAmount: '35.00',
+  workShortageMinutes: 20,
+  workShortageDeductionAmount: '15.00',
   commissionPaidAmount: '0.00',
   commissionCarryAmount: '0.00',
   attendanceSummary: {
@@ -267,6 +271,31 @@ describe('PayrollView', () => {
     expect(valueOf('الحضور حتى تاريخ')).toBe('2026-06-10');
     expect(desktop().getByText(/مؤقت.*الانصراف/)).toBeDefined();
     expect(desktop().getByText('خصومات الحضور')).toBeDefined();
+  });
+
+  test('breaks the attendance deduction into absent days and short hours above their total', async () => {
+    renderView();
+    await screen.findByText('أحمد جمال');
+    chooseAction('أحمد جمال', 'التفاصيل');
+    const valueOf = (label: string) => desktop().getByText(label).parentElement?.querySelector('dd')?.textContent;
+    expect(valueOf('ساعات الوقت الإضافي')).toBe('1:00');
+    expect(valueOf('قيمة الوقت الإضافي')).toMatch(/150\.00/);
+    expect(valueOf('ساعات أيام الغياب')).toBe('16:00');
+    expect(valueOf('قيمة أيام الغياب')).toMatch(/35\.00/);
+    expect(valueOf('ساعات العجز')).toBe('0:20');
+    expect(valueOf('قيمة ساعات العجز')).toMatch(/15\.00/);
+    expect(valueOf('خصومات الحضور')).toMatch(/50\.00/);
+
+    const labels = desktop().getAllByRole('term').map((term) => term.textContent);
+    const total = labels.indexOf('خصومات الحضور');
+    expect(labels.slice(total - 4, total + 1)).toEqual([
+      'ساعات أيام الغياب', 'قيمة أيام الغياب', 'ساعات العجز', 'قيمة ساعات العجز', 'خصومات الحضور',
+    ]);
+    expect(labels.indexOf('قيمة الوقت الإضافي')).toBe(labels.indexOf('ساعات الوقت الإضافي') + 1);
+    // The old overtime and shortage rows are replaced, not repeated.
+    expect(desktop().queryByText('مبلغ الوقت الإضافي')).toBeNull();
+    expect(desktop().queryByText('دقائق الوقت الإضافي')).toBeNull();
+    expect(desktop().queryByText('دقائق العجز')).toBeNull();
   });
 
   test('labels reconstructed older attendance summaries', async () => {
@@ -622,7 +651,7 @@ describe('PayrollView', () => {
     const table = sheet!.querySelector('table');
     expect(table).not.toBeNull();
     const rows = table!.querySelectorAll('tbody tr');
-    expect(rows.length).toBe(26);
+    expect(rows.length).toBe(29);
     expect(sheet!.textContent).toContain('ساعات الحضور الفعلية');
     expect(sheet!.textContent).toContain('75:00');
     expect(sheet!.textContent).toContain('أيام الغياب بدون إذن');

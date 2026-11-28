@@ -39,6 +39,11 @@ export type PayrollRecord = {
   requiredMinutes: number;
   overtimeMinutes: number;
   shortageMinutes: number;
+  /** The absent-day part of `shortageMinutes`; the rest is hours short on days worked. */
+  absenceMinutes: number;
+  absenceDeductionAmount: string;
+  workShortageMinutes: number;
+  workShortageDeductionAmount: string;
   attendanceSummary?: PayrollAttendanceSummary | null;
   finalizedAt: Date | null;
 };
@@ -49,6 +54,8 @@ type PayrollAttendanceFacts = {
   requiredMinutes: number;
   overtimeMinutes: number;
   shortageMinutes: number;
+  /** The absent-day part of `shortageMinutes`; none when left out. */
+  absenceMinutes?: number;
   attendanceSummary?: PayrollAttendanceSummary;
 };
 export type PayrollTransactionContext = unknown;

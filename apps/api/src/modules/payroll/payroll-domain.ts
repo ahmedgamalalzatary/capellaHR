@@ -133,6 +133,38 @@ export const calculatePayroll = (input: PayrollCalculationInput) => {
   };
 };
 
+/**
+ * Splits the attendance deduction into the absent days and the hours short on days
+ * worked. Absent days are priced at the same per-minute rate as the total, and the
+ * short hours take the rest, so the two always add up to the stored deduction to
+ * the cent. `absenceMinutes` already counts an absence without permission twice.
+ */
+export const splitAttendanceDeduction = (input: {
+  baseSalary: string;
+  fullMonthWorkdays: number;
+  eligibleWorkdays: number;
+  requiredMinutes: number;
+  shortageMinutes: number;
+  absenceMinutes: number;
+  attendanceDeductionAmount: string;
+}) => {
+  const total = toCents(input.attendanceDeductionAmount);
+  const absenceMinutes = Math.min(input.absenceMinutes, input.shortageMinutes);
+  const priced = input.fullMonthWorkdays > 0 && input.requiredMinutes > 0
+    ? roundRatio(
+      toCents(input.baseSalary) * BigInt(input.eligibleWorkdays) * BigInt(absenceMinutes),
+      BigInt(input.fullMonthWorkdays) * BigInt(input.requiredMinutes),
+    )
+    : 0n;
+  const absence = priced < 0n ? 0n : priced > total ? total : priced;
+  return {
+    absenceMinutes,
+    absenceDeductionAmount: fromCents(absence),
+    workShortageMinutes: input.shortageMinutes - absenceMinutes,
+    workShortageDeductionAmount: fromCents(total - absence),
+  };
+};
+
 export const addPayrollMonths = (month: string, offset: number) => {
   const [year, monthNumber] = month.split('-').map(Number) as [number, number];
   const absolute = year * 12 + monthNumber - 1 + offset;

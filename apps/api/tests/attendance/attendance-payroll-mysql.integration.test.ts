@@ -11,6 +11,9 @@ import {
 } from '@capella/database/schema';
 import { eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/mysql2';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createPayrollModule } from '../../src/modules/payroll/index.js';
@@ -219,6 +222,7 @@ describe('MySQL-backed attendance payroll facts', () => {
         requiredMinutes: 12_000,
         overtimeMinutes: 20,
         shortageMinutes: 10_590,
+        absenceMinutes: 10_560,
         attendanceSummary: {
           monthRequiredMinutes: 12000, requiredMinutesThroughDate: 12000,
           workedMinutes: 1430, actualShortageMinutes: 10570, actualOvertimeMinutes: 0,
@@ -228,14 +232,22 @@ describe('MySQL-backed attendance payroll facts', () => {
       },
     });
     const payroll = createPayrollModule(database, { now: () => fixedNow, attendance: repo });
-    await expect(payroll.service.preview(employeeId, '2026-06')).resolves.toMatchObject({
+    const preview = await payroll.service.preview(employeeId, '2026-06');
+    expect(preview).toMatchObject({
       status: 'open',
       fullMonthWorkdays: 27,
       eligibleWorkdays: 25,
       requiredMinutes: 12_000,
       overtimeMinutes: 20,
       shortageMinutes: 10_590,
+      // 22 absent days of 480 minutes, and the 30 minutes left early on the 10th.
+      absenceMinutes: 10_560,
+      workShortageMinutes: 30,
     });
+    const cents = (amount: string) => Math.round(Number(amount) * 100);
+    expect(cents(preview.absenceDeductionAmount) + cents(preview.workShortageDeductionAmount))
+      .toBe(cents(preview.attendanceDeductionAmount));
+    expect(cents(preview.workShortageDeductionAmount)).toBeGreaterThan(0);
 
     const deniedResult = await database.insert(attendanceDeniedAttempts).values({
       eventType: 'check_in', claimedEmployeeCode: 42, employeeId,
@@ -321,6 +333,8 @@ describe('MySQL-backed attendance payroll facts', () => {
         requiredMinutes: 14_400,
         overtimeMinutes: 0,
         shortageMinutes: 1_440,
+        // Both days are absences; the one without permission counts twice.
+        absenceMinutes: 1_440,
         attendanceSummary: {
           monthRequiredMinutes: 14400, requiredMinutesThroughDate: 14400,
           workedMinutes: 13440, actualShortageMinutes: 960, actualOvertimeMinutes: 0,
@@ -422,12 +436,16 @@ describe('MySQL-backed attendance payroll facts', () => {
     const approved = await payroll.service.finalize(employeeId, '2026-06');
     expect(approved).toMatchObject({
       status: 'finalized', eligibleWorkdays: 2, requiredMinutes: 960, shortageMinutes: 960,
+      absenceMinutes: 960, workShortageMinutes: 0, workShortageDeductionAmount: '0.00',
       attendanceSummary: {
         monthRequiredMinutes: 960, requiredMinutesThroughDate: 960,
         workedMinutes: 0, absenceDaysWithPermission: 2, absenceDaysWithoutPermission: 0,
         asOfDate: '2026-06-30', provisional: false,
       },
     });
+    expect(approved.absenceDeductionAmount).toBe(approved.attendanceDeductionAmount);
+    expect((await database.select({ absenceMinutes: payrollMonths.absenceMinutes }).from(payrollMonths)
+      .where(eq(payrollMonths.id, approved.id)))[0]).toEqual({ absenceMinutes: 960 });
     expect(await database.select().from(attendanceDailyRecords)).toHaveLength(2);
     await database.update(employees).set({ shiftDurationMinutes: 600 }).where(eq(employees.id, employeeId));
     expect(await payroll.service.preview(employeeId, '2026-06')).toEqual(approved);
@@ -437,6 +455,37 @@ describe('MySQL-backed attendance payroll facts', () => {
       netSalary: approved.netSalary,
       attendanceSummary: { monthRequiredMinutes: 960, absenceDaysWithPermission: 2, reconstructed: true },
     });
+  });
+
+  it('backfills the absent part of payrolls approved before it was stored', async () => {
+    const { employeeId } = await createFixtures();
+    await database.update(employees).set({ createdAt: new Date('2026-06-29T06:00:00Z') })
+      .where(eq(employees.id, employeeId));
+    const payroll = createPayrollModule(database, { now: () => fixedNow, attendance: repository() });
+    const approved = await payroll.service.finalize(employeeId, '2026-06');
+    // One of the two absences turns out to be without permission, so it counts twice;
+    // the shortage the payroll charged stays the ceiling.
+    await database.update(attendanceDailyRecords).set({ withoutPermissionAt: fixedNow })
+      .where(eq(attendanceDailyRecords.attendanceDate, '2026-06-30'));
+    await database.update(payrollMonths).set({ absenceMinutes: 0, shortageMinutes: 1_200 })
+      .where(eq(payrollMonths.id, approved.id));
+
+    const migration = readFileSync(path.resolve(
+      path.dirname(fileURLToPath(import.meta.url)),
+      '../../../../packages/database/migrations/0129_payroll_absence_minutes.sql',
+    ), 'utf8');
+    const backfill = migration.split('--> statement-breakpoint').map((part) => part.trim())
+      .find((part) => part.includes('UPDATE `payroll_months`'));
+    expect(backfill).toBeDefined();
+    await database.execute(sql.raw(backfill!));
+
+    const stored = async () => (await database.select({ absenceMinutes: payrollMonths.absenceMinutes })
+      .from(payrollMonths).where(eq(payrollMonths.id, approved.id)))[0];
+    expect(await stored()).toEqual({ absenceMinutes: 1_200 });
+    await database.update(payrollMonths).set({ absenceMinutes: 0, shortageMinutes: 2_000 })
+      .where(eq(payrollMonths.id, approved.id));
+    await database.execute(sql.raw(backfill!));
+    expect(await stored()).toEqual({ absenceMinutes: 1_440 });
   });
 
   it('does not require attendance on a deactivation date after reactivation', async () => {

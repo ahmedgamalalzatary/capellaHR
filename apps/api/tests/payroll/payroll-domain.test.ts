@@ -4,6 +4,7 @@ import {
   addPayrollMonths,
   calculatePayroll,
   settleCommission,
+  splitAttendanceDeduction,
   splitInstallments,
 } from '../../src/modules/payroll/index.js';
 import { bonusDaysAmount, fullMonthWorkdaysFor } from '../../src/modules/payroll/index.js';
@@ -97,6 +98,50 @@ describe('payroll exact arithmetic', () => {
       overtimeAmount: '20.00',
       attendanceDeductionAmount: '10.00',
       netSalary: '2830.00',
+    });
+  });
+
+  it('splits the attendance deduction into absent days and short hours that add up to it', () => {
+    // 3000 for 9000 minutes is a third of a pound a minute: 1500 absent minutes
+    // cost 500.00 and the 30 minutes short on worked days cost the other 10.00.
+    expect(splitAttendanceDeduction({
+      baseSalary: '6000.00', fullMonthWorkdays: 30, eligibleWorkdays: 15,
+      requiredMinutes: 9000, shortageMinutes: 1530, absenceMinutes: 1500,
+      attendanceDeductionAmount: '510.00',
+    })).toEqual({
+      absenceMinutes: 1500, absenceDeductionAmount: '500.00',
+      workShortageMinutes: 30, workShortageDeductionAmount: '10.00',
+    });
+  });
+
+  it('leaves the short hours whatever cent the absence rounding did not take', () => {
+    // Half a cent a minute: rounding each part alone would bill 0.02 for a 0.01 total.
+    expect(splitAttendanceDeduction({
+      baseSalary: '0.01', fullMonthWorkdays: 2, eligibleWorkdays: 1,
+      requiredMinutes: 1, shortageMinutes: 2, absenceMinutes: 1,
+      attendanceDeductionAmount: '0.01',
+    })).toEqual({
+      absenceMinutes: 1, absenceDeductionAmount: '0.01',
+      workShortageMinutes: 1, workShortageDeductionAmount: '0.00',
+    });
+  });
+
+  it('never prices the absent days above the deduction that was charged', () => {
+    expect(splitAttendanceDeduction({
+      baseSalary: '6000.00', fullMonthWorkdays: 30, eligibleWorkdays: 15,
+      requiredMinutes: 9000, shortageMinutes: 1500, absenceMinutes: 1500,
+      attendanceDeductionAmount: '400.00',
+    })).toEqual({
+      absenceMinutes: 1500, absenceDeductionAmount: '400.00',
+      workShortageMinutes: 0, workShortageDeductionAmount: '0.00',
+    });
+    expect(splitAttendanceDeduction({
+      baseSalary: '6000.00', fullMonthWorkdays: 0, eligibleWorkdays: 0,
+      requiredMinutes: 0, shortageMinutes: 0, absenceMinutes: 0,
+      attendanceDeductionAmount: '0.00',
+    })).toEqual({
+      absenceMinutes: 0, absenceDeductionAmount: '0.00',
+      workShortageMinutes: 0, workShortageDeductionAmount: '0.00',
     });
   });
 

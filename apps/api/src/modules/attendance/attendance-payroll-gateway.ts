@@ -161,6 +161,7 @@ export const createAttendancePayrollGateway = (
       let requiredMinutes = 0;
       let overtimeMinutes = 0;
       let shortageMinutes = 0;
+      let absenceMinutes = 0;
       for (const session of sessions) {
         eligibleWorkdays += 1;
         requiredMinutes += session.requiredMinutes;
@@ -173,7 +174,9 @@ export const createAttendancePayrollGateway = (
         // Required minutes stay single so the per-minute rate is untouched; only the
         // deducted side doubles, making an unpermitted absence cost exactly two days.
         requiredMinutes += record.requiredMinutes;
-        shortageMinutes += record.requiredMinutes * (record.withoutPermissionAt === null ? 1 : 2);
+        const absent = record.requiredMinutes * (record.withoutPermissionAt === null ? 1 : 2);
+        shortageMinutes += absent;
+        absenceMinutes += absent;
       }
       const weeklyDays = new Set(dailyRecords
         .filter(({ status }) => status === 'weekly_day_off')
@@ -219,6 +222,7 @@ export const createAttendancePayrollGateway = (
           requiredMinutes,
           overtimeMinutes,
           shortageMinutes,
+          absenceMinutes,
           attendanceSummary: {
             monthRequiredMinutes, requiredMinutesThroughDate, workedMinutes,
             actualShortageMinutes: Math.max(0, requiredMinutesThroughDate - workedMinutes),

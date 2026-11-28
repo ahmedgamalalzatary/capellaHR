@@ -23,6 +23,7 @@ import {
   isPayrollSnapshotAmount,
   payrollMonthStart,
   settleCommission,
+  splitAttendanceDeduction,
   payrollEvidenceTimestamp,
 } from './payroll-domain.js';
 import {
@@ -73,6 +74,7 @@ const payrollFields = {
   netSalary: payrollMonths.netSalary, eligibleWorkdays: payrollMonths.eligibleWorkdays,
   fullMonthWorkdays: payrollMonths.fullMonthWorkdays, requiredMinutes: payrollMonths.requiredMinutes,
   overtimeMinutes: payrollMonths.overtimeMinutes, shortageMinutes: payrollMonths.shortageMinutes,
+  absenceMinutes: payrollMonths.absenceMinutes,
   attendanceSummary: payrollMonths.attendanceSummary,
   finalizedAt: payrollMonths.finalizedAt,
 };
@@ -92,7 +94,10 @@ const assignmentAtFinalization = (
   ));
 };
 const exposeFinalized = (row: Awaited<ReturnType<typeof rawFinalized>>): PayrollRecord | null => row
-  ? { ...row, payrollMonth: row.payrollMonth.slice(0, 7), status: 'finalized' } : null;
+  ? {
+    ...row, ...splitAttendanceDeduction(row),
+    payrollMonth: row.payrollMonth.slice(0, 7), status: 'finalized',
+  } : null;
 const rawFinalized = async (executor: Executor, employeeId: number, month: string, timeZone: string) => {
   const row = (await executor.select(payrollFields).from(payrollMonths)
     .innerJoin(employees, eq(employees.id, payrollMonths.employeeId))
@@ -320,7 +325,13 @@ const compute = async (
       payrollMonth: month, status: 'open', baseSalary,
       ...calculated, bonusAmount, commissionAmount, commissionPaidAmount, commissionCarryAmount, manualDeductionAmount,
       commissionDeductionAmount, advanceAmount,
-      priorNegativeCarry: carry, deactivationAdjustmentAmount, ...attendanceResult.facts, finalizedAt: null,
+      priorNegativeCarry: carry, deactivationAdjustmentAmount, ...attendanceResult.facts,
+      ...splitAttendanceDeduction({
+        baseSalary, ...attendanceResult.facts,
+        absenceMinutes: attendanceResult.facts.absenceMinutes ?? 0,
+        attendanceDeductionAmount: calculated.attendanceDeductionAmount,
+      }),
+      finalizedAt: null,
     },
   };
 };
@@ -347,7 +358,8 @@ const insertFinalized = async (
     netSalary: payroll.netSalary,
     eligibleWorkdays: payroll.eligibleWorkdays, fullMonthWorkdays: payroll.fullMonthWorkdays,
     requiredMinutes: payroll.requiredMinutes, overtimeMinutes: payroll.overtimeMinutes,
-    shortageMinutes: payroll.shortageMinutes, attendanceSummary: payroll.attendanceSummary ?? null,
+    shortageMinutes: payroll.shortageMinutes, absenceMinutes: payroll.absenceMinutes,
+    attendanceSummary: payroll.attendanceSummary ?? null,
     finalizedAt: at, createdAt: at, updatedAt: at,
   });
   const id = Number(inserted[0].insertId);

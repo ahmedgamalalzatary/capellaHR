@@ -72,6 +72,8 @@ export const payrollMonths = mysqlTable('payroll_months', {
   requiredMinutes: int('required_minutes').notNull(),
   overtimeMinutes: int('overtime_minutes').notNull(),
   shortageMinutes: int('shortage_minutes').notNull(),
+  /** The part of `shortageMinutes` that is absent days; an absence without permission counts twice. */
+  absenceMinutes: int('absence_minutes').notNull().default(0),
   attendanceSummary: json('attendance_summary').$type<PayrollAttendanceSummary>(),
   finalizedAt: timestamp('finalized_at', { mode: 'date', fsp: 3 }).notNull(),
   createdAt: timestamp('created_at', { mode: 'date', fsp: 3 }).notNull(),

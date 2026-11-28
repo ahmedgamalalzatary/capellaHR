@@ -75,11 +75,17 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
   const entries: Array<[string, string]> = [
     ['الراتب الأساسي', formatMoney(record.baseSalary)],
     ['الراتب الأساسي بعد الاستحقاق', formatMoney(record.proratedBase)],
-    ['مبلغ الوقت الإضافي', formatMoney(record.overtimeAmount)],
+    ['ساعات الوقت الإضافي', formatDuration(record.overtimeMinutes)],
+    ['قيمة الوقت الإضافي', formatMoney(record.overtimeAmount)],
     ['المكافآت', formatMoney(record.bonusAmount)],
     ['العمولات', formatMoney(record.commissionAmount)],
     ['عمولة مصروفة', formatMoney(record.commissionPaidAmount)],
     ['عمولة مرحلة للشهر التالي', formatMoney(record.commissionCarryAmount)],
+    // The attendance deduction, split into its two causes; the total follows them.
+    ['ساعات أيام الغياب', formatDuration(record.absenceMinutes)],
+    ['قيمة أيام الغياب', formatMoney(record.absenceDeductionAmount)],
+    ['ساعات العجز', formatDuration(record.workShortageMinutes)],
+    ['قيمة ساعات العجز', formatMoney(record.workShortageDeductionAmount)],
     ['خصومات الحضور', formatMoney(record.attendanceDeductionAmount)],
     ['الخصومات اليدوية', formatMoney(record.manualDeductionAmount)],
     ['خصومات عمولات سابقة', formatMoney(record.commissionDeductionAmount)],
@@ -88,8 +94,6 @@ function PayrollBreakdownSheet({ record, asTable = false }: { record: PayrollRec
     ['صافي الراتب', formatMoney(record.netSalary)],
     ['أيام العمل المستحقة', `${record.eligibleWorkdays} من ${record.fullMonthWorkdays}`],
     ['الدقائق المطلوبة', formatDuration(record.requiredMinutes)],
-    ['دقائق الوقت الإضافي', formatDuration(record.overtimeMinutes)],
-    ['دقائق العجز', formatDuration(record.shortageMinutes)],
   ];
   const attendance = record.attendanceSummary;
   if (attendance) entries.push(

@@ -77,6 +77,8 @@ const makeDependencies = () => ({
       commissionDeductionAmount: '50.00', advanceAmount: '200.00',
       priorNegativeCarry: '0.00', netSalary: '4880.00', eligibleWorkdays: 20, fullMonthWorkdays: 20,
       requiredMinutes: 9600, overtimeMinutes: 0, shortageMinutes: 0,
+      absenceMinutes: 0, absenceDeductionAmount: '0.00',
+      workShortageMinutes: 0, workShortageDeductionAmount: '0.00',
       finalizedAt: new Date('2026-07-01T00:00:00.000Z'),
     })),
   },

@@ -45,6 +45,12 @@ export interface PayrollRecord {
   requiredMinutes: number;
   overtimeMinutes: number;
   shortageMinutes: number;
+  /** Absent days, an absence without permission counted twice, as part of `shortageMinutes`. */
+  absenceMinutes: number;
+  absenceDeductionAmount: string;
+  /** Hours short on days worked: the rest of `shortageMinutes`. */
+  workShortageMinutes: number;
+  workShortageDeductionAmount: string;
   attendanceSummary?: PayrollAttendanceSummary | null;
   finalizedAt: string | null;
 }
