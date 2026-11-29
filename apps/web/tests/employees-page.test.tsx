@@ -144,7 +144,7 @@ describe('EmployeesView', () => {
   test('search resets to the first page and passes the term', async () => {
     renderView();
     await screen.findAllByText('أحمد جمال');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الموظفين' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الموظفين' }), {
       target: { value: 'منى' },
     });
     await waitFor(() => {
@@ -152,6 +152,16 @@ describe('EmployeesView', () => {
         expect.objectContaining({ search: 'منى', page: 1 }),
       );
     }, { timeout: 2000 });
+  });
+
+  test('suggests employees by code while typing and shows only the one picked', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الموظفين' }), { target: { value: '1001' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد جمال/ }));
+    await waitFor(() => expect(mocks.listEmployees).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 1, page: 1 }),
+    ));
   });
 
   test('filters by branch', async () => {
@@ -632,9 +642,15 @@ describe('EmployeesView', () => {
   });
 
   test('retries loading after a failure', async () => {
-    mocks.listEmployees.mockRejectedValueOnce(
-      new ApiError(0, { code: 'NETWORK_ERROR', message: 'تعذر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.' }),
-    );
+    // Only the list read fails once; the search box's own employee read still succeeds.
+    let failed = false;
+    mocks.listEmployees.mockImplementation(async (params: { pageSize?: number }) => {
+      if (params.pageSize !== undefined && !failed) {
+        failed = true;
+        throw new ApiError(0, { code: 'NETWORK_ERROR', message: 'تعذر الاتصال بالخادم. تحقق من اتصالك بالإنترنت.' });
+      }
+      return pageOf([employee]);
+    });
     renderView();
     const retry = await screen.findByRole('button', { name: 'إعادة المحاولة' });
     fireEvent.click(retry);

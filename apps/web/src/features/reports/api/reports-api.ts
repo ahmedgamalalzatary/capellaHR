@@ -1,5 +1,6 @@
 import type {
   CreateReportExportInput,
+  ReportExportOrderBy,
   ReportExportStatus,
   ReportFilters,
   ReportSelection,
@@ -34,6 +35,9 @@ export interface ReportExport {
 }
 
 export interface ViewReportParams extends ReportFilters {
+  /** A column key of the report; the server ignores one the report does not have. */
+  orderBy?: string;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
   selection?: 'selected';
@@ -66,6 +70,8 @@ export interface ListReportExportsParams {
   search?: string;
   reportType?: ReportType;
   status?: ReportExportStatus;
+  orderBy?: ReportExportOrderBy;
+  orderDir?: 'asc' | 'desc';
   page?: number;
 }
 
@@ -76,6 +82,8 @@ export function listReportExports(
   if (params.search) query.set('search', params.search);
   if (params.reportType !== undefined) query.set('reportType', params.reportType);
   if (params.status !== undefined) query.set('status', params.status);
+  if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
+  if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';
   return api.getPage<ReportExport>(`/reports/exports${suffix}`);

@@ -141,12 +141,22 @@ describe('BonusesView', () => {
       expect.objectContaining({ payrollMonth: '2026-05', branchId: 3, page: 1 }),
     ));
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في المكافآت' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في المكافآت' }), {
       target: { value: 'أحمد' },
     });
     await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
       expect.objectContaining({ payrollMonth: '2026-05', branchId: 3, search: 'أحمد', page: 1 }),
     ), { timeout: 2000 });
+  });
+
+  test('suggests employees while typing and narrows bonuses to the one picked', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في المكافآت' }), { target: { value: '1001' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد جمال/ }));
+    await waitFor(() => expect(mocks.listBonuses).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 1, page: 1 }),
+    ));
   });
 
   test('offers this month and last month as one-tap month choices', async () => {

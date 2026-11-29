@@ -23,6 +23,11 @@ export {
 } from './components/data-table';
 export { SearchInput, type SearchInputProps } from './components/search-input';
 export {
+  SearchCombobox,
+  type SearchComboboxOption,
+  type SearchComboboxProps,
+} from './components/search-combobox';
+export {
   FilterMenu, filterValueLabel, activeFilterCount, clearFilter, monthLabel,
   type FilterMenuProps, type FilterDef, type SelectFilter, type DateRangeFilter, type MonthFilter, type FilterOption,
 } from './components/filter-menu';

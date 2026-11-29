@@ -11,6 +11,11 @@ const mocks = vi.hoisted(() => ({
   markWeeklyDayRecordWithoutPermission: vi.fn(),
   clearWeeklyDayRecordWithoutPermission: vi.fn(),
   listBranches: vi.fn(),
+  listEmployees: vi.fn(),
+}));
+
+vi.mock('../src/features/employees/api/employees-api', () => ({
+  listEmployees: mocks.listEmployees,
 }));
 
 vi.mock('../src/features/weekly-day-off/api/weekly-day-off-api', () => ({
@@ -96,6 +101,10 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/weekly-day-off');
   mocks.listWeeklyDayRecords.mockResolvedValue(pageOf([absence, dayOff]));
   mocks.listBranches.mockResolvedValue(pageOf([{ id: 3, name: 'فرع القاهرة' }]));
+  mocks.listEmployees.mockResolvedValue(pageOf([
+    { id: 1, employeeCode: 1001, fullName: 'أحمد جمال' },
+    { id: 2, employeeCode: 1002, fullName: 'منى علي' },
+  ]));
 });
 
 afterEach(() => {
@@ -136,6 +145,31 @@ describe('WeeklyDayOffView', () => {
     ));
   });
 
+  test('sorts by a column header: first direction, the opposite, then the default order', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    const header = () => screen.getByRole('button', { name: 'الموظف' });
+
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'name', orderDir: 'asc', page: 1 }),
+    ));
+    expect(header().closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'name', orderDir: 'desc' }),
+    ));
+
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ orderBy: expect.anything() }),
+    ));
+    for (const name of ['الكود', 'الفرع', 'التاريخ', 'الحالة', 'مدة الوردية المطلوبة']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+  });
+
   test('filters by a date range', async () => {
     renderView();
     await screen.findAllByText('أحمد جمال');
@@ -151,12 +185,31 @@ describe('WeeklyDayOffView', () => {
   test('filters by search text', async () => {
     renderView();
     await screen.findAllByText('أحمد جمال');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الغياب وأيام الراحة' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الغياب وأيام الراحة' }), {
       target: { value: 'أحمد' },
     });
     await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
       expect.objectContaining({ search: 'أحمد', page: 1 }),
     ), { timeout: 2000 });
+  });
+
+  test('suggests employees while typing and narrows the list to the one picked', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    await waitFor(() => expect(mocks.listEmployees).toHaveBeenCalledWith(expect.objectContaining({ status: 'all' })));
+    const box = screen.getByRole('combobox', { name: 'بحث في الغياب وأيام الراحة' });
+
+    fireEvent.change(box, { target: { value: 'منى' } });
+    fireEvent.click(await screen.findByRole('option', { name: /منى علي/ }));
+    await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 2, page: 1 }),
+    ));
+    expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(expect.not.objectContaining({ search: expect.anything() }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'مسح البحث' }));
+    await waitFor(() => expect(mocks.listWeeklyDayRecords).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ employeeId: expect.anything() }),
+    ));
   });
 
   test('filters by withoutPermission from the quick view', async () => {

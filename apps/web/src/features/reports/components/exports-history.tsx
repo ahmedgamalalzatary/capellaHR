@@ -4,11 +4,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CircleDot, Download, History, RotateCcw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 
-import type { ReportExportStatus, ReportType } from '@capella/contracts';
+import type { ReportExportOrderBy, ReportExportStatus, ReportType } from '@capella/contracts';
 import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -48,8 +49,11 @@ import { reportQueryKeys } from '../query-keys';
 import { exportStatusBadge, REPORT_TABS, serverErrorMessage, tabLabel } from './reports-constants';
 
 const STATUSES: readonly ReportExportStatus[] = ['queued', 'processing', 'completed', 'failed'];
-/** The log's own filters, kept in the address beside the report tab's (D5). */
-const LIST_DEFAULTS: Readonly<Record<'eq' | 'etype' | 'estatus', string>> = { eq: '', etype: '', estatus: '' };
+/** The log's own filters and sort, kept in the address beside the report tab's (D5). */
+const LIST_DEFAULTS: Readonly<Record<'eq' | 'etype' | 'estatus' | 'esort' | 'edir', string>> = {
+  eq: '', etype: '', estatus: '', esort: '', edir: '',
+};
+const ORDER_KEYS = ['report', 'status', 'queued', 'rows'] as const satisfies readonly ReportExportOrderBy[];
 
 function ExportBadges({ record }: { record: ReportExport }) {
   return (
@@ -71,11 +75,16 @@ export function ExportsHistory() {
   const reportType = REPORT_TABS.some((tab) => tab.type === values.etype) ? values.etype as ReportType : '';
   const status = (STATUSES as readonly string[]).includes(values.estatus) ? values.estatus as ReportExportStatus : '';
   const [deleting, setDeleting] = useState<ReportExport | null>(null);
+  const dir = values.edir === 'asc' || values.edir === 'desc' ? values.edir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.esort) && dir
+    ? { key: values.esort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { esort: next.key, edir: next.direction } : { esort: '', edir: '' });
 
   const params = {
     ...(values.eq.trim() ? { search: values.eq.trim() } : {}),
     ...(reportType ? { reportType } : {}),
     ...(status ? { status } : {}),
+    ...(sort ? { orderBy: sort.key as ReportExportOrderBy, orderDir: sort.direction } : {}),
     page,
   };
   const exportsQuery = useQuery({
@@ -220,10 +229,10 @@ export function ExportsHistory() {
           <div aria-busy={exportsQuery.isFetching} className={exportsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
             <DataTable className="hidden lg:block">
               <THead>
-                <TH>التقرير</TH>
-                <TH>الحالة</TH>
-                <TH>وقت الطلب</TH>
-                <TH numeric>السجلات</TH>
+                <TH sortKey="report" sort={sort} onSort={onSort} firstDirection="asc">التقرير</TH>
+                <TH sortKey="status" sort={sort} onSort={onSort} firstDirection="asc">الحالة</TH>
+                <TH sortKey="queued" sort={sort} onSort={onSort}>وقت الطلب</TH>
+                <TH numeric sortKey="rows" sort={sort} onSort={onSort}>السجلات</TH>
                 <TH><span className="sr-only">إجراءات</span></TH>
               </THead>
               <tbody>

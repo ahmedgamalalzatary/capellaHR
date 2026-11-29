@@ -38,6 +38,27 @@ describe('MySQL-backed report exports', () => {
     });
   });
 
+  it('sorts export jobs by the chosen column', async () => {
+    await seed();
+    const repository = createDrizzleReportExportRepository(database);
+    const at = (seconds: number) => new Date(now.getTime() + seconds * 1_000);
+    const branchesJob = await repository.create({ reportType: 'branches', filters: {}, selection: { mode: 'all' } }, at(2));
+    const employeesJob = await repository.create({ reportType: 'employees', filters: {}, selection: { mode: 'all' } }, at(1));
+    const advancesJob = await repository.create({ reportType: 'advances', filters: {}, selection: { mode: 'all' } }, at(3));
+    await database.update(reportExports).set({ status: 'completed', rowCount: 50 }).where(eq(reportExports.id, branchesJob.id));
+    await database.update(reportExports).set({ status: 'failed', rowCount: 5 }).where(eq(reportExports.id, employeesJob.id));
+    const ids = async (orderBy: 'report' | 'status' | 'queued' | 'rows', orderDir: 'asc' | 'desc') =>
+      (await repository.list({ orderBy, orderDir, page: 1, pageSize: 20 })).items.map((item) => item.id);
+
+    await expect(ids('queued', 'asc')).resolves.toEqual([employeesJob.id, branchesJob.id, advancesJob.id]);
+    // Report and status follow their declared order: the report tabs and the job's lifecycle.
+    await expect(ids('report', 'asc')).resolves.toEqual([branchesJob.id, employeesJob.id, advancesJob.id]);
+    await expect(ids('status', 'asc')).resolves.toEqual([advancesJob.id, branchesJob.id, employeesJob.id]);
+    // A job that has not counted its rows yet sorts after every counted one.
+    await expect(ids('rows', 'desc')).resolves.toEqual([branchesJob.id, employeesJob.id, advancesJob.id]);
+    await expect(ids('rows', 'asc')).resolves.toEqual([employeesJob.id, branchesJob.id, advancesJob.id]);
+  });
+
   it('walks an unrestricted export in bounded batches inside one snapshot transaction', async () => {
     await seed();
     await database.insert(branches).values(Array.from({ length: 125 }, (_, index) => ({

@@ -233,12 +233,22 @@ describe('PayrollView', () => {
     await screen.findByText('أحمد جمال');
     await pickMonth('2026-05');
     await pickBranch('فرع القاهرة');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
     await waitFor(() => {
       expect(mocks.listPayrollMonths).toHaveBeenLastCalledWith(
         expect.objectContaining({ month: '2026-05', branchId: 3, search: 'أحمد', page: 1 }),
       );
     });
+  });
+
+  test('suggests employees while typing and narrows payroll to the one picked', async () => {
+    renderView();
+    await screen.findByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد جمال/ }));
+    await waitFor(() => expect(mocks.listPayrollMonths).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 1, page: 1 }),
+    ));
   });
 
   test('expands a payroll row into the full component breakdown', async () => {
@@ -593,7 +603,7 @@ describe('PayrollView', () => {
 
     // A fresh search proves the retained month is used by a new request.
     mocks.listPayrollMonths.mockClear();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الرواتب' }), { target: { value: 'أحمد' } });
     await waitFor(() => {
       expect(mocks.listPayrollMonths).toHaveBeenCalledWith(
         expect.objectContaining({ month: '2026-05', search: 'أحمد', page: 1 }),

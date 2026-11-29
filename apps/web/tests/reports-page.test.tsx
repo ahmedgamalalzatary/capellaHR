@@ -179,6 +179,47 @@ describe('ReportsView', () => {
     expect(await screen.findByText('أحمد جمال')).toBeDefined();
   });
 
+  test('sorts the report by any of its columns and starts another report unsorted', async () => {
+    renderView();
+    await screen.findByText('فرع المعادى');
+
+    fireEvent.click(screen.getByRole('button', { name: 'الاسم' }));
+    await waitFor(() => expect(mocks.viewReport).toHaveBeenLastCalledWith(
+      'branches', expect.objectContaining({ orderBy: 'name', orderDir: 'asc', page: 1 }),
+    ));
+    expect(screen.getByRole('button', { name: 'الاسم' }).closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'الاسم' }));
+    await waitFor(() => expect(mocks.viewReport).toHaveBeenLastCalledWith(
+      'branches', expect.objectContaining({ orderBy: 'name', orderDir: 'desc' }),
+    ));
+    expect(screen.getByRole('button', { name: 'الرقم' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'مرتبط بسجلات' })).toBeDefined();
+
+    mocks.viewReport.mockResolvedValue({ snapshot: bonusesSnapshot, meta: { ...meta, total: 1 } });
+    chooseReport('bonuses');
+    await waitFor(() => expect(mocks.viewReport).toHaveBeenLastCalledWith(
+      'bonuses', expect.not.objectContaining({ orderBy: expect.anything() }),
+    ));
+  });
+
+  test('sorts the export log by its column headers', async () => {
+    renderView();
+    openExports();
+    await screen.findByTestId('export-9');
+
+    fireEvent.click(screen.getByRole('button', { name: 'وقت الطلب' }));
+    await waitFor(() => expect(mocks.listReportExports).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'queued', orderDir: 'desc', page: 1 }),
+    ));
+    fireEvent.click(screen.getByRole('button', { name: 'السجلات' }));
+    await waitFor(() => expect(mocks.listReportExports).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'rows', orderDir: 'desc' }),
+    ));
+    for (const name of ['التقرير', 'الحالة']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+  });
+
   test('updates the totals row for selected employees across pages and resets it with filters', async () => {
     mocks.viewReport.mockImplementation(async (_type: string, params: { page?: number; selectedIds?: number[]; search?: string; branchId?: number; selection?: string }) => {
       const allRows = [

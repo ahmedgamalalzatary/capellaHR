@@ -117,6 +117,34 @@ describe('AuditPage', () => {
     ));
   });
 
+  test('sorts by a column header and returns to newest first on the third click', async () => {
+    renderPage();
+    await screen.findByText('إعادة تعيين الرقم السري');
+    const header = () => screen.getByRole('button', { name: 'التاريخ والوقت' });
+
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'date', orderDir: 'desc', page: 1 }),
+    ));
+    expect(header().closest('th')!.getAttribute('aria-sort')).toBe('descending');
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'date', orderDir: 'asc' }),
+    ));
+    fireEvent.click(header());
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ orderBy: expect.anything() }),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'المنفذ' }));
+    await waitFor(() => expect(mocks.listAuditEvents).toHaveBeenLastCalledWith(
+      expect.objectContaining({ orderBy: 'actor', orderDir: 'asc' }),
+    ));
+    for (const name of ['الوحدة', 'الحدث', 'الكيان', 'معرّف الطلب']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+  });
+
   test('labels attendance modules and time corrections readably', async () => {
     mocks.listAuditEvents.mockResolvedValue(pageOf([{
       ...event,

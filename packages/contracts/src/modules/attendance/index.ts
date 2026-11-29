@@ -99,6 +99,9 @@ export const listAttendanceSessionsQuerySchema = z.object({
   branchId: coercedMysqlIntSchema.optional(),
   state: z.enum(['open', 'closed', 'absent']).optional(),
   ...dateRange,
+  /** Column to sort by; the default is newest work date first, then employee code. */
+  orderBy: z.enum(['name', 'branch', 'date', 'checkIn', 'worked']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).superRefine(validateDateRange);
@@ -114,6 +117,9 @@ export const listAttendanceDeniedAttemptsQuerySchema = z.object({
   ).optional(),
   approvalState: z.enum(['pending', 'approved', 'dismissed']).optional(),
   ...dateRange,
+  /** Column to sort by; the default is newest attempt first. */
+  orderBy: z.enum(['code', 'event', 'time', 'reason', 'distance']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).superRefine(validateDateRange);
@@ -123,5 +129,7 @@ export type ManualAttendanceEvent = z.infer<typeof manualAttendanceEventSchema>;
 export type ReconcileAttendanceDay = z.infer<typeof reconcileAttendanceDaySchema>;
 export type ListAttendanceSessionsQuery = z.infer<typeof listAttendanceSessionsQuerySchema>;
 export type ListAttendanceDeniedAttemptsQuery = z.infer<typeof listAttendanceDeniedAttemptsQuerySchema>;
+export type AttendanceSessionOrderBy = NonNullable<ListAttendanceSessionsQuery['orderBy']>;
+export type AttendanceDeniedAttemptOrderBy = NonNullable<ListAttendanceDeniedAttemptsQuery['orderBy']>;
 export type AttendanceEventType = z.infer<typeof attendanceEventTypeSchema>;
 export type AttendanceEventSource = z.infer<typeof attendanceEventSourceSchema>;

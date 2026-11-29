@@ -141,9 +141,19 @@ export const createDrizzleWeeklyDayOffRepository = (
       .innerJoin(employees, eq(employees.id, attendanceDailyRecords.employeeId))
       .leftJoin(employeeBranchAssignments, assignmentAtCreation)
       .innerJoin(branches, eq(branches.id, historicalBranchId));
+    const direction = query.orderDir === 'asc' ? asc : desc;
+    const column = query.orderBy === 'code' ? sql`${employees.employeeCode}`
+      : query.orderBy === 'name' ? sql`${employees.fullName}`
+        : query.orderBy === 'branch' ? sql`${branches.name}`
+          : query.orderBy === 'date' ? sql`${attendanceDailyRecords.attendanceDate}`
+            : query.orderBy === 'status' ? sql`${attendanceDailyRecords.status}`
+              // The duration the row shows: an absence without permission costs double.
+              : query.orderBy === 'required'
+                ? sql`${attendanceDailyRecords.absenceRequiredMinutes} * if(${attendanceDailyRecords.withoutPermissionAt} is null, 1, 2)`
+                : null;
     const items = await join(database)
       .where(where)
-      .orderBy(desc(attendanceDailyRecords.attendanceDate), asc(employees.employeeCode))
+      .orderBy(...(column ? [direction(column)] : []), desc(attendanceDailyRecords.attendanceDate), asc(employees.employeeCode), asc(attendanceDailyRecords.id))
       .limit(query.pageSize)
       .offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() })

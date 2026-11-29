@@ -127,6 +127,42 @@ describe('MySQL-backed attendance sessions', () => {
     expect((await repository().listSessions({ branchId, page: 1, pageSize: 20 })).total).toBe(1);
     expect((await repository().listSessions({ branchId: newBranchId, page: 1, pageSize: 20 })).total).toBe(0);
   });
+  it('sorts sessions and missing check-ins by the chosen column', async () => {
+    const { branchId, employeeId } = await createFixtures();
+    const secondResult = await database.insert(employees).values({
+      employeeCode: 43, fullName: 'أ موظف', personalPhone: '01000000043', whatsappPhone: '01000000043',
+      pinHash: 'hash', credentialVersion: 1, age: 30, address: 'القاهرة', branchId, shiftDurationMinutes: 480,
+      monthlyBaseSalary: '5000.00', deletedAt: null, createdAt: new Date('2026-07-01T09:00:00.000Z'), updatedAt: fixedNow,
+    });
+    const secondId = Number(secondResult[0].insertId);
+    await database.insert(employeeBranchAssignments).values({
+      employeeId: secondId, branchId, effectiveFrom: new Date('2026-07-01T09:00:00.000Z'), createdAt: new Date('2026-07-01T09:00:00.000Z'),
+    });
+    const repo = repository();
+    const session = (id: number, checkInAt: string, checkOutAt: string) =>
+      repo.manualSession({ employeeId: id, checkInAt: new Date(checkInAt), checkOutAt: new Date(checkOutAt) });
+    await session(employeeId, '2026-07-17T05:00:00Z', '2026-07-17T13:00:00Z');
+    await session(employeeId, '2026-07-18T07:00:00Z', '2026-07-18T12:00:00Z');
+    await session(secondId, '2026-07-19T04:00:00Z', '2026-07-19T14:00:00Z');
+    type Key = 'name' | 'branch' | 'date' | 'checkIn' | 'worked';
+    const listed = async (orderBy: Key, orderDir: 'asc' | 'desc') =>
+      (await repo.listSessions({ orderBy, orderDir, dateTo: '2026-07-19', page: 1, pageSize: 20 }))
+        .items.map((item) => `${item.employeeCode}:${item.attendanceDate}`);
+
+    await expect(listed('date', 'asc')).resolves.toEqual(['42:2026-07-17', '42:2026-07-18', '43:2026-07-19']);
+    await expect(listed('worked', 'desc')).resolves.toEqual(['43:2026-07-19', '42:2026-07-17', '42:2026-07-18']);
+    await expect(listed('checkIn', 'desc')).resolves.toEqual(['43:2026-07-19', '42:2026-07-18', '42:2026-07-17']);
+    await expect(listed('name', 'asc')).resolves.toEqual(['43:2026-07-19', '42:2026-07-18', '42:2026-07-17']);
+    await expect(listed('branch', 'asc')).resolves.toEqual(['43:2026-07-19', '42:2026-07-18', '42:2026-07-17']);
+
+    const absent = async (orderBy: Key, orderDir: 'asc' | 'desc') =>
+      (await repo.listSessions({ state: 'absent', orderBy, orderDir, dateFrom: '2026-07-17', dateTo: '2026-07-19', page: 1, pageSize: 20 }))
+        .items.map((item) => `${item.employeeCode}:${item.attendanceDate}`);
+    await expect(absent('name', 'asc')).resolves.toEqual(['43:2026-07-18', '43:2026-07-17', '42:2026-07-19']);
+    await expect(absent('name', 'desc')).resolves.toEqual(['42:2026-07-19', '43:2026-07-18', '43:2026-07-17']);
+    await expect(absent('date', 'asc')).resolves.toEqual(['43:2026-07-17', '43:2026-07-18', '42:2026-07-19']);
+  });
+
   it('lists employees who did not check in, and skips sessions and weekly days off', async () => {
     const { branchId, employeeId } = await createFixtures();
     const present = await database.insert(employees).values({

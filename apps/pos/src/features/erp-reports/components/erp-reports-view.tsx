@@ -15,6 +15,7 @@ import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   ConfirmDialog,
   DataTable,
   EmptyState,
@@ -364,7 +365,7 @@ const monthDates = initialDates();
  * Reports read across branches, so the branch is a filter here (all branches by
  * default) and never the top-bar pick. Dates open on this month.
  */
-const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | 'source' | 'dest' | 'expiry', string>> = {
+const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | 'source' | 'dest' | 'expiry' | 'sort' | 'dir', string>> = {
   type: 'erp-sales',
   q: '',
   from: monthDates.dateFrom,
@@ -373,6 +374,8 @@ const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | '
   source: '',
   dest: '',
   expiry: '',
+  sort: '',
+  dir: '',
 };
 
 export function ErpReportsView() {
@@ -400,16 +403,25 @@ export function ErpReportsView() {
     ...(!isExpiry && values.to ? { dateTo: values.to } : {}),
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
   };
+  // Columns differ per report, so any column key is a sort; the server ignores an unknown one.
+  const dir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = values.sort && dir ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string | number>>(new Set());
-  // A selection belongs to the rows it was made on: new filters start a new one.
-  const selectionScope = JSON.stringify({ reportType, filters, page });
+  // A selection belongs to the rows it was made on: new filters or a new order start a new one.
+  const selectionScope = JSON.stringify({ reportType, filters, page, sort });
   const [selectedFor, setSelectedFor] = useState(selectionScope);
   if (selectedFor !== selectionScope) {
     setSelectedFor(selectionScope);
     if (selectedIds.size) setSelectedIds(new Set());
   }
   const branches = useBranches();
-  const params = { ...filters, page, pageSize: LIST_PAGE_SIZE };
+  const params = {
+    ...filters,
+    ...(sort ? { orderBy: sort.key, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const report = useQuery({
     queryKey: erpReportQueryKeys.view(reportType, params),
     queryFn: () => viewErpReport(reportType, params),
@@ -449,6 +461,9 @@ export function ErpReportsView() {
     list.set({
       type: next,
       expiry: '',
+      // Each report has its own columns, so another report starts in its own order.
+      sort: '',
+      dir: '',
       // Transfers read two branches; every other report reads one.
       ...(next === 'erp-transfers' ? { branch: '' } : { source: '', dest: '' }),
       // The expiry snapshot has no period; the others go back to this month.
@@ -561,7 +576,9 @@ export function ErpReportsView() {
                 <DataTable>
                   <THead>
                     <TH><span className="sr-only">تحديد</span></TH>
-                    {columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
+                    {columns.map((column) => (
+                      <TH key={column.key} sortKey={column.key} sort={sort} onSort={onSort} firstDirection="asc">{column.label}</TH>
+                    ))}
                   </THead>
                   <tbody>
                     {snapshot.rows.map((row, index) => {

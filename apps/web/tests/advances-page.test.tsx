@@ -295,12 +295,22 @@ describe('AdvancesView', () => {
       expect.objectContaining({ payrollMonth: '2026-08', branchId: 3, page: 1 }),
     ));
 
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في السلف' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في السلف' }), {
       target: { value: 'أحمد' },
     });
     await waitFor(() => expect(mocks.listAdvances).toHaveBeenLastCalledWith(
       expect.objectContaining({ payrollMonth: '2026-08', branchId: 3, search: 'أحمد', page: 1 }),
     ), { timeout: 2000 });
+  });
+
+  test('suggests employees while typing and narrows advances to the one picked', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في السلف' }), { target: { value: 'أحمد' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد جمال/ }));
+    await waitFor(() => expect(mocks.listAdvances).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 1, page: 1 }),
+    ));
   });
 
   test('clearing the month filter removes the month from the query', async () => {

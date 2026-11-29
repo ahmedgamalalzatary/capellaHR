@@ -134,6 +134,7 @@ export const createDrizzleEmployeeRepository = (
   async branchExists(id) { return Boolean((await database.select({ id: branches.id }).from(branches).where(eq(branches.id, id)).limit(1))[0]); },
   async list(query) {
     const filters = [isNull(employees.deletedAt)]; if (query.branchId) filters.push(eq(employees.branchId, query.branchId));
+    if (query.employeeId !== undefined) filters.push(eq(employees.id, query.employeeId));
     if (query.status !== 'all') filters.push(eq(employees.employmentStatus, query.status ?? 'active'));
     if (query.search) { filters.push(or(sql`locate(${query.search}, ${employees.fullName}) > 0`, sql`locate(${query.search}, ${employees.personalPhone}) > 0`, sql`locate(${query.search}, ${employees.whatsappPhone}) > 0`, sql`locate(${query.search}, cast(${employees.employeeCode} as char)) > 0`)!); }
     const where = and(...filters);

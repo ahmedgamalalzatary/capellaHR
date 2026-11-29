@@ -89,6 +89,8 @@ export interface ListPayrollMonthsParams {
   orderBy?: PayrollOrderBy;
   orderDir?: 'asc' | 'desc';
   search?: string;
+  /** One employee picked from the search box's suggestions. */
+  employeeId?: number;
   branchId?: number;
   page?: number;
   pageSize?: number;
@@ -100,6 +102,7 @@ export function listPayrollMonths(
   const query = new URLSearchParams();
   query.set('month', params.month);
   if (params.search) query.set('search', params.search);
+  if (params.employeeId !== undefined) query.set('employeeId', String(params.employeeId));
   if (params.branchId !== undefined) query.set('branchId', String(params.branchId));
   if (params.status !== undefined) query.set('status', params.status);
   if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);

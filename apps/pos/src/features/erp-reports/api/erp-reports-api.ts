@@ -33,6 +33,9 @@ export interface ErpReportExport {
 }
 
 export interface ViewErpReportParams extends ReportFilters {
+  /** A column key of the report; the server ignores one the report does not have. */
+  orderBy?: string;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
   selection?: ReportSelection['mode'];

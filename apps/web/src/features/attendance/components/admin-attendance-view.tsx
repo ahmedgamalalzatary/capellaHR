@@ -7,10 +7,16 @@ import {
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
+import type {
+  AttendanceDeniedAttemptOrderBy,
+  AttendanceSessionOrderBy,
+  WeeklyDayRecordOrderBy,
+} from '@capella/contracts';
 import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   DataTable,
   EmptyState,
   Field,
@@ -29,7 +35,6 @@ import {
   RowCard,
   RowMenu,
   type RowMenuItem,
-  SearchInput,
   Select,
   SmartPagination,
   TableSkeleton,
@@ -53,6 +58,7 @@ import {
 
 import { listBranches } from '../../branches/api/branches-api';
 import { listEmployees } from '../../employees/api/employees-api';
+import { EmployeeSearch, employeeIdFrom, employeeTags } from '../../employees/components/employee-search';
 import {
   listWeeklyDayRecords,
   type ListWeeklyDayRecordsParams,
@@ -100,18 +106,32 @@ const errorMessage = (error: unknown) => error instanceof ApiError
   ? error.message
   : 'حدث خطأ غير متوقع. حاول مرة أخرى.';
 
-/** The page's address (D5): the tab, then each list's search, filters and page. */
+/** The page's address (D5): the tab, then each list's search, filters, sort and page. */
 const LIST_DEFAULTS: Readonly<Record<
-  'tab' | 'q' | 'branch' | 'from' | 'to' | 'state' | 'event' | 'review' | 'kind' | 'status', string
+  'tab' | 'q' | 'emp' | 'branch' | 'from' | 'to' | 'state' | 'event' | 'review' | 'kind' | 'status' | 'sort' | 'dir', string
 >> = {
-  tab: 'sessions', q: '', branch: '', from: '', to: '', state: '', event: '', review: 'pending', kind: '', status: '',
+  tab: 'sessions', q: '', emp: '', branch: '', from: '', to: '', state: '', event: '', review: 'pending', kind: '', status: '', sort: '', dir: '',
 };
 type ListKey = keyof typeof LIST_DEFAULTS;
-/** Each tab searches and filters different things, so switching starts clean. */
+/** Each tab searches, filters and sorts different things, so switching starts clean. */
 const CLEAR_ALL: Partial<Record<ListKey, string>> = {
-  q: '', branch: '', from: '', to: '', state: '', event: '', review: LIST_DEFAULTS.review, kind: '', status: '',
+  q: '', emp: '', branch: '', from: '', to: '', state: '', event: '', review: LIST_DEFAULTS.review, kind: '', status: '', sort: '', dir: '',
 };
 type AttendanceList = ReturnType<typeof useListState<ListKey>>;
+
+/** The tab's column sort from the address; an empty sort is the list's default order. */
+function useColumnSort<Key extends string>(list: AttendanceList, keys: readonly Key[]) {
+  const { values } = list;
+  const dir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (keys as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+  const params = sort ? { orderBy: sort.key as Key, orderDir: sort.direction } : {};
+  return { sort, onSort, params };
+}
+const SESSION_ORDER = ['name', 'branch', 'date', 'checkIn', 'worked'] as const satisfies readonly AttendanceSessionOrderBy[];
+const DENIED_ORDER = ['code', 'event', 'time', 'reason', 'distance'] as const satisfies readonly AttendanceDeniedAttemptOrderBy[];
+const ABSENCE_ORDER = ['name', 'branch', 'date', 'status', 'required'] as const satisfies readonly WeeklyDayRecordOrderBy[];
 
 function useBranchOptions() {
   const branches = useQuery({
@@ -134,11 +154,20 @@ function ListBar({ list, filters, searchLabel, placeholder, total, noun, quickVi
   onReset: () => void;
   clearAll: () => void;
 }) {
-  const tags = filterTags(filters, { value: list.values.q, onClear: () => list.set({ q: '' }) });
+  const tags = [
+    ...filterTags(filters, { value: list.values.q, onClear: () => list.set({ q: '' }) }),
+    ...employeeTags(list.values.emp, () => list.set({ emp: '' })),
+  ];
   return (
     <div className="space-y-3">
       <ListToolbar
-        search={<SearchInput shortcut label={searchLabel} placeholder={placeholder} value={list.values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+        search={(
+          <EmployeeSearch
+            label={searchLabel} placeholder={placeholder} className="basis-64"
+            value={list.values.q} onChange={(q) => list.set({ q })}
+            employeeId={list.values.emp} onEmployee={(emp) => list.set({ emp, q: '' })}
+          />
+        )}
         filter={<FilterMenu filters={filters} onReset={onReset} {...(total === undefined ? {} : { resultCount: total })} />}
         count={total}
         noun={noun}
@@ -196,8 +225,10 @@ const branchFilter = (list: AttendanceList, options: FilterOption[]): FilterDef 
 });
 const commonParams = (list: AttendanceList) => {
   const { values, page } = list;
+  const employeeId = employeeIdFrom(values.emp);
   return {
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(employeeId === undefined ? {} : { employeeId }),
     ...(/^\d+$/.test(values.branch) ? { branchId: Number(values.branch) } : {}),
     ...(values.from ? { dateFrom: values.from } : {}),
     ...(values.to ? { dateTo: values.to } : {}),
@@ -225,7 +256,8 @@ function SessionSection({ list }: { list: AttendanceList }) {
   const branchOptions = useBranchOptions();
   const { values, page } = list;
   const state = values.state in SESSION_STATES ? values.state as keyof typeof SESSION_STATES : '';
-  const params: AttendanceSessionFilters = { ...commonParams(list), ...(state ? { state } : {}) };
+  const { sort, onSort, params: sortParams } = useColumnSort(list, SESSION_ORDER);
+  const params: AttendanceSessionFilters = { ...commonParams(list), ...(state ? { state } : {}), ...sortParams };
   const [editing, setEditing] = useState<AttendanceSession | null>(null);
   const [editedCheckIn, setEditedCheckIn] = useState('');
   const [editedCheckOut, setEditedCheckOut] = useState('');
@@ -303,8 +335,8 @@ function SessionSection({ list }: { list: AttendanceList }) {
       value: state, onChange: (value) => list.set({ state: value }),
     },
   ];
-  const filtered = Boolean(values.q || values.branch || values.from || values.to || state);
-  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', state: '' });
+  const filtered = Boolean(values.q || values.emp || values.branch || values.from || values.to || state);
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', from: '', to: '', state: '' });
   const items = query.data?.items ?? [];
   const menu = (item: AttendanceSession): RowMenuItem[] => [
     { label: 'تعديل الأوقات', icon: Clock3, onSelect: () => requestEditor(item) },
@@ -348,11 +380,11 @@ function SessionSection({ list }: { list: AttendanceList }) {
             <>
               <DataTable className="hidden lg:block">
                 <THead>
-                  <TH>الموظف</TH>
-                  <TH>الفرع</TH>
-                  <TH>تاريخ العمل</TH>
-                  <TH>الدخول / الخروج</TH>
-                  <TH numeric>المدة</TH>
+                  <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                  <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                  <TH sortKey="date" sort={sort} onSort={onSort}>تاريخ العمل</TH>
+                  <TH sortKey="checkIn" sort={sort} onSort={onSort}>الدخول / الخروج</TH>
+                  <TH numeric sortKey="worked" sort={sort} onSort={onSort}>المدة</TH>
                   <TH>الحالة</TH>
                   <TH><span className="sr-only">إجراءات</span></TH>
                 </THead>
@@ -428,11 +460,13 @@ function DeniedSection({ list }: { list: AttendanceList }) {
   const review = values.review in REVIEW_STATES ? values.review as keyof typeof REVIEW_STATES : '';
   const eventType = values.event in EVENT_LABELS ? values.event as AttendanceEventType : '';
   const suspicious = values.kind === 'true' ? true : values.kind === 'false' ? false : undefined;
+  const { sort, onSort, params: sortParams } = useColumnSort(list, DENIED_ORDER);
   const params: AttendanceDeniedFilters = {
     ...commonParams(list),
     ...(review ? { approvalState: review } : {}),
     ...(eventType ? { eventType } : {}),
     ...(suspicious === undefined ? {} : { suspicious }),
+    ...sortParams,
   };
   const query = useQuery({
     queryKey: attendanceQueryKeys.denied(params),
@@ -469,8 +503,8 @@ function DeniedSection({ list }: { list: AttendanceList }) {
       value: suspicious === undefined ? '' : String(suspicious), onChange: (value) => list.set({ kind: value }),
     },
   ];
-  const filtered = Boolean(values.q || values.branch || values.from || values.to || review || eventType || suspicious !== undefined);
-  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', review: '', event: '', kind: '' });
+  const filtered = Boolean(values.q || values.emp || values.branch || values.from || values.to || review || eventType || suspicious !== undefined);
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', from: '', to: '', review: '', event: '', kind: '' });
   const items = query.data?.items ?? [];
   const reviewCell = (item: AttendanceDeniedAttempt) => {
     const pending = !item.approvedAt && !item.dismissedAt;
@@ -489,7 +523,7 @@ function DeniedSection({ list }: { list: AttendanceList }) {
   return (
     <div className="space-y-4">
       <ListBar
-        list={list} filters={filters} searchLabel="بحث في المحاولات المرفوضة" placeholder="كود الموظف"
+        list={list} filters={filters} searchLabel="بحث في المحاولات المرفوضة" placeholder="اسم الموظف أو الكود"
         total={query.data?.meta.total} noun="محاولة" clearAll={clearAll}
         onReset={() => list.set({ branch: '', from: '', to: '', review: '', event: '', kind: '' })}
         quickViews={(
@@ -504,11 +538,11 @@ function DeniedSection({ list }: { list: AttendanceList }) {
             <>
               <DataTable className="hidden lg:block">
                 <THead>
-                  <TH>كود الموظف</TH>
-                  <TH>الحدث والمصدر</TH>
-                  <TH>الوقت</TH>
-                  <TH>سبب الرفض</TH>
-                  <TH>الموقع</TH>
+                  <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">كود الموظف</TH>
+                  <TH sortKey="event" sort={sort} onSort={onSort} firstDirection="asc">الحدث والمصدر</TH>
+                  <TH sortKey="time" sort={sort} onSort={onSort}>الوقت</TH>
+                  <TH sortKey="reason" sort={sort} onSort={onSort} firstDirection="asc">سبب الرفض</TH>
+                  <TH sortKey="distance" sort={sort} onSort={onSort}>الموقع</TH>
                   <TH>الحالة</TH>
                   <TH>المراجعة</TH>
                 </THead>
@@ -615,7 +649,8 @@ function AbsenceSection({ list }: { list: AttendanceList }) {
   const branchOptions = useBranchOptions();
   const { values, page } = list;
   const status = values.status in ABSENCE_STATES ? values.status as NonNullable<ListWeeklyDayRecordsParams['status']> : '';
-  const params = { ...commonParams(list), ...(status ? { status } : {}) };
+  const { sort, onSort, params: sortParams } = useColumnSort(list, ABSENCE_ORDER);
+  const params = { ...commonParams(list), ...(status ? { status } : {}), ...sortParams };
   const query = useQuery({
     queryKey: ['weekly-day-off', 'attendance-page', params],
     queryFn: () => listWeeklyDayRecords(params),
@@ -631,8 +666,8 @@ function AbsenceSection({ list }: { list: AttendanceList }) {
       value: status, onChange: (value) => list.set({ status: value }),
     },
   ];
-  const filtered = Boolean(values.q || values.branch || values.from || values.to || status);
-  const clearAll = () => list.set({ q: '', branch: '', from: '', to: '', status: '' });
+  const filtered = Boolean(values.q || values.emp || values.branch || values.from || values.to || status);
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', from: '', to: '', status: '' });
   const items = query.data?.items ?? [];
   return (
     <div className="space-y-4">
@@ -653,11 +688,11 @@ function AbsenceSection({ list }: { list: AttendanceList }) {
             <>
               <DataTable className="hidden lg:block">
                 <THead>
-                  <TH>الموظف</TH>
-                  <TH>الفرع</TH>
-                  <TH>التاريخ</TH>
-                  <TH>الحالة</TH>
-                  <TH numeric>الدقائق المطلوبة</TH>
+                  <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                  <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                  <TH sortKey="date" sort={sort} onSort={onSort}>التاريخ</TH>
+                  <TH sortKey="status" sort={sort} onSort={onSort} firstDirection="asc">الحالة</TH>
+                  <TH numeric sortKey="required" sort={sort} onSort={onSort}>الدقائق المطلوبة</TH>
                 </THead>
                 <tbody>
                   {items.map((item) => (

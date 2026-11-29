@@ -117,18 +117,49 @@ export class ReportError extends Error {
   }
 }
 
+const collator = new Intl.Collator('ar', { numeric: true });
+const decimal = /^-?\d+(\.\d+)?$/;
+type Cell = ReportSnapshot['rows'][number][string];
+const compareCells = (left: Cell, right: Cell) => {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  if (typeof left === 'boolean' && typeof right === 'boolean') return Number(left) - Number(right);
+  const a = String(left);
+  const b = String(right);
+  // Money and quantities arrive as decimal strings: compare them as numbers.
+  if (decimal.test(a) && decimal.test(b)) return Number(a) - Number(b);
+  return collator.compare(a, b);
+};
+/** Orders report rows by one column; empty cells go last and ties keep the report's own order. */
+const sortReportRows = (rows: ReportSnapshot['rows'], key: string, direction: 'asc' | 'desc') => {
+  const sign = direction === 'asc' ? 1 : -1;
+  const empty = (cell: Cell | undefined) => cell === null || cell === undefined || cell === '';
+  return [...rows].sort((left, right) => {
+    const a = left[key] ?? null;
+    const b = right[key] ?? null;
+    if (empty(a) || empty(b)) return Number(empty(a)) - Number(empty(b));
+    return sign * compareCells(a, b);
+  });
+};
+
 const queryParts = (query: ReportQuery) => {
   const {
     selection,
     selectedIds,
     page,
     pageSize,
+    orderBy,
+    orderDir,
     ...filters
   } = query;
   const reportSelection: ReportSelection = selection === 'selected'
     ? { mode: 'selected', ids: selectedIds! }
     : { mode: 'all' };
-  return { filters, selection: reportSelection, pagination: { page, pageSize } };
+  return {
+    filters,
+    selection: reportSelection,
+    pagination: { page, pageSize },
+    sort: orderBy === undefined ? null : { key: orderBy, direction: orderDir ?? 'asc' as const },
+  };
 };
 
 export const createReportService = (
@@ -141,9 +172,15 @@ export const createReportService = (
     const input = queryParts(query);
     reportFilterCompatibilitySchema.parse({ reportType, filters: input.filters });
     reportSelectionCompatibilitySchema.parse({ reportType, selection: input.selection });
-    const result = await reader.read(reportType, input.filters, input.selection, input.pagination, now());
+    // A column sort has to see every matching row, so it reads them all and pages here.
+    const { sort } = input;
+    const result = await reader.read(reportType, input.filters, input.selection, sort ? null : input.pagination, now());
     if (result.kind === 'unavailable') throw new ReportError('REPORT_SOURCE_UNAVAILABLE');
-    return result;
+    if (!sort) return result;
+    const { page, pageSize } = input.pagination;
+    const known = result.snapshot.columns.some((column) => column.key === sort.key);
+    const rows = known ? sortReportRows(result.snapshot.rows, sort.key, sort.direction) : result.snapshot.rows;
+    return { ...result, snapshot: { ...result.snapshot, rows: rows.slice((page - 1) * pageSize, page * pageSize) } };
   },
 
   async createExport(input: CreateReportExportInput) {

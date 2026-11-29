@@ -324,6 +324,29 @@ describe('ErpReportsView', () => {
     ));
   });
 
+  it('sorts the report by its column headers and starts another report unsorted', async () => {
+    mount();
+    await screen.findAllByText('عميل التقرير');
+
+    fireEvent.click(screen.getByRole('button', { name: 'الإجمالي' }));
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ orderBy: 'total', orderDir: 'asc', page: 1 }),
+    ));
+    expect(screen.getByRole('button', { name: 'الإجمالي' }).closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'الإجمالي' }));
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.objectContaining({ orderBy: 'total', orderDir: 'desc' }),
+    ));
+    for (const name of ['تاريخ البيع', 'العميل', 'الموظف']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+
+    chooseReport('erp-payment-methods');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-payment-methods', expect.not.objectContaining({ orderBy: expect.anything() }),
+    ));
+  });
+
   it('replaces the shared branch filter with independent from and to filters on transfers', async () => {
     mount();
     chooseReport('erp-transfers');

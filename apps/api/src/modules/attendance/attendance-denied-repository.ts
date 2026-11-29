@@ -4,7 +4,7 @@ import {
   branches,
   employees,
 } from '@capella/database/schema';
-import { and, count, desc, eq, gte, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, isNotNull, isNull, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import { writeAudit } from '../audit/index.js';
 import { endOfDate, startOfDate } from './attendance-calendar.js';
@@ -177,10 +177,19 @@ export const createAttendanceDeniedRepository = (
         sql`locate(${query.search}, ${attendanceDeniedAttempts.failureReason}) > 0`,
       )!);
       const where = filters.length ? and(...filters) : undefined;
+      const direction = query.orderDir === 'asc' ? asc : desc;
+      const chosen: SQL[] = query.orderBy === 'code' ? [direction(attendanceDeniedAttempts.claimedEmployeeCode)]
+        : query.orderBy === 'event' ? [direction(attendanceDeniedAttempts.eventType)]
+          : query.orderBy === 'time' ? [direction(attendanceDeniedAttempts.occurredAt), direction(attendanceDeniedAttempts.id)]
+            : query.orderBy === 'reason' ? [direction(attendanceDeniedAttempts.failureReason)]
+              // Attempts without a measured distance go last in both directions.
+              : query.orderBy === 'distance'
+                ? [sql`${attendanceDeniedAttempts.distanceMeters} is null`, direction(attendanceDeniedAttempts.distanceMeters)]
+                : [];
       const items = await database.select(deniedFields).from(attendanceDeniedAttempts)
         .leftJoin(employees, eq(employees.id, attendanceDeniedAttempts.employeeId))
         .leftJoin(branches, eq(branches.id, employees.branchId))
-        .where(where).orderBy(desc(attendanceDeniedAttempts.occurredAt), desc(attendanceDeniedAttempts.id))
+        .where(where).orderBy(...chosen, desc(attendanceDeniedAttempts.occurredAt), desc(attendanceDeniedAttempts.id))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
       const totals = await database.select({ value: count() }).from(attendanceDeniedAttempts)
         .leftJoin(employees, eq(employees.id, attendanceDeniedAttempts.employeeId))

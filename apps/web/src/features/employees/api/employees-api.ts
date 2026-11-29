@@ -40,6 +40,8 @@ export interface ListEmployeesParams {
   page?: number;
   pageSize?: number;
   status?: 'active' | 'inactive' | 'all';
+  /** One employee picked from the search box's suggestions. */
+  employeeId?: number;
   orderBy?: EmployeeOrderBy;
   orderDir?: 'asc' | 'desc';
 }
@@ -51,6 +53,7 @@ export function listEmployees(params: ListEmployeesParams = {}) {
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   if (params.status !== undefined) query.set('status', params.status);
+  if (params.employeeId !== undefined) query.set('employeeId', String(params.employeeId));
   if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
   if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

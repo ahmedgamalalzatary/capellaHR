@@ -49,6 +49,9 @@ const presentEmployeeQuery = (executor: Executor, where: SQL) => executor.select
   .innerJoin(employees, eq(employees.id, attendanceSessions.employeeId))
   .where(where);
 
+/** Orders the in-memory missing check-in rows by Arabic names. */
+const collator = new Intl.Collator('ar');
+
 export const createAttendanceSessionsRepository = (
   database: Database,
   writer: AttendanceSessionWriter,
@@ -188,7 +191,16 @@ export const createAttendanceSessionsRepository = (
         });
       }
     }
-    rows.sort((left, right) => right.attendanceDate.localeCompare(left.attendanceDate)
+    // Times and durations are empty on these rows, so only name, branch and date reorder them.
+    const sign = query.orderDir === 'asc' ? 1 : -1;
+    const chosen = (left: AttendanceListItem, right: AttendanceListItem) => (
+      query.orderBy === 'name' ? sign * collator.compare(left.employeeName, right.employeeName)
+        : query.orderBy === 'branch' ? sign * collator.compare(left.branchName, right.branchName)
+          : query.orderBy === 'date' ? sign * left.attendanceDate.localeCompare(right.attendanceDate)
+            : 0
+    );
+    rows.sort((left, right) => chosen(left, right)
+      || right.attendanceDate.localeCompare(left.attendanceDate)
       || left.employeeCode - right.employeeCode);
     const start = (query.page - 1) * query.pageSize;
     return { items: rows.slice(start, start + query.pageSize), total: rows.length };
@@ -488,11 +500,19 @@ export const createAttendanceSessionsRepository = (
         sql`locate(${query.search}, ${branches.name}) > 0`,
       )!);
       const where = filters.length ? and(...filters) : undefined;
+      const direction = query.orderDir === 'asc' ? asc : desc;
+      const column = query.orderBy === 'name' ? sql`${employees.fullName}`
+        : query.orderBy === 'branch' ? sql`${branches.name}`
+          : query.orderBy === 'date' ? sql`${attendanceSessions.attendanceDate}`
+            : query.orderBy === 'checkIn' ? sql`${attendanceSessions.checkInAt}`
+              : query.orderBy === 'worked' ? sql`${attendanceSessions.workedMinutes}`
+                : null;
       const items = await database.select(sessionFields).from(attendanceSessions)
         .innerJoin(employees, eq(employees.id, attendanceSessions.employeeId))
         .leftJoin(employeeBranchAssignments, sessionBranchAssignment)
         .innerJoin(branches, eq(branches.id, sessionBranchId))
-        .where(where).orderBy(desc(attendanceSessions.attendanceDate), asc(employees.employeeCode))
+        .where(where)
+        .orderBy(...(column ? [direction(column)] : []), desc(attendanceSessions.attendanceDate), asc(employees.employeeCode), asc(attendanceSessions.id))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
       const totals = await database.select({ value: count() }).from(attendanceSessions)
         .innerJoin(employees, eq(employees.id, attendanceSessions.employeeId))

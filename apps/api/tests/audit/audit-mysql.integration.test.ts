@@ -45,6 +45,26 @@ describe('MySQL-backed audit history', () => {
     });
   });
 
+  it('sorts history by the chosen column, newest first by default', async () => {
+    const rows = [
+      { actorIdentifier: 'b-admin', module: 'payroll', action: 'finalize', entityType: 'payroll', entityId: '2', requestId: 'r-2', createdAt: new Date('2026-07-19T10:00:00.000Z') },
+      { actorIdentifier: 'c-admin', module: 'advances', action: 'create', entityType: 'advance', entityId: '9', requestId: 'r-3', createdAt: new Date('2026-07-18T10:00:00.000Z') },
+      { actorIdentifier: 'a-admin', module: 'branches', action: 'update', entityType: 'branch', entityId: '1', requestId: 'r-1', createdAt: new Date('2026-07-20T10:00:00.000Z') },
+    ];
+    await database.insert(auditEvents).values(rows.map((row) => ({ ...row, actorType: 'admin' as const })));
+    const actors = async (orderBy?: 'date' | 'actor' | 'module' | 'action' | 'entity' | 'request', orderDir?: 'asc' | 'desc') =>
+      (await module.service.list({ ...(orderBy ? { orderBy } : {}), ...(orderDir ? { orderDir } : {}), page: 1, pageSize: 20 }))
+        .items.map((item) => item.actorIdentifier);
+
+    await expect(actors()).resolves.toEqual(['a-admin', 'b-admin', 'c-admin']);
+    await expect(actors('date', 'asc')).resolves.toEqual(['c-admin', 'b-admin', 'a-admin']);
+    await expect(actors('actor', 'desc')).resolves.toEqual(['c-admin', 'b-admin', 'a-admin']);
+    await expect(actors('module', 'asc')).resolves.toEqual(['c-admin', 'a-admin', 'b-admin']);
+    await expect(actors('action', 'asc')).resolves.toEqual(['c-admin', 'b-admin', 'a-admin']);
+    await expect(actors('entity', 'asc')).resolves.toEqual(['c-admin', 'a-admin', 'b-admin']);
+    await expect(actors('request', 'desc')).resolves.toEqual(['c-admin', 'b-admin', 'a-admin']);
+  });
+
   it('rolls an audit entry back with its enclosing business transaction', async () => {
     await expect(database.transaction(async (transaction) => {
       await writeAudit(transaction, {

@@ -93,6 +93,16 @@ describe('DeductionsView', () => {
     expect(mocks.listDeductions).toHaveBeenCalledWith(expect.objectContaining({ page: 1 }));
   });
 
+  test('suggests employees while typing and narrows deductions to the one picked', async () => {
+    renderView();
+    await screen.findAllByText('أحمد جمال');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في الخصومات' }), { target: { value: 'أحمد' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد جمال/ }));
+    await waitFor(() => expect(mocks.listDeductions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ employeeId: 1, page: 1 }),
+    ));
+  });
+
   test('opens the create form in a dialog instead of inline', async () => {
     renderView();
     await screen.findAllByText('أحمد جمال');

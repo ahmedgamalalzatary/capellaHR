@@ -157,6 +157,17 @@ describe('MySQL-backed salary domain', () => {
       .resolves.toMatchObject({ status: 'finalized' });
   });
 
+  it('narrows the payroll list to one chosen employee', async () => {
+    const branchId = await createBranch();
+    const employeeId = await createEmployee(branchId, 1);
+    await createEmployee(branchId, 2);
+    const payroll = createPayrollModule(database, { now: () => new Date('2026-10-01T09:00:00.000Z'), attendance, startMonth: '2026-09' });
+    const all = await payroll.service.list({ month: '2026-09', page: 1, pageSize: 20 });
+    expect(all.total).toBe(2);
+    await expect(payroll.service.list({ month: '2026-09', employeeId, page: 1, pageSize: 20 }))
+      .resolves.toMatchObject({ total: 1, items: [expect.objectContaining({ employeeId })] });
+  });
+
   it('excludes pre-start months from payroll lists, previews, reports and approval', async () => {
     const branchId = await createBranch();
     const employeeId = await createEmployee(branchId, 1);

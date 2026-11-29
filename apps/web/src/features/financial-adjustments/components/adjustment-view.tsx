@@ -27,7 +27,6 @@ import {
   RowCard,
   RowMenu,
   type RowMenuItem,
-  SearchInput,
   Select,
   SmartPagination,
   TableSkeleton,
@@ -47,6 +46,7 @@ import { useDisplayFormatters } from '@/providers/runtime-config';
 import { listBranches } from '../../branches/api/branches-api';
 import { branchQueryKeys } from '../../branches/query-keys';
 import { listEmployees } from '../../employees/api/employees-api';
+import { EmployeeSearch, employeeIdFrom, employeeTags } from '../../employees/components/employee-search';
 import { employeeQueryKeys } from '../../employees/query-keys';
 import {
   dayCountLabel,
@@ -393,8 +393,8 @@ function AdjustmentEditForm({
 }
 
 /** The list's address (D5). Empty sort = by payroll month, newest first. */
-const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'month' | 'sort' | 'dir', string>> = {
-  q: '', branch: '', month: '', sort: '', dir: '',
+const LIST_DEFAULTS: Readonly<Record<'q' | 'emp' | 'branch' | 'month' | 'sort' | 'dir', string>> = {
+  q: '', emp: '', branch: '', month: '', sort: '', dir: '',
 };
 const ORDER_KEYS: readonly AdjustmentOrderBy[] = ['month', 'code', 'name', 'branch', 'amount'];
 
@@ -427,8 +427,10 @@ export function AdjustmentView({
   const [editing, setEditing] = useState<FinancialAdjustment | null>(null);
   const [deleting, setDeleting] = useState<FinancialAdjustment | null>(null);
 
+  const employeeFilter = employeeIdFrom(values.emp);
   const params = {
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(employeeFilter === undefined ? {} : { employeeId: employeeFilter }),
     ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
     ...(monthFilter ? { payrollMonth: monthFilter } : {}),
     ...(sort ? { orderBy: sort.key as AdjustmentOrderBy, orderDir: sort.direction } : {}),
@@ -481,8 +483,11 @@ export function AdjustmentView({
       value: monthFilter, onChange: (value) => list.set({ month: value }),
     },
   ];
-  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
-  const clearAll = () => list.set({ q: '', branch: '', month: '' });
+  const tags = [
+    ...filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) }),
+    ...employeeTags(values.emp, () => list.set({ emp: '' })),
+  ];
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', month: '' });
 
   const menu = (record: FinancialAdjustment): RowMenuItem[] => [
     { label: 'تعديل', icon: Pencil, onSelect: () => beginEdit(record) },
@@ -560,7 +565,13 @@ export function AdjustmentView({
 
       <div className="space-y-3">
         <ListToolbar
-          search={<SearchInput shortcut label={`بحث في ${labels.title}`} placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          search={(
+            <EmployeeSearch
+              label={`بحث في ${labels.title}`} className="basis-64"
+              value={values.q} onChange={(q) => list.set({ q })}
+              employeeId={values.emp} onEmployee={(emp) => list.set({ emp, q: '' })}
+            />
+          )}
           filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', month: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
           count={total}
           noun={labels.totalNoun}

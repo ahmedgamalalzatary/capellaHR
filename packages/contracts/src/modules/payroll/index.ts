@@ -58,6 +58,8 @@ export const updateBaseSalarySchema = z.object({ amount: moneyAmountSchema }).st
 export const listPayrollMonthsQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
   branchId: coercedMysqlIntSchema.optional(),
+  /** One employee picked from the search box's suggestions. */
+  employeeId: coercedMysqlIntSchema.optional(),
   month: payrollMonthSchema,
   /** `blocked` = cannot be computed yet (missing attendance or another blocker). */
   status: z.enum(['open', 'finalized', 'blocked']).optional(),

@@ -51,6 +51,32 @@ const recordAttempt = async (employeeId: number, deviceId: number) => repository
   suspicious: true,
 });
 
+describe('MySQL-backed denied attempt list order', () => {
+  it('sorts by the chosen column, newest attempt first by default', async () => {
+    const { employeeId, deviceId } = await createFixtures();
+    const repo = repository();
+    const base = {
+      employeeId, source: 'personal_device' as const, deviceId, latitude: 30.0444, longitude: 31.2357,
+      gpsAccuracyMeters: 8, branchLatitude: 30.0444, branchLongitude: 31.2357, branchRadiusMeters: 150, suspicious: false,
+    };
+    const first = await repo.recordDeniedAttempt({ ...base, eventType: 'check_out', claimedEmployeeCode: 7, occurredAt: new Date('2026-07-18T06:00:00.000Z'), distanceMeters: 900, failureReason: 'OUTSIDE_RADIUS' });
+    const second = await repo.recordDeniedAttempt({ ...base, eventType: 'check_in', claimedEmployeeCode: 42, occurredAt: new Date('2026-07-19T06:00:00.000Z'), distanceMeters: 10, failureReason: 'DEVICE_INVALID' });
+    const third = await repo.recordDeniedAttempt({ ...base, eventType: 'check_in', claimedEmployeeCode: 9, occurredAt: new Date('2026-07-17T06:00:00.000Z'), distanceMeters: null, failureReason: 'FACE_MISMATCH' });
+    const ids = async (orderBy?: 'code' | 'event' | 'time' | 'reason' | 'distance', orderDir?: 'asc' | 'desc') =>
+      (await repo.listDeniedAttempts({ ...(orderBy ? { orderBy } : {}), ...(orderDir ? { orderDir } : {}), page: 1, pageSize: 20 }))
+        .items.map((item) => item.id);
+
+    await expect(ids()).resolves.toEqual([second.id, first.id, third.id]);
+    await expect(ids('time', 'asc')).resolves.toEqual([third.id, first.id, second.id]);
+    await expect(ids('code', 'asc')).resolves.toEqual([first.id, third.id, second.id]);
+    await expect(ids('event', 'desc')).resolves.toEqual([first.id, second.id, third.id]);
+    await expect(ids('reason', 'asc')).resolves.toEqual([second.id, third.id, first.id]);
+    // An attempt without a measured distance sorts after every measured one.
+    await expect(ids('distance', 'desc')).resolves.toEqual([first.id, second.id, third.id]);
+    await expect(ids('distance', 'asc')).resolves.toEqual([second.id, first.id, third.id]);
+  });
+});
+
 describe('MySQL-backed denied attendance approval re-reads', () => {
   it('throws instead of auditing a null state when the approved attempt disappears', async () => {
     const { employeeId, deviceId } = await createFixtures();

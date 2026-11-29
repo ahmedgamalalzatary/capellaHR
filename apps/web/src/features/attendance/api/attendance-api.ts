@@ -1,3 +1,5 @@
+import type { AttendanceDeniedAttemptOrderBy, AttendanceSessionOrderBy } from '@capella/contracts';
+
 import { api, type PageMeta } from '@/lib/api/client';
 
 export type AttendanceEventType = 'check_in' | 'check_out';
@@ -54,6 +56,8 @@ export interface AttendanceSessionFilters {
   state?: 'open' | 'closed' | 'absent' | undefined;
   dateFrom?: string | undefined;
   dateTo?: string | undefined;
+  orderBy?: AttendanceSessionOrderBy | undefined;
+  orderDir?: 'asc' | 'desc' | undefined;
   page?: number | undefined;
   pageSize?: number | undefined;
 }
@@ -67,6 +71,8 @@ export interface AttendanceDeniedFilters {
   approvalState?: 'pending' | 'approved' | 'dismissed' | undefined;
   dateFrom?: string | undefined;
   dateTo?: string | undefined;
+  orderBy?: AttendanceDeniedAttemptOrderBy | undefined;
+  orderDir?: 'asc' | 'desc' | undefined;
   page?: number | undefined;
   pageSize?: number | undefined;
 }

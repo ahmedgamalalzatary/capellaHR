@@ -3,10 +3,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Building2, CalendarOff, CircleDot, RotateCcw, ShieldAlert } from 'lucide-react';
 
+import type { WeeklyDayRecordOrderBy } from '@capella/contracts';
 import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   DataTable,
   EmptyState,
   type FilterDef,
@@ -21,7 +23,6 @@ import {
   RowCard,
   RowMenu,
   type RowMenuItem,
-  SearchInput,
   SmartPagination,
   TableSkeleton,
   TD,
@@ -38,6 +39,7 @@ import { formatDuration } from '@/lib/utils/format';
 
 import { listBranches } from '../../branches/api/branches-api';
 import { branchQueryKeys } from '../../branches/query-keys';
+import { EmployeeSearch, employeeIdFrom, employeeTags } from '../../employees/components/employee-search';
 import {
   clearWeeklyDayRecordWithoutPermission,
   convertWeeklyDayRecord,
@@ -53,10 +55,11 @@ const STATUS_LABELS = {
   weekly_day_off: 'يوم راحة',
 } as const;
 
-/** The list's address (D5): search, filters and page. */
-const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'status' | 'permission' | 'from' | 'to', string>> = {
-  q: '', branch: '', status: '', permission: '', from: '', to: '',
+/** The list's address (D5): search, filters, sort and page. Empty sort = newest date first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'emp' | 'branch' | 'status' | 'permission' | 'from' | 'to' | 'sort' | 'dir', string>> = {
+  q: '', emp: '', branch: '', status: '', permission: '', from: '', to: '', sort: '', dir: '',
 };
+const ORDER_KEYS = ['code', 'name', 'branch', 'date', 'status', 'required'] as const satisfies readonly WeeklyDayRecordOrderBy[];
 
 const serverErrorMessage = (error: unknown): string | null => {
   if (!error) return null;
@@ -80,14 +83,21 @@ export function WeeklyDayOffView() {
   const branchFilter = /^\d+$/.test(values.branch) ? Number(values.branch) : undefined;
   const status = values.status in STATUS_LABELS ? values.status as keyof typeof STATUS_LABELS : '';
   const withoutPermission = values.permission === 'without';
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
 
+  const employeeId = employeeIdFrom(values.emp);
   const params = {
+    ...(employeeId === undefined ? {} : { employeeId }),
     ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
     ...(status ? { status } : {}),
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
     ...(withoutPermission ? { withoutPermission: true } : {}),
     ...(values.from ? { dateFrom: values.from } : {}),
     ...(values.to ? { dateTo: values.to } : {}),
+    ...(sort ? { orderBy: sort.key as WeeklyDayRecordOrderBy, orderDir: sort.direction } : {}),
     page,
     pageSize: LIST_PAGE_SIZE,
   };
@@ -153,8 +163,11 @@ export function WeeklyDayOffView() {
       value: withoutPermission ? 'without' : '', onChange: (value) => list.set({ permission: value }),
     },
   ];
-  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
-  const clearAll = () => list.set({ q: '', branch: '', status: '', permission: '', from: '', to: '' });
+  const tags = [
+    ...filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) }),
+    ...employeeTags(values.emp, () => list.set({ emp: '' })),
+  ];
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', status: '', permission: '', from: '', to: '' });
 
   const menu = (record: WeeklyDayRecord): RowMenuItem[] => [
     record.status === 'absence'
@@ -182,7 +195,13 @@ export function WeeklyDayOffView() {
 
       <div className="space-y-3">
         <ListToolbar
-          search={<SearchInput shortcut label="بحث في الغياب وأيام الراحة" placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          search={(
+            <EmployeeSearch
+              label="بحث في الغياب وأيام الراحة" className="basis-64"
+              value={values.q} onChange={(q) => list.set({ q })}
+              employeeId={values.emp} onEmployee={(emp) => list.set({ emp, q: '' })}
+            />
+          )}
           filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', status: '', permission: '', from: '', to: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
           count={total}
           noun="سجل"
@@ -223,12 +242,12 @@ export function WeeklyDayOffView() {
           <div aria-busy={recordsQuery.isFetching} className={recordsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
             <DataTable className="hidden lg:block">
               <THead>
-                <TH>الكود</TH>
-                <TH>الموظف</TH>
-                <TH>الفرع</TH>
-                <TH>التاريخ</TH>
-                <TH>الحالة</TH>
-                <TH numeric>مدة الوردية المطلوبة</TH>
+                <TH sortKey="code" sort={sort} onSort={onSort} firstDirection="asc">الكود</TH>
+                <TH sortKey="name" sort={sort} onSort={onSort} firstDirection="asc">الموظف</TH>
+                <TH sortKey="branch" sort={sort} onSort={onSort} firstDirection="asc">الفرع</TH>
+                <TH sortKey="date" sort={sort} onSort={onSort}>التاريخ</TH>
+                <TH sortKey="status" sort={sort} onSort={onSort} firstDirection="asc">الحالة</TH>
+                <TH numeric sortKey="required" sort={sort} onSort={onSort}>مدة الوردية المطلوبة</TH>
                 <TH><span className="sr-only">إجراءات</span></TH>
               </THead>
               <tbody>

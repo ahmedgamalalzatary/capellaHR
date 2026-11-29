@@ -168,6 +168,30 @@ describe('MySQL-backed weekly day off', () => {
     })).resolves.toMatchObject({ total: 2 });
   });
 
+  it('sorts the record list by the chosen column in either direction', async () => {
+    const cairo = await createBranch('ب فرع');
+    const giza = await createBranch('أ فرع');
+    const first = await createEmployee(cairo, 1, 'ج موظف');
+    const second = await createEmployee(giza, 2, 'أ موظف');
+    const third = await createEmployee(cairo, 3, 'ب موظف');
+    await createAbsence(first, '2026-07-11', 300);
+    await createAbsence(second, '2026-07-12', 600);
+    await createAbsence(third, '2026-07-10', 480);
+    const module = createWeeklyDayOffModule(database, { isFinanciallyLocked: isFinanciallyUnlocked, now: () => fixedNow });
+    const codes = async (orderBy: 'code' | 'name' | 'branch' | 'date' | 'status' | 'required', orderDir: 'asc' | 'desc') =>
+      (await module.service.list({ orderBy, orderDir, page: 1, pageSize: 20 })).items.map((item) => item.employeeCode);
+
+    await expect(codes('code', 'desc')).resolves.toEqual([3, 2, 1]);
+    await expect(codes('name', 'asc')).resolves.toEqual([2, 3, 1]);
+    await expect(codes('branch', 'asc')).resolves.toEqual([2, 1, 3]);
+    await expect(codes('date', 'asc')).resolves.toEqual([3, 1, 2]);
+    await expect(codes('required', 'desc')).resolves.toEqual([2, 3, 1]);
+    await module.service.convert((await module.service.list({ employeeId: third, page: 1, pageSize: 20 })).items[0]!.id);
+    await expect(codes('status', 'desc')).resolves.toEqual([3, 2, 1]);
+    await expect(module.service.list({ page: 1, pageSize: 20 }).then((page) => page.items.map((item) => item.employeeCode)))
+      .resolves.toEqual([2, 1, 3]);
+  });
+
   it('converts and reverts while preserving the exact absence duration snapshot', async () => {
     const branchId = await createBranch('القاهرة');
     const employeeId = await createEmployee(branchId, 1, 'أحمد علي');

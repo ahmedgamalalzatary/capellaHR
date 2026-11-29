@@ -231,6 +231,45 @@ describe('reports service', () => {
     );
   });
 
+  it('sorts a report by any of its columns across every page, not just the visible one', async () => {
+    const reader = createReader({
+      ...snapshot,
+      columns: [
+        { key: 'name', label: 'الاسم' }, { key: 'amount', label: 'المبلغ' },
+        { key: 'date', label: 'التاريخ' }, { key: 'note', label: 'ملاحظة' },
+      ],
+      rows: [
+        { name: 'ب', amount: '100.00', date: '2026-07-02', note: null },
+        { name: 'أ', amount: '9.50', date: '2026-07-03', note: 'x' },
+        { name: 'ج', amount: '1000.00', date: '2026-07-01', note: null },
+        { name: 'د', amount: '-5.00', date: '2026-07-04', note: 'y' },
+      ],
+    });
+    const read = vi.spyOn(reader, 'read');
+    const service = createReportService(reader, createRepository(), createStore(), () => now);
+    const names = async (orderBy: string, orderDir: 'asc' | 'desc', page = 1) => {
+      const result = await service.view('erp-sales', { selection: 'all', orderBy, orderDir, page, pageSize: 2 });
+      expect(result.total).toBe(4);
+      return result.snapshot.rows.map((row) => row.name);
+    };
+
+    // Decimal strings compare as numbers, so 1000 is not placed before 9.50.
+    await expect(names('amount', 'desc')).resolves.toEqual(['ج', 'ب']);
+    await expect(names('amount', 'desc', 2)).resolves.toEqual(['أ', 'د']);
+    await expect(names('date', 'asc')).resolves.toEqual(['ج', 'ب']);
+    await expect(names('name', 'asc')).resolves.toEqual(['أ', 'ب']);
+    // Empty cells go last in both directions.
+    await expect(names('note', 'asc')).resolves.toEqual(['أ', 'د']);
+    await expect(names('note', 'desc')).resolves.toEqual(['د', 'أ']);
+    expect(read).toHaveBeenLastCalledWith('erp-sales', {}, { mode: 'all' }, null, now);
+
+    // An unknown column keeps the report's own order and its normal paging.
+    await expect(names('missing', 'asc')).resolves.toEqual(['ب', 'أ']);
+    expect(read).toHaveBeenLastCalledWith('erp-sales', {}, { mode: 'all' }, null, now);
+    await service.view('erp-sales', { selection: 'all', page: 1, pageSize: 2 });
+    expect(read).toHaveBeenLastCalledWith('erp-sales', {}, { mode: 'all' }, { page: 1, pageSize: 2 }, now);
+  });
+
   it('queues only an available report with immutable filters and selection', async () => {
     let captured: CreateReportExportInput | undefined;
     const repository = createRepository({

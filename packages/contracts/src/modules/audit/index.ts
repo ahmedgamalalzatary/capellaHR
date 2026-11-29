@@ -23,6 +23,9 @@ export const listAuditEventsQuerySchema = z.object({
   requestId: z.string().trim().min(1).max(64).optional(),
   dateFrom: calendarDateSchema.optional(),
   dateTo: calendarDateSchema.optional(),
+  /** Column to sort by; the default is newest first. */
+  orderBy: z.enum(['date', 'actor', 'module', 'action', 'entity', 'request']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict().superRefine((value, context) => {
@@ -37,6 +40,7 @@ export const listAuditEventsQuerySchema = z.object({
 
 export type AuditActorType = z.infer<typeof auditActorTypeSchema>;
 export type ListAuditEventsQuery = z.infer<typeof listAuditEventsQuerySchema>;
+export type AuditEventOrderBy = NonNullable<ListAuditEventsQuery['orderBy']>;
 
 export interface AuditEventDto {
   id: number;

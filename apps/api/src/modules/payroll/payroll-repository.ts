@@ -495,6 +495,7 @@ export const createDrizzlePayrollRepository = (
       if (startMonth && query.month < startMonth) return { kind: 'success' as const, items: [], total: 0 };
       if (query.month > context.currentMonth()) return { kind: 'month_not_ended' as const };
       const filters = [];
+      if (query.employeeId !== undefined) filters.push(eq(employees.id, query.employeeId));
       if (query.search !== undefined) filters.push(or(
         sql`locate(${query.search}, ${employees.fullName}) > 0`,
         sql`locate(${query.search}, cast(${employees.employeeCode} as char)) > 0`,

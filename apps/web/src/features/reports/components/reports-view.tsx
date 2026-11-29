@@ -7,6 +7,7 @@ import { useState } from 'react';
 import {
   Button,
   Card,
+  type ColumnSort,
   DataTable,
   EmptyState,
   type FilterDef,
@@ -56,8 +57,8 @@ import {
 
 /** The page's address (D5): the report, its search and filters, and the page. */
 const LIST_DEFAULTS: Readonly<Record<
-  'view' | 'type' | 'q' | 'branch' | 'from' | 'to' | 'mfrom' | 'mto' | 'assign' | 'dstatus', string
->> = { view: 'report', type: 'branches', q: '', branch: '', from: '', to: '', mfrom: '', mto: '', assign: '', dstatus: '' };
+  'view' | 'type' | 'q' | 'branch' | 'from' | 'to' | 'mfrom' | 'mto' | 'assign' | 'dstatus' | 'sort' | 'dir', string
+>> = { view: 'report', type: 'branches', q: '', branch: '', from: '', to: '', mfrom: '', mto: '', assign: '', dstatus: '', sort: '', dir: '' };
 type View = 'report' | 'exports';
 const VIEWS: ReadonlyArray<{ id: View; label: string; icon: LucideIcon }> = [
   { id: 'report', label: 'التقرير', icon: FileText },
@@ -95,9 +96,19 @@ export function ReportsView() {
     setSelectedIds(new Set());
   }
 
+  // Columns differ per report, so any column key is a sort; the server ignores an unknown one.
+  const dir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = values.sort && dir ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
+  const viewParams = {
+    ...filters,
+    ...(sort ? { orderBy: sort.key, orderDir: sort.direction } : {}),
+    page,
+    pageSize: LIST_PAGE_SIZE,
+  };
   const reportQuery = useQuery({
-    queryKey: reportQueryKeys.view(reportType, { ...filters, page, pageSize: LIST_PAGE_SIZE }),
-    queryFn: () => viewReport(reportType, { ...filters, page, pageSize: LIST_PAGE_SIZE }),
+    queryKey: reportQueryKeys.view(reportType, viewParams),
+    queryFn: () => viewReport(reportType, viewParams),
     placeholderData: (previous) => previous,
     // The export log tab shows no report.
     enabled: view === 'report',
@@ -274,7 +285,7 @@ export function ReportsView() {
               aria-label="نوع التقرير"
               className="w-auto min-w-44 shrink-0"
               value={reportType}
-              onChange={(event) => list.set({ ...CLEAR_FILTERS, type: event.target.value })}
+              onChange={(event) => list.set({ ...CLEAR_FILTERS, sort: '', dir: '', type: event.target.value })}
             >
               {REPORT_TABS.map((tab) => <option key={tab.type} value={tab.type}>تقرير {tab.label}</option>)}
             </Select>
@@ -313,7 +324,9 @@ export function ReportsView() {
             <DataTable>
               <THead>
                 <TH className="w-10"><span className="sr-only">تحديد</span></TH>
-                {snapshot.columns.map((column) => <TH key={column.key}>{column.label}</TH>)}
+                {snapshot.columns.map((column) => (
+                  <TH key={column.key} sortKey={column.key} sort={sort} onSort={onSort} firstDirection="asc">{column.label}</TH>
+                ))}
               </THead>
               <tbody>
                 {snapshot.rows.map((row, index) => {

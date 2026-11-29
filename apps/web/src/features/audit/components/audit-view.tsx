@@ -4,11 +4,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Activity, Boxes, ScrollText, UserRound } from 'lucide-react';
 import { Fragment, useState } from 'react';
 
-import type { AuditActorType, AuditEventDto } from '@capella/contracts';
+import type { AuditActorType, AuditEventDto, AuditEventOrderBy } from '@capella/contracts';
 import {
   Badge,
   Button,
   Card,
+  type ColumnSort,
   DataTable,
   EmptyState,
   type FilterDef,
@@ -161,10 +162,11 @@ const jsonDetails = (event: AuditEventDto) => JSON.stringify({
   userAgent: event.userAgent,
 }, null, 2);
 
-/** The log's address (D5): search, filters and page. */
-const LIST_DEFAULTS: Readonly<Record<'q' | 'actor' | 'module' | 'action' | 'from' | 'to', string>> = {
-  q: '', actor: '', module: '', action: '', from: '', to: '',
+/** The log's address (D5): search, filters, sort and page. Empty sort = newest first. */
+const LIST_DEFAULTS: Readonly<Record<'q' | 'actor' | 'module' | 'action' | 'from' | 'to' | 'sort' | 'dir', string>> = {
+  q: '', actor: '', module: '', action: '', from: '', to: '', sort: '', dir: '',
 };
+const ORDER_KEYS = ['date', 'actor', 'module', 'action', 'entity', 'request'] as const satisfies readonly AuditEventOrderBy[];
 
 function AuditDetails({ event }: { event: AuditEventDto }) {
   return (
@@ -180,6 +182,10 @@ export function AuditView() {
   const { values, page } = list;
   const actorType = values.actor in ACTOR_LABELS ? values.actor as AuditActorType : '';
   const [expandedId, setExpandedId] = useState<number | null>(null);
+  const dir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const sort: ColumnSort | null = (ORDER_KEYS as readonly string[]).includes(values.sort) && dir
+    ? { key: values.sort, direction: dir } : null;
+  const onSort = (next: ColumnSort | null) => list.set(next ? { sort: next.key, dir: next.direction } : { sort: '', dir: '' });
 
   const params = {
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
@@ -188,6 +194,7 @@ export function AuditView() {
     ...(values.action ? { action: values.action } : {}),
     ...(values.from ? { dateFrom: values.from } : {}),
     ...(values.to ? { dateTo: values.to } : {}),
+    ...(sort ? { orderBy: sort.key as AuditEventOrderBy, orderDir: sort.direction } : {}),
     page,
     pageSize: LIST_PAGE_SIZE,
   };
@@ -277,12 +284,12 @@ export function AuditView() {
           <div aria-busy={eventsQuery.isFetching} className={eventsQuery.isPlaceholderData ? 'opacity-60 transition-opacity' : undefined}>
             <DataTable className="hidden lg:block">
               <THead>
-                <TH>التاريخ والوقت</TH>
-                <TH>المنفذ</TH>
-                <TH>الوحدة</TH>
-                <TH>الحدث</TH>
-                <TH>الكيان</TH>
-                <TH>معرّف الطلب</TH>
+                <TH sortKey="date" sort={sort} onSort={onSort}>التاريخ والوقت</TH>
+                <TH sortKey="actor" sort={sort} onSort={onSort} firstDirection="asc">المنفذ</TH>
+                <TH sortKey="module" sort={sort} onSort={onSort} firstDirection="asc">الوحدة</TH>
+                <TH sortKey="action" sort={sort} onSort={onSort} firstDirection="asc">الحدث</TH>
+                <TH sortKey="entity" sort={sort} onSort={onSort} firstDirection="asc">الكيان</TH>
+                <TH sortKey="request" sort={sort} onSort={onSort} firstDirection="asc">معرّف الطلب</TH>
               </THead>
               <tbody>
                 {events.map((auditEvent) => {

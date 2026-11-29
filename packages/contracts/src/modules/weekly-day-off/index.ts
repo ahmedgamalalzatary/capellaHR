@@ -35,6 +35,9 @@ export const listWeeklyDayRecordsQuerySchema = z.object({
   ).optional(),
   dateFrom: cairoDateSchema.optional(),
   dateTo: cairoDateSchema.optional(),
+  /** Column to sort by; the default is newest date first, then employee code. */
+  orderBy: z.enum(['code', 'name', 'branch', 'date', 'status', 'required']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).superRefine((value, context) => {
@@ -47,5 +50,6 @@ export const listWeeklyDayRecordsQuerySchema = z.object({
   }
 });
 
+export type WeeklyDayRecordOrderBy = NonNullable<z.infer<typeof listWeeklyDayRecordsQuerySchema>['orderBy']>;
 export type WeeklyDayRecordStatus = z.infer<typeof weeklyDayRecordStatusSchema>;
 export type ListWeeklyDayRecordsQuery = z.infer<typeof listWeeklyDayRecordsQuerySchema>;

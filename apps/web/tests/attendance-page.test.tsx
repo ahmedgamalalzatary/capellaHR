@@ -269,7 +269,7 @@ describe('AttendancePage', () => {
   it('supports combined session filters and an explicit reset', async () => {
     renderPage();
     await screen.findAllByText('أحمد سالم');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجلات الحضور' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في سجلات الحضور' }), {
       target: { value: 'أحمد' },
     });
     pickFilter('الحالة', 'مغلقة');
@@ -290,6 +290,36 @@ describe('AttendancePage', () => {
       expect.not.stringContaining('state='),
       expect.anything(),
     ));
+  });
+
+  it('sorts each list by its column headers and starts a new tab unsorted', async () => {
+    renderPage();
+    await screen.findAllByText('أحمد سالم');
+    const lastUrl = () => String(vi.mocked(fetch).mock.calls.at(-1)?.[0]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'المدة' }));
+    await waitFor(() => expect(lastUrl()).toMatch(/attendance\/sessions\?.*orderBy=worked&orderDir=desc/));
+    expect(screen.getByRole('button', { name: 'المدة' }).closest('th')!.getAttribute('aria-sort')).toBe('descending');
+    for (const name of ['الموظف', 'الفرع', 'تاريخ العمل', 'الدخول / الخروج']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+
+    fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
+    await waitFor(() => expect(lastUrl()).toMatch(/attendance\/denied-attempts\?/));
+    expect(lastUrl()).not.toContain('orderBy=');
+    fireEvent.click(await screen.findByRole('button', { name: 'كود الموظف' }));
+    await waitFor(() => expect(lastUrl()).toMatch(/denied-attempts\?.*orderBy=code&orderDir=asc/));
+    for (const name of ['الحدث والمصدر', 'الوقت', 'سبب الرفض', 'الموقع']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
+
+    fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
+    await screen.findAllByText('منى علي');
+    fireEvent.click(screen.getByRole('button', { name: 'التاريخ' }));
+    await waitFor(() => expect(lastUrl()).toMatch(/weekly-day-offs\?.*orderBy=date&orderDir=desc/));
+    for (const name of ['الموظف', 'الفرع', 'الحالة', 'الدقائق المطلوبة']) {
+      expect(screen.getByRole('button', { name })).toBeDefined();
+    }
   });
 
   it('explains when an edited attendance time is not a real Cairo wall time', async () => {
@@ -544,7 +574,7 @@ describe('AttendancePage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
     await screen.findAllByText('منى علي');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل الغياب' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في سجل الغياب' }), {
       target: { value: 'منى' },
     });
     pickFilter('الحالة', 'غياب');
@@ -571,7 +601,7 @@ describe('AttendancePage', () => {
     renderPage();
     await screen.findAllByText('أحمد سالم');
     // The employee filter became a search field, so the term travels as `search`.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجلات الحضور' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في سجلات الحضور' }), {
       target: { value: '42' },
     });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
@@ -580,11 +610,30 @@ describe('AttendancePage', () => {
     ), { timeout: 2000 });
   });
 
+  it('suggests employees while typing and narrows each tab to the one picked', async () => {
+    renderPage();
+    await screen.findAllByText('أحمد سالم');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في سجلات الحضور' }), { target: { value: '42' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد سالم/ }));
+    await waitFor(() => expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]))
+      .toMatch(/attendance\/sessions\?.*employeeId=7/));
+    expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).not.toContain('search=');
+
+    // Another tab starts without the pick, and its own box suggests the same people.
+    fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
+    await waitFor(() => expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).toMatch(/denied-attempts\?/));
+    expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0])).not.toContain('employeeId=');
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في المحاولات المرفوضة' }), { target: { value: 'أحمد' } });
+    fireEvent.click(await screen.findByRole('option', { name: /أحمد سالم/ }));
+    await waitFor(() => expect(String(vi.mocked(fetch).mock.calls.at(-1)?.[0]))
+      .toMatch(/denied-attempts\?.*employeeId=7/));
+  });
+
   it('searches denied attempts by employee code instead of an employee picker', async () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'المحاولات المرفوضة' }));
     await screen.findByText('خارج نطاق الفرع');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في المحاولات المرفوضة' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في المحاولات المرفوضة' }), {
       target: { value: '42' },
     });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(
@@ -597,7 +646,7 @@ describe('AttendancePage', () => {
     renderPage();
     fireEvent.click(screen.getByRole('tab', { name: 'الغياب وأيام الراحة' }));
     await screen.findAllByText('منى علي');
-    fireEvent.change(screen.getByRole('searchbox', { name: 'بحث في سجل الغياب' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'بحث في سجل الغياب' }), {
       target: { value: '43' },
     });
     await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalledWith(

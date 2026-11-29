@@ -190,6 +190,9 @@ export const reportQuerySchema = z.object({
   ...reportFilterShape,
   selection: z.enum(['all', 'selected']).default('all'),
   selectedIds: idListSchema.optional(),
+  /** A column key of the report to sort the screen by; the default is the report's own order. */
+  orderBy: z.string().trim().min(1).max(64).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict().superRefine((value, context) => {
@@ -216,6 +219,9 @@ export const listReportExportsQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(),
   reportType: reportTypeSchema.optional(),
   status: reportExportStatusSchema.optional(),
+  /** Column to sort by; the default is newest first. */
+  orderBy: z.enum(['report', 'status', 'queued', 'rows']).optional(),
+  orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1),
   pageSize: paginationPageSizeSchema.default(20),
 }).strict();
@@ -227,6 +233,7 @@ export type ReportSelection = z.infer<typeof reportSelectionSchema>;
 export type ReportQuery = z.infer<typeof reportQuerySchema>;
 export type CreateReportExportInput = z.infer<typeof createReportExportSchema>;
 export type ListReportExportsQuery = z.infer<typeof listReportExportsQuerySchema>;
+export type ReportExportOrderBy = NonNullable<ListReportExportsQuery['orderBy']>;
 
 export type ReportCell = string | number | boolean | null;
 export type ReportColumn = { key: string; label: string };

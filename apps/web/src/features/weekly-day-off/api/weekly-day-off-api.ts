@@ -1,4 +1,4 @@
-import type { WeeklyDayRecordStatus } from '@capella/contracts';
+import type { WeeklyDayRecordOrderBy, WeeklyDayRecordStatus } from '@capella/contracts';
 
 import { api, type PageMeta } from '@/lib/api/client';
 
@@ -31,6 +31,8 @@ export interface ListWeeklyDayRecordsParams {
   withoutPermission?: boolean;
   dateFrom?: string;
   dateTo?: string;
+  orderBy?: WeeklyDayRecordOrderBy;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }
@@ -46,6 +48,8 @@ export function listWeeklyDayRecords(
   if (params.withoutPermission !== undefined) query.set('withoutPermission', String(params.withoutPermission));
   if (params.dateFrom !== undefined) query.set('dateFrom', params.dateFrom);
   if (params.dateTo !== undefined) query.set('dateTo', params.dateTo);
+  if (params.orderBy !== undefined) query.set('orderBy', params.orderBy);
+  if (params.orderDir !== undefined) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

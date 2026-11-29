@@ -1,4 +1,4 @@
-import type { AuditActorType, AuditEventDto } from '@capella/contracts';
+import type { AuditActorType, AuditEventDto, AuditEventOrderBy } from '@capella/contracts';
 
 import { api, type PageMeta } from '@/lib/api/client';
 
@@ -12,6 +12,8 @@ export interface ListAuditEventsParams {
   requestId?: string;
   dateFrom?: string;
   dateTo?: string;
+  orderBy?: AuditEventOrderBy;
+  orderDir?: 'asc' | 'desc';
   page?: number;
   pageSize?: number;
 }
@@ -29,6 +31,8 @@ export function listAuditEvents(
   if (params.requestId) query.set('requestId', params.requestId);
   if (params.dateFrom) query.set('dateFrom', params.dateFrom);
   if (params.dateTo) query.set('dateTo', params.dateTo);
+  if (params.orderBy) query.set('orderBy', params.orderBy);
+  if (params.orderDir) query.set('orderDir', params.orderDir);
   if (params.page !== undefined) query.set('page', String(params.page));
   if (params.pageSize !== undefined) query.set('pageSize', String(params.pageSize));
   const suffix = query.size > 0 ? `?${query.toString()}` : '';

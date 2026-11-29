@@ -34,6 +34,8 @@ export const employeeImageParamsSchema = employeeIdParamsSchema.extend({ kind: z
 export const employeeListOrderBy = ['code', 'name', 'branch', 'shift', 'salary'] as const;
 export const listEmployeesQuerySchema = z.object({
   search: z.string().trim().min(1).max(255).optional(), branchId: coercedMysqlIntSchema.optional(), status: z.enum(['active', 'inactive', 'all']).optional(),
+  /** One employee picked from the search box's suggestions. */
+  employeeId: coercedMysqlIntSchema.optional(),
   /** Column to sort by; the default is the employee code, ascending. */
   orderBy: z.enum(employeeListOrderBy).optional(), orderDir: z.enum(['asc', 'desc']).optional(),
   page: paginationPageSchema.default(1), pageSize: paginationPageSizeSchema.default(20),

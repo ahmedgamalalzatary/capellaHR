@@ -25,7 +25,6 @@ import {
   RowCard,
   RowMenu,
   type RowMenuItem,
-  SearchInput,
   SmartPagination,
   TableSkeleton,
   TD,
@@ -39,6 +38,7 @@ import { notifyError, notifySuccess } from '@/lib/notify';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 
 import { DeactivationDialog, type EmployeeDeparture } from './deactivation-dialog';
+import { EmployeeSearch, employeeIdFrom, employeeTags } from './employee-search';
 import { EmployeeSettlementPanel } from './employee-settlement-panel';
 import { listBranches } from '../../branches/api/branches-api';
 import { branchQueryKeys } from '../../branches/query-keys';
@@ -60,8 +60,8 @@ import { EditEmployeeForm } from './edit-employee-form';
 import { serverErrorMessage, type BranchOption } from './employee-form-fields';
 
 /** The list's address (D5): search, filters, sort and page. Empty sort = by code. */
-const LIST_DEFAULTS: Readonly<Record<'q' | 'branch' | 'status' | 'sort' | 'dir', string>> = {
-  q: '', branch: '', status: '', sort: '', dir: '',
+const LIST_DEFAULTS: Readonly<Record<'q' | 'emp' | 'branch' | 'status' | 'sort' | 'dir', string>> = {
+  q: '', emp: '', branch: '', status: '', sort: '', dir: '',
 };
 const ORDER_KEYS: readonly EmployeeOrderBy[] = ['code', 'name', 'branch', 'shift', 'salary'];
 const STATUS_LABELS = { active: 'نشط', inactive: 'غير نشط' } as const;
@@ -92,8 +92,10 @@ export function EmployeesView() {
   const [settling, setSettling] = useState<Employee | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
+  const employeeId = employeeIdFrom(values.emp);
   const params = {
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(employeeId === undefined ? {} : { employeeId }),
     ...(branchFilter === undefined ? {} : { branchId: branchFilter }),
     status: status || 'all',
     ...(sort ? { orderBy: sort.key as EmployeeOrderBy, orderDir: sort.direction } : {}),
@@ -195,8 +197,11 @@ export function EmployeesView() {
       value: status, onChange: (value) => list.set({ status: value }),
     },
   ];
-  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
-  const clearAll = () => list.set({ q: '', branch: '', status: '' });
+  const tags = [
+    ...filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) }),
+    ...employeeTags(values.emp, () => list.set({ emp: '' })),
+  ];
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', status: '' });
 
   const menu = (employee: Employee): RowMenuItem[] => [
     { label: 'تعديل', icon: Pencil, onSelect: () => beginEdit(employee) },
@@ -290,7 +295,13 @@ export function EmployeesView() {
 
       <div className="space-y-3">
         <ListToolbar
-          search={<SearchInput shortcut label="بحث في الموظفين" placeholder="الاسم أو الهاتف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          search={(
+            <EmployeeSearch
+              label="بحث في الموظفين" placeholder="الاسم أو الهاتف أو الكود" className="basis-64"
+              value={values.q} onChange={(q) => list.set({ q })}
+              employeeId={values.emp} onEmployee={(emp) => list.set({ emp, q: '' })}
+            />
+          )}
           filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', status: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
           count={total}
           noun="موظف"

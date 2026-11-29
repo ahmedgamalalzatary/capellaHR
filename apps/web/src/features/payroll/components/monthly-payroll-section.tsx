@@ -27,7 +27,6 @@ import {
   RowCard,
   RowMenu,
   type RowMenuItem,
-  SearchInput,
   SmartPagination,
   TableSkeleton,
   TD,
@@ -48,6 +47,7 @@ import { listBranches } from '../../branches/api/branches-api';
 import { reconcileAttendanceDay } from '../../attendance/api/attendance-api';
 import { invalidateAttendanceDependents } from '../../attendance/lib/invalidate-attendance';
 import { branchQueryKeys } from '../../branches/query-keys';
+import { EmployeeSearch, employeeIdFrom, employeeTags } from '../../employees/components/employee-search';
 import {
   finalizeBranchPayroll,
   finalizePayroll,
@@ -233,8 +233,8 @@ function BlockedAttendanceBody({ record, pendingDate, onResolve }: BlockedAttend
 
 /** The list's address (D5). The month defaults to the current Cairo month. */
 const defaultMonth = currentCairoMonth();
-const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'branch' | 'status' | 'sort' | 'dir', string>> = {
-  month: defaultMonth, q: '', branch: '', status: '', sort: '', dir: '',
+const LIST_DEFAULTS: Readonly<Record<'month' | 'q' | 'emp' | 'branch' | 'status' | 'sort' | 'dir', string>> = {
+  month: defaultMonth, q: '', emp: '', branch: '', status: '', sort: '', dir: '',
 };
 const ORDER_KEYS: readonly PayrollOrderBy[] = ['code', 'name', 'branch', 'net'];
 const STATUS_LABELS: Record<PayrollStatusFilter, string> = {
@@ -303,9 +303,11 @@ export function MonthlyPayrollSection() {
     setShowFinalizationFailure(false);
   }
 
+  const employeeFilter = employeeIdFrom(values.emp);
   const params = {
     month,
     ...(values.q.trim() ? { search: values.q.trim() } : {}),
+    ...(employeeFilter === undefined ? {} : { employeeId: employeeFilter }),
     ...(branchFilter !== null ? { branchId: branchFilter } : {}),
     ...(status ? { status } : {}),
     ...(sort ? { orderBy: sort.key as PayrollOrderBy, orderDir: sort.direction } : {}),
@@ -443,8 +445,11 @@ export function MonthlyPayrollSection() {
       value: status, onChange: (value) => list.set({ status: value }),
     },
   ];
-  const tags = filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) });
-  const clearAll = () => list.set({ q: '', branch: '', status: '' });
+  const tags = [
+    ...filterTags(filters, { value: values.q, onClear: () => list.set({ q: '' }) }),
+    ...employeeTags(values.emp, () => list.set({ emp: '' })),
+  ];
+  const clearAll = () => list.set({ q: '', emp: '', branch: '', status: '' });
 
   return (
     <section className="space-y-6">
@@ -535,7 +540,13 @@ export function MonthlyPayrollSection() {
 
       <div className="space-y-3">
         <ListToolbar
-          search={<SearchInput shortcut label="بحث في الرواتب" placeholder="اسم الموظف أو الكود" value={values.q} onChange={(q) => list.set({ q })} className="basis-64" />}
+          search={(
+            <EmployeeSearch
+              label="بحث في الرواتب" className="basis-64"
+              value={values.q} onChange={(q) => list.set({ q })}
+              employeeId={values.emp} onEmployee={(emp) => list.set({ emp, q: '' })}
+            />
+          )}
           filter={<FilterMenu filters={filters} onReset={() => list.set({ branch: '', status: '' })} {...(total === undefined ? {} : { resultCount: total })} />}
           count={total}
           noun="راتب"

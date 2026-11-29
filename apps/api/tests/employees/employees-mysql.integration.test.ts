@@ -126,6 +126,13 @@ describe('MySQL-backed employees', () => {
     expect((await employeeModule.service.list({ search: '%', page: 1, pageSize: 20 })).total).toBe(0);
     await expect(branchModule.service.remove(branch.id)).rejects.toMatchObject({ code: 'BRANCH_REFERENCED' });
   });
+  it('narrows the list to one chosen employee', async () => {
+    const branch = await branchModule.service.create({ name: 'فرع', location: 'القاهرة', latitude: 30, longitude: 31, gpsAccuracyMeters: 5, attendanceRadiusMeters: 50 });
+    const first = await employeeModule.service.create(employee(branch.id, '01012345678'));
+    await employeeModule.service.create(employee(branch.id, '01112345678'));
+    await expect(employeeModule.service.list({ employeeId: first.id, page: 1, pageSize: 20 }))
+      .resolves.toMatchObject({ total: 1, items: [{ id: first.id }] });
+  });
   it('releases deleted employee phones while preserving the employee history', async () => {
     const branch = await branchModule.service.create({ name: 'فرع', location: 'القاهرة', latitude: 30, longitude: 31, gpsAccuracyMeters: 5, attendanceRadiusMeters: 50 });
     const created = await employeeModule.service.create(employee(branch.id, '01012345678')); await employeeModule.service.remove(created.id);

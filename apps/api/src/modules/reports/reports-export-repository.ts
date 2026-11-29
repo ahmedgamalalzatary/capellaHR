@@ -5,7 +5,7 @@ import {
   type ListReportExportsQuery,
 } from '@capella/contracts';
 import { reportExports } from '@capella/database/schema';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import type { Database } from '../payroll/financial-repository-helpers.js';
 import { currentAuditRequestId, writeAudit } from '../audit/index.js';
@@ -108,8 +108,16 @@ export const createDrizzleReportExportRepository = (
       ...(query.search ? [exportSearch(query.search)] : []),
     ];
     const where = filters.length ? and(...filters) : undefined;
+    const direction = query.orderDir === 'asc' ? asc : desc;
+    // Report type and status sort in their declared order: the report tabs and the job's lifecycle.
+    const chosen: SQL[] = query.orderBy === 'report' ? [direction(reportExports.reportType)]
+      : query.orderBy === 'status' ? [direction(reportExports.status)]
+        : query.orderBy === 'queued' ? [direction(reportExports.queuedAt)]
+          // A job that has not counted its rows yet goes last in both directions.
+          : query.orderBy === 'rows' ? [sql`${reportExports.rowCount} is null`, direction(reportExports.rowCount)]
+            : [];
     const rows = await database.select().from(reportExports).where(where)
-      .orderBy(desc(reportExports.createdAt), desc(reportExports.id))
+      .orderBy(...chosen, desc(reportExports.createdAt), desc(reportExports.id))
       .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
     const totals = await database.select({ value: count() }).from(reportExports).where(where);
     return { items: rows.map(toRecord), total: totals[0]?.value ?? 0 };

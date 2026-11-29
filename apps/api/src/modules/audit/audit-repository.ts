@@ -1,7 +1,7 @@
 import type { ListAuditEventsQuery } from '@capella/contracts';
 import { type createDatabase } from '@capella/database';
 import { auditEvents } from '@capella/database/schema';
-import { and, count, desc, eq, gte, lte, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, lte, or, sql, type SQL } from 'drizzle-orm';
 
 import type { AuditRepository } from './audit-service.js';
 
@@ -64,8 +64,16 @@ export const createDrizzleAuditRepository = (
     async list(query) {
       const where = filtersFor(query, timeZone);
       const condition = where.length ? and(...where) : undefined;
+      const direction = query.orderDir === 'asc' ? asc : desc;
+      const columns: SQL[] = query.orderBy === 'actor' ? [sql`${auditEvents.actorIdentifier}`]
+        : query.orderBy === 'module' ? [sql`${auditEvents.module}`]
+          : query.orderBy === 'action' ? [sql`${auditEvents.action}`]
+            : query.orderBy === 'entity' ? [sql`${auditEvents.entityType}`, sql`${auditEvents.entityId}`]
+              : query.orderBy === 'request' ? [sql`${auditEvents.requestId}`]
+                : query.orderBy === 'date' ? [sql`${auditEvents.createdAt}`, sql`${auditEvents.id}`]
+                  : [];
       const items = await database.select().from(auditEvents).where(condition)
-        .orderBy(desc(auditEvents.createdAt), desc(auditEvents.id))
+        .orderBy(...columns.map((column) => direction(column)), desc(auditEvents.createdAt), desc(auditEvents.id))
         .limit(query.pageSize).offset((query.page - 1) * query.pageSize);
       const totals = await database.select({ value: count() }).from(auditEvents).where(condition);
       return { items, total: totals[0]?.value ?? 0 };
