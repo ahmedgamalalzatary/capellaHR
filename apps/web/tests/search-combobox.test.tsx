@@ -52,6 +52,24 @@ describe('SearchCombobox', () => {
     expect(screen.getByText('لا توجد نتائج مطابقة')).toBeDefined();
   });
 
+  test('clicking the box lists everyone, then typing narrows the list', () => {
+    render(<Harness onChange={vi.fn()} onSelect={vi.fn()} />);
+    fireEvent.click(box());
+    expect(box().getAttribute('aria-expanded')).toBe('true');
+    expect(optionNames()).toEqual(['أحمد علي1001', 'منى حسن1002', 'أحمد سالم2001']);
+
+    fireEvent.change(box(), { target: { value: 'منى' } });
+    expect(optionNames()).toEqual(['منى حسن1002']);
+  });
+
+  test('clicking again after a pick lists everyone, not just the picked name', () => {
+    render(<Harness onChange={vi.fn()} onSelect={vi.fn()} initialSelected="2" />);
+    expect((box() as HTMLInputElement).value).toBe('منى حسن');
+    fireEvent.click(box());
+    expect(optionNames()).toHaveLength(3);
+    expect(screen.getByRole('option', { name: /منى حسن/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
   test('picking a suggestion selects that employee without a text search', () => {
     const onChange = vi.fn();
     const onSelect = vi.fn();

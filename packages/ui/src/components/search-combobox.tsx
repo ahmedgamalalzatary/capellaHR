@@ -28,7 +28,7 @@ export interface SearchComboboxProps {
   label: string;
   /** `/` anywhere on the page focuses this box. Give it to one box per page. */
   shortcut?: boolean;
-  /** At most this many suggestions show at once. */
+  /** At most this many suggestions show at once; the default shows them all. */
   maxResults?: number;
   className?: string;
 }
@@ -42,12 +42,12 @@ const isTyping = (target: EventTarget | null) =>
 const normalize = (text: string) => text.trim().toLocaleLowerCase('ar');
 
 /**
- * The list search box with suggestions: every keystroke lists the matching options
- * under it, and picking one narrows the list to it. Text that is not picked still
- * searches, as the plain search box does.
+ * The list search box with suggestions: clicking it lists every option, every keystroke
+ * narrows that list, and picking one narrows the page to it. Text that is not picked
+ * still searches, as the plain search box does.
  */
 export function SearchCombobox({
-  value, onChange, options, selected = '', onSelect, placeholder, label, shortcut = false, maxResults = 8, className,
+  value, onChange, options, selected = '', onSelect, placeholder, label, shortcut = false, maxResults, className,
 }: SearchComboboxProps) {
   const id = useId();
   const listId = `${id}-options`;
@@ -55,6 +55,8 @@ export function SearchCombobox({
   const shown = picked?.label ?? value;
   const [draft, setDraft] = useState(shown);
   const [open, setOpen] = useState(false);
+  /** Whether the text was typed since the list opened; until then it lists everything. */
+  const [typed, setTyped] = useState(false);
   const [active, setActive] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -80,12 +82,19 @@ export function SearchCombobox({
     return () => document.removeEventListener('keydown', onKey);
   }, [shortcut]);
 
-  const needle = normalize(draft);
-  const matches = open && needle
+  const needle = typed ? normalize(draft) : '';
+  const matches = !open ? [] : (needle
     ? options.filter((option) => normalize(option.label).includes(needle)
-      || (option.hint !== undefined && normalize(option.hint).includes(needle))).slice(0, maxResults)
-    : [];
-  const expanded = open && needle.length > 0;
+      || (option.hint !== undefined && normalize(option.hint).includes(needle)))
+    : options).slice(0, maxResults);
+  // An empty list waiting for the employees to load stays closed; a search with no match says so.
+  const expanded = open && (matches.length > 0 || needle.length > 0);
+  const openAll = () => {
+    if (open) return;
+    setOpen(true);
+    setTyped(false);
+    setActive(-1);
+  };
 
   const commit = (next: string) => {
     clearTimeout(timer.current);
@@ -126,14 +135,20 @@ export function SearchCombobox({
           const next = event.target.value;
           setDraft(next);
           setOpen(true);
+          setTyped(true);
           setActive(-1);
           if (selected) onSelect(null);
           clearTimeout(timer.current);
           timer.current = setTimeout(() => commit(next), DEBOUNCE_MS);
         }}
+        onClick={openAll}
+        onFocus={openAll}
         onBlur={() => setOpen(false)}
         onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && !open) {
+            event.preventDefault();
+            openAll();
+          } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
             if (!matches.length) return;
             event.preventDefault();
             const step = event.key === 'ArrowDown' ? 1 : -1;
@@ -187,7 +202,7 @@ export function SearchCombobox({
                 key={option.value}
                 id={`${id}-option-${index}`}
                 role="option"
-                aria-selected={index === active}
+                aria-selected={option.value === selected}
                 // Keep focus in the box so the click lands before blur closes the list.
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick(option)}
