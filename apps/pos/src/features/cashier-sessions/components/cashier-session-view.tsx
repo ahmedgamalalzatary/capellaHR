@@ -180,7 +180,7 @@ export function CashierSessionView() {
         } : {})}
       />
 
-      <div className="max-w-3xl">
+      <div className="w-full">
       {!isAdmin && !isCashier ? (
         <Card className="shadow-card">
           <LoadingState label="جارٍ تحميل بيانات الحساب…" />
