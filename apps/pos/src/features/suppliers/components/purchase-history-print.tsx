@@ -8,7 +8,29 @@ import { FieldError } from '@/components/feedback/notice';
 import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
 import { fetchAllPages } from '@/lib/api/fetch-all';
 import { notifyError } from '@/lib/notify';
-import { listPurchases } from '../api/suppliers-api';
+import { listPurchases, type Purchase } from '../api/suppliers-api';
+
+/** One purchase invoice as a print sheet: its lines, then who, when and how much. */
+export const purchaseInvoiceSheet = (purchase: Purchase): PrintableReport => ({
+  title: `فاتورة مشتريات #${purchase.id}`,
+  subtitle: `${purchase.supplierName} — ${purchase.purchaseDate}`,
+  columns: [
+    { key: 'product', label: 'المنتج' }, { key: 'expiry', label: 'الصلاحية' },
+    { key: 'quantity', label: 'الكمية' }, { key: 'unitCost', label: 'سعر الوحدة' },
+    { key: 'lineTotal', label: 'الإجمالي' },
+  ],
+  rows: purchase.lines.map((line) => ({
+    product: line.productNameSnapshot, expiry: line.expiryDate ?? 'غير محددة',
+    quantity: line.quantity, unitCost: line.unitCost, lineTotal: line.lineTotal,
+  })),
+  summary: [
+    { label: 'المورد', value: purchase.supplierName },
+    { label: 'التاريخ', value: purchase.purchaseDate },
+    { label: 'الحالة', value: purchase.status === 'posted' ? 'مُرحّلة' : `ملغاة — ${purchase.cancellationReason ?? ''}` },
+    { label: 'سجّلها', value: purchase.actingUsername },
+    { label: 'إجمالي الفاتورة', value: `${purchase.total} ج.م` },
+  ],
+});
 
 export function PurchaseHistoryPrint({ filters, subtitle, disabled }: {
   filters: NonNullable<Parameters<typeof listPurchases>[0]>;

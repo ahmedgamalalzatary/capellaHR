@@ -98,6 +98,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('attendance page sign-in links', () => {
+  it.each([
+    ['branch kiosk', <BranchKioskPage key="kiosk" />],
+    ['personal device', <PersonalDevicePage key="personal" />],
+  ])('the %s page links to the admin and employee sign-in pages', (_name, page) => {
+    renderPage(page);
+    expect(screen.getByRole('link', { name: 'دخول الإدارة' }).getAttribute('href')).toBe('/login');
+    expect(screen.getByRole('link', { name: 'دخول الموظف' }).getAttribute('href')).toBe('/self-service');
+  });
+
+  it('hides the employee sign-in link in the attendance-only edition', () => {
+    vi.stubEnv('NEXT_PUBLIC_CAPELLA_EDITION', 'erp');
+    renderPage(<BranchKioskPage />);
+    expect(screen.getByRole('link', { name: 'دخول الإدارة' })).toBeDefined();
+    expect(screen.queryByRole('link', { name: 'دخول الموظف' })).toBeNull();
+    vi.unstubAllEnvs();
+  });
+});
+
 describe('personal-device attendance', () => {
   it('captures GPS, sends the paired browser marker, and checks in', async () => {
     renderPage(<PersonalDevicePage />);

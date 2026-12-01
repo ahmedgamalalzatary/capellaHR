@@ -1,8 +1,8 @@
 'use client';
 
 import type { UseQueryResult } from '@tanstack/react-query';
-import { CircleDot, FilePenLine, PackageCheck, Truck, XCircle } from 'lucide-react';
-import { useState } from 'react';
+import { CircleDot, FilePenLine, PackageCheck, Printer, Truck, XCircle } from 'lucide-react';
+import { useCallback, useState } from 'react';
 
 import {
   Badge,
@@ -40,7 +40,8 @@ import { FieldError, LoadError } from '@/components/feedback/notice';
 
 import { type listPurchases, type Purchase, type Supplier } from '../api/suppliers-api';
 import { errorText } from './supplier-purchase-money';
-import { PurchaseHistoryPrint } from './purchase-history-print';
+import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
+import { PurchaseHistoryPrint, purchaseInvoiceSheet } from './purchase-history-print';
 import { PURCHASE_STATUS_LABELS, type SuppliersListKey } from './suppliers-list-state';
 
 const PURCHASE_ORDER = ['id', 'purchaseDate', 'total', 'supplierName'] as const;
@@ -140,6 +141,8 @@ export function PurchaseHistorySection({
 }) {
   const { values, page } = list;
   const [viewing, setViewing] = useState<Purchase | null>(null);
+  const [printing, setPrinting] = useState<PrintableReport>();
+  const finishPrinting = useCallback(() => setPrinting(undefined), []);
   const status = values.status in PURCHASE_STATUS_LABELS ? values.status : '';
   const supplierId = /^\d+$/.test(values.supplier) ? values.supplier : '';
   const dir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
@@ -168,11 +171,15 @@ export function PurchaseHistorySection({
   const thisMonth = Boolean(month && values.from === month.from && values.to === month.to);
   const items = purchases.data?.items ?? [];
   const total = purchases.data?.meta.total;
-  const actions = (purchase: Purchase): RowMenuItem[] => !canEdit ? [] : purchase.status === 'posted'
-    ? [{ label: 'إلغاء المشتريات', icon: XCircle, tone: 'danger', disabled: commandPending, onSelect: () => openCancellation(purchase) }]
+  const editActions = (purchase: Purchase): RowMenuItem[] => !canEdit ? [] : purchase.status === 'posted'
+    ? [{ label: 'إلغاء المشتريات', icon: XCircle, tone: 'danger', separated: true, disabled: commandPending, onSelect: () => openCancellation(purchase) }]
     : purchase.correctedByPurchaseId === null
-      ? [{ label: 'إنشاء تصحيح', icon: FilePenLine, disabled: commandPending, onSelect: () => beginCorrection(purchase) }]
+      ? [{ label: 'إنشاء تصحيح', icon: FilePenLine, separated: true, disabled: commandPending, onSelect: () => beginCorrection(purchase) }]
       : [];
+  const actions = (purchase: Purchase): RowMenuItem[] => [
+    { label: 'طباعة الفاتورة', icon: Printer, disabled: printing !== undefined, onSelect: () => setPrinting(purchaseInvoiceSheet(purchase)) },
+    ...editActions(purchase),
+  ];
   const linesSummary = (purchase: Purchase) => purchase.lines.map((line) => `${line.productNameSnapshot} × ${line.quantity}`).join('، ');
   const subtitle = [
     allSuppliers.data?.find((supplier) => String(supplier.id) === supplierId)?.name ?? 'كل الموردين',
@@ -240,7 +247,7 @@ export function PurchaseHistorySection({
                       {purchase.correctsPurchaseId ? <span className="mt-1 block text-xs text-muted">تصحيح #{purchase.correctsPurchaseId}</span> : null}
                     </TD>
                     <TD className="w-12 text-end" onClick={(event) => event.stopPropagation()}>
-                      {actions(purchase).length ? <RowMenu items={actions(purchase)} label={`إجراءات المشتريات ${purchase.id}`} /> : null}
+                      <RowMenu items={actions(purchase)} label={`إجراءات المشتريات ${purchase.id}`} />
                     </TD>
                   </TR>
                 ))}
@@ -260,7 +267,7 @@ export function PurchaseHistorySection({
                     </>
                   )}
                   aside={<p className="text-sm font-semibold tabular">{purchase.total} ج.م</p>}
-                  {...(actions(purchase).length ? { actions: <RowMenu items={actions(purchase)} label={`إجراءات المشتريات ${purchase.id}`} /> } : {})}
+                  actions={<RowMenu items={actions(purchase)} label={`إجراءات المشتريات ${purchase.id}`} />}
                 />
               ))}
             </ul>
@@ -277,6 +284,7 @@ export function PurchaseHistorySection({
       </Card>
 
       {viewing ? <PurchaseDetails purchase={viewing} actions={actions(viewing)} onClose={() => setViewing(null)} /> : null}
+      {printing ? <PrintSheet report={printing} onPrinted={finishPrinting} /> : null}
 
       {cancelling ? <Modal
         title={`إلغاء المشتريات #${cancelling.id}`}

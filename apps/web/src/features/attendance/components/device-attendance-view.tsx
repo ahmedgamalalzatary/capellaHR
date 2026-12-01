@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Check, LockKeyhole, MapPin, Repeat2, ShieldCheck, Smartphone } from 'lucide-react';
+import { Check, LockKeyhole, MapPin, Repeat2, ShieldCheck, Smartphone, UserCog, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 
@@ -196,6 +196,19 @@ export function DeviceAttendanceView({ source, title, eyebrow, description }: De
             <TrustStep icon={<Smartphone className="size-3.5" aria-hidden />} label={isKiosk ? 'هاتف الفرع المعتمد' : 'إثبات هذا الجهاز'} />
           </ul>
           <p className="mt-4 flex items-center justify-center gap-2 text-center text-xs text-muted"><ShieldCheck className="size-4 shrink-0" aria-hidden />لا تُنشئ هذه العملية جلسة إدارية أو تكشف بيانات الموظف.</p>
+          <nav aria-label="صفحات الدخول" className="mt-4 flex flex-wrap justify-center gap-2 border-t border-line pt-4">
+            <Link href="/login" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+              <UserCog className="size-4" aria-hidden />
+              دخول الإدارة
+            </Link>
+            {/* The attendance-only edition has no employee self-service. */}
+            {process.env.NEXT_PUBLIC_CAPELLA_EDITION === 'erp' ? null : (
+              <Link href="/self-service" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+                <UserRound className="size-4" aria-hidden />
+                دخول الموظف
+              </Link>
+            )}
+          </nav>
         </footer>
       </Card>
     </main>

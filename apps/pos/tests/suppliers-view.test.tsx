@@ -91,6 +91,23 @@ describe('SuppliersPurchasesView', () => {
     expect(document.querySelector('#print-root')).toBeNull();
     expect(document.body.classList.contains('printing-report')).toBe(false);
   });
+  it.each(['admin', 'reception'] as const)('prints one purchase invoice from its row menu (%s)', async (role) => {
+    actor.current = role;
+    const print = vi.spyOn(window, 'print').mockImplementation(() => undefined);
+    renderView();
+    await screen.findByRole('cell', { name: 'مورد النيل' });
+    await purchaseAction('طباعة الفاتورة');
+    await waitFor(() => expect(print).toHaveBeenCalledOnce());
+    expect(mocks.listPurchases).toHaveBeenCalledTimes(1);
+    const sheet = document.querySelector('#print-root')!;
+    expect(sheet.textContent).toContain('فاتورة مشتريات #9');
+    expect(sheet.textContent).toContain('مورد النيل');
+    expect(sheet.textContent).toContain('شامبو');
+    expect(sheet.textContent).toContain('12.50');
+    expect(sheet.textContent).toContain('25.00');
+    fireEvent(window, new Event('afterprint'));
+    expect(document.querySelector('#print-root')).toBeNull();
+  });
   it('requires purchase batch expiry and warns without blocking an expired batch', async () => {
     renderView();
     await openPurchaseForm(false);
@@ -123,7 +140,11 @@ describe('SuppliersPurchasesView', () => {
 
     await purchaseRow();
     expect(screen.queryByRole('button', { name: 'مورد جديد' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'إجراءات المشتريات 9' })).toBeNull();
+    // Reception may print a purchase but not cancel or correct it.
+    fireEvent.click(screen.getAllByRole('button', { name: 'إجراءات المشتريات 9' })[0]!);
+    expect(await screen.findByRole('menuitem', { name: 'طباعة الفاتورة' })).toBeDefined();
+    expect(screen.queryByRole('menuitem', { name: 'إلغاء المشتريات' })).toBeNull();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
     await openPurchaseForm();
     expect(screen.queryByRole('button', { name: 'مورد جديد' })).toBeNull();
     fireEvent.change(screen.getByLabelText('المورد للمشتريات'), { target: { value: '3' } });
