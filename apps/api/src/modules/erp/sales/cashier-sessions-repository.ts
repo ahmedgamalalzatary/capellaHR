@@ -403,11 +403,14 @@ export const createDrizzleCashierSessionRepository = (
       gross: sql<string>`coalesce(sum(${invoices.subtotal}), 0)`,
       discount: sql<string>`coalesce(sum(${invoices.discountAmount}), 0)`,
       tax: sql<string>`coalesce(sum(${invoices.taxAmount}), 0)`,
-      creditSales: sql<string>`coalesce(sum(
+      // The outer id is written out: drizzle drops the table qualifier here, and a
+      // bare `id` inside the subquery means the payment's own id. Floored per
+      // invoice so refunding a paid invoice does not count as negative credit.
+      creditSales: sql<string>`coalesce(sum(greatest(
         ${invoices.total} - ${invoices.creditedAmount} - coalesce((
           select sum(p.amount) from erp_invoice_payments p
-          where p.invoice_id = ${invoices.id} and p.is_initial = true
-        ), 0)
+          where p.invoice_id = \`erp_invoices\`.\`id\` and p.is_initial = true
+        ), 0), 0)
       ), 0)`,
     }).from(invoices).where(and(
       eq(invoices.cashierSessionId, input.sessionId),

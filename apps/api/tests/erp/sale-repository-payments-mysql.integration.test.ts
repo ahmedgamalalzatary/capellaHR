@@ -98,6 +98,7 @@ describe('ERP sale repository MySQL integration', () => {
       openedAt: data.at,
       closedAt: new Date(data.at.getTime() + 120_000),
     });
+    expect(shiftReport.creditSales).toBe('70.00');
     expect(shiftReport.collectedPaymentLines).toEqual([{
       invoiceNumber: open.invoiceNumber,
       client: { id: data.clientId, name: `Client ${data.marker}`, phone: data.clientPhone },

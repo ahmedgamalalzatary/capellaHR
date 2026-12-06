@@ -44,7 +44,7 @@ function ReportRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-0.5">
       <dt className="min-w-0 break-words">{label}</dt>
-      <dd dir="ltr" className="min-w-0 break-words text-left font-medium tabular-nums">{value}</dd>
+      <dd dir="auto" className="min-w-0 break-words text-left font-medium tabular-nums">{value}</dd>
     </div>
   );
 }

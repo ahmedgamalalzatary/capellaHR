@@ -96,6 +96,13 @@ describe('ShiftEndingReport', () => {
     expect(within(report).getByText('فيزا · 20.00 ج.م')).toBeDefined();
   });
 
+  test('lets each value take its own text direction so Arabic dates stay in order', async () => {
+    renderReport();
+
+    const report = await screen.findByRole('region', { name: 'تقرير نهاية الوردية' });
+    expect(within(report).getByText('وقت الفتح').nextElementSibling?.getAttribute('dir')).toBe('auto');
+  });
+
   test('opens the browser print dialog from the report', async () => {
     renderReport();
     fireEvent.click(await screen.findByRole('button', { name: 'طباعة التقرير' }));
