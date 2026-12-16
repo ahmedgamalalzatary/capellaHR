@@ -1,6 +1,9 @@
 'use client';
 
-import { barcodeSvgFitting } from './render-barcode';
+import { barcodeSvg, barcodeSvgFitting } from './render-barcode';
+
+/** Two printer dots at 203 dpi. */
+const EAN_MODULE_MM = (2 / 203) * 25.4;
 
 // Standard Code 39 symbols, including the final start/stop symbol. Each digit
 // describes alternating bar/space widths; 1 = narrow, 3 = wide.
@@ -30,6 +33,18 @@ export function alphaSoftBarcodeSvg(
   box: { widthMm: number; heightMm: number },
 ): string | null {
   if (!value || box.widthMm <= 0 || box.heightMm <= 0) return null;
+  // Our own 13-digit codes: EAN-13 with each module exactly 2 dots of the 203 dpi
+  // XP-233B. Code 39 squeezed into this box made narrow bars ~1 dot, which
+  // thermal bleed fills in, so the scanner could not read them.
+  if (/^\d{13}$/.test(value)) {
+    const ean = barcodeSvg(value, 'ean13', { heightMm: box.heightMm });
+    const [, wide] = ean?.match(/viewBox="0 0 ([\d.]+) /) ?? [];
+    // bwip-js draws 2 viewBox units per module.
+    const widthMm = (Number(wide) / 2) * EAN_MODULE_MM;
+    if (ean && widthMm > 0 && widthMm <= box.widthMm) {
+      return ean.replace('<svg ', `<svg width="${widthMm}mm" height="100%" preserveAspectRatio="none" `);
+    }
+  }
   // Preserve supplier values that require full ASCII without relying on the
   // scanner's optional extended-Code-39 setting (e.g. +A versus lowercase a).
   if (!/^[0-9A-Z .$/+%-]+$/.test(value)) {
