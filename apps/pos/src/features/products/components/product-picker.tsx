@@ -65,27 +65,27 @@ export function ProductPicker({ branchId, onSelect, onAvailabilityChange }: { br
       ) : !items.length ? (
         <EmptyState title="لا توجد منتجات متاحة" />
       ) : (
-        <Card className="scroll-thin max-h-72 overflow-y-auto shadow-card">
-          <ul>
+        <Card className="scroll-thin max-h-96 overflow-y-auto p-3 shadow-card">
+          <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
             {items.map((product) => (
-              <li key={product.id} className="border-b border-line/60 last:border-0">
+              <li key={product.id}>
                 <button
                   type="button"
                   disabled={product.quantity <= 0}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-start transition-colors hover:bg-surface disabled:pointer-events-none disabled:opacity-50"
+                  className="flex h-full min-h-28 w-full flex-col justify-between gap-3 rounded-lg border border-line bg-paper p-3 text-start transition-colors hover:border-brand hover:bg-surface focus-visible:border-brand disabled:pointer-events-none disabled:opacity-50"
                   onClick={() => onSelect({ ...product, price: product.sellingPrice, quantityAvailable: product.quantity })}
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{product.name}</span>
-                    <span className="block text-sm text-muted">متاح: {product.quantity}</span>
+                    <span className="line-clamp-2 text-sm font-semibold leading-snug">{product.name}</span>
+                    <span className="mt-1 block text-xs text-muted">متاح: {product.quantity}</span>
                   </span>
-                  <span className="tabular shrink-0 text-sm font-semibold text-ink">{product.sellingPrice} ج.م</span>
+                  <span className="tabular text-sm font-semibold text-ink">{product.sellingPrice} ج.م</span>
                 </button>
               </li>
             ))}
           </ul>
           {result.hasNextPage ? (
-            <div className="border-t border-line p-3 text-center">
+            <div className="mt-3 border-t border-line pt-3 text-center">
               <Button size="sm" variant="ghost" disabled={result.isFetchingNextPage} onClick={() => void result.fetchNextPage()}>
                 {result.isFetchingNextPage ? 'جارٍ تحميل المزيد…' : result.isFetchNextPageError ? 'إعادة المحاولة' : 'تحميل المزيد'}
               </Button>

@@ -56,7 +56,7 @@ export function SaleBasketStep({
           {hasServices ? (
           // Every tap adds one more unit as its own line, so each unit of the same
           // service can be performed — and commissioned — by a different employee.
-          <ServicePicker {...(branchId === undefined ? {} : { branchId })} onSelect={(service) => setLines((current) => appendServiceLine(current, service, employee, createUuid))} onAvailabilityChange={onServicesAvailability} />
+          <ServicePicker browseByCategory {...(branchId === undefined ? {} : { branchId })} onSelect={(service) => setLines((current) => appendServiceLine(current, service, employee, createUuid))} onAvailabilityChange={onServicesAvailability} />
           ) : null}
           {hasProducts ? <ProductPicker {...(branchId === undefined ? {} : { branchId })}
             onSelect={(product) => setLines((current) => appendProductLine(current, product, employee, createUuid))}
