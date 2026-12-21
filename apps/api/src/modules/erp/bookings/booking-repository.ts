@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { discountedBookingValue } from '@capella/contracts';
 import { type createDatabase } from '@capella/database';
 import {
   cashierSessions,
@@ -31,7 +32,9 @@ import type {
   BookingRepository,
   UpdateBookingWrite,
 } from './booking-service.js';
-import { bookingRefundRowReference, buildBookingMoney, sumServicePrices, snapshotBookingClient } from './booking-money.js';
+import {
+  bookingDiscountOf, bookingRefundRowReference, buildBookingMoney, readPendingBookingValue, snapshotBookingClient,
+} from './booking-money.js';
 
 type Database = ReturnType<typeof createDatabase>;
 type Executor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
@@ -142,17 +145,6 @@ const assertRefundCoversExcess = (
   }
 };
 
-const pendingValueOf = async (transaction: Transaction, bookingId: number) => {
-  const pending = await transaction.select({ price: erpServices.price })
-    .from(erpBookingServices)
-    .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
-    .where(and(
-      eq(erpBookingServices.bookingId, bookingId),
-      eq(erpBookingServices.status, 'pending'),
-    ));
-  return sumServicePrices(pending.map((service) => service.price));
-};
-
 type MoneyTotals = { paymentsTotal: bigint; refundsTotal: bigint; appliedTotal: bigint };
 
 const bookingPaymentsTotals = async (
@@ -198,6 +190,8 @@ const bookingListColumns = {
   scheduledAt: erpBookings.scheduledAt,
   status: erpBookings.status,
   note: erpBookings.note,
+  discountKind: erpBookings.discountKind,
+  discountValue: erpBookings.discountValue,
   createdAt: erpBookings.createdAt,
   updatedAt: erpBookings.updatedAt,
 };
@@ -211,6 +205,8 @@ interface BookingListRow {
   scheduledAt: Date;
   status: (typeof erpBookings.$inferSelect)['status'];
   note: string | null;
+  discountKind: (typeof erpBookings.$inferSelect)['discountKind'];
+  discountValue: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -256,11 +252,14 @@ const toBookingRecords = async (database: Database, branchId: number, rows: Book
       scheduledAt: row.scheduledAt,
       status: row.status,
       note: row.note,
+      discount: bookingDiscountOf(row),
       money: buildBookingMoney({
         ...(totalsByBooking.get(row.id) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n }),
-        pendingValueTotal: sumServicePrices(
-          bookingServices.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
-        ),
+        pendingValueTotal: discountedBookingValue({
+          prices: bookingServices.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
+          discount: bookingDiscountOf(row),
+          anySold: bookingServices.some((service) => service.status === 'sold'),
+        }),
       }),
       services: bookingServices.map((service) => ({
         serviceId: service.serviceId,
@@ -292,6 +291,8 @@ const hydrate = async (
     scheduledAt: erpBookings.scheduledAt,
     status: erpBookings.status,
     note: erpBookings.note,
+    discountKind: erpBookings.discountKind,
+    discountValue: erpBookings.discountValue,
     createdAt: erpBookings.createdAt,
     updatedAt: erpBookings.updatedAt,
   }).from(erpBookings).innerJoin(clients, eq(clients.id, erpBookings.clientId))
@@ -325,11 +326,14 @@ const hydrate = async (
     scheduledAt: row.scheduledAt,
     status: row.status,
     note: row.note,
+    discount: bookingDiscountOf(row),
     money: buildBookingMoney({
       ...totals,
-      pendingValueTotal: sumServicePrices(
-        services.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
-      ),
+      pendingValueTotal: discountedBookingValue({
+        prices: services.filter((service) => service.status === 'pending').map((service) => service.servicePrice),
+        discount: bookingDiscountOf(row),
+        anySold: services.some((service) => service.status === 'sold'),
+      }),
     }),
     services: services.map((service) => ({
       serviceId: service.serviceId,
@@ -400,18 +404,12 @@ const recordPaymentInTransaction = async (transaction: Transaction, input: Booki
       }
       // The cap must be computed from data locked above, so two concurrent
       // cashiers can never push the held money past the pending services' value.
-      const services = await transaction.select({ price: erpServices.price })
-        .from(erpBookingServices)
-        .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
-        .where(and(
-          eq(erpBookingServices.bookingId, input.bookingId),
-          eq(erpBookingServices.status, 'pending'),
-        ));
+      const pendingValueTotal = await readPendingBookingValue(transaction, input.bookingId);
       const totals = (await bookingPaymentsTotals(transaction, input.branchId, [input.bookingId]))
         .get(input.bookingId) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n };
       const cap = buildBookingMoney({
         ...totals,
-        pendingValueTotal: sumServicePrices(services.map((service) => service.price)),
+        pendingValueTotal,
       });
       if (toCents(input.amount) > toCents(cap.maxPayable)) {
         throw new BookingError('BOOKING_PAYMENT_EXCEEDS_CAP');
@@ -536,6 +534,7 @@ export const createDrizzleBookingRepository = (
       branchId: input.branchId, clientId: input.clientId, actingAccountId: input.actingAccountId,
       scheduledAt: input.scheduledAt.toISOString(), note: input.note,
       services: input.services, initialPayment: input.initialPayment ?? null,
+      ...(input.discount ? { discount: input.discount } : {}),
     })).digest('hex');
     const replay = async (executor: Executor) => {
       if (!input.operationReference) return null;
@@ -563,7 +562,7 @@ export const createDrizzleBookingRepository = (
       if (!client) throw new BookingError('BOOKING_CLIENT_NOT_FOUND');
 
       const serviceIds = input.services.map(({ serviceId }) => serviceId);
-      const validServices = await transaction.select({ id: erpServices.id }).from(erpServices)
+      const validServices = await transaction.select({ id: erpServices.id, price: erpServices.price }).from(erpServices)
         .where(and(
           eq(erpServices.branchId, input.branchId),
           eq(erpServices.isActive, true),
@@ -571,6 +570,12 @@ export const createDrizzleBookingRepository = (
         ));
       if (validServices.length !== serviceIds.length) {
         throw new BookingError('BOOKING_SERVICE_NOT_FOUND');
+      }
+      // An open-price service is priced at the till, so its booking has no known
+      // value to hold a fixed discount against yet.
+      if (input.discount?.kind === 'fixed' && validServices.every(({ price }) => price !== null)
+        && toCents(input.discount.value) > validServices.reduce((sum, { price }) => sum + toCents(price!), 0n)) {
+        throw new BookingError('BOOKING_DISCOUNT_EXCEEDS_VALUE');
       }
 
       const employeeIds = [...new Set(input.services.flatMap((line) => (
@@ -593,6 +598,8 @@ export const createDrizzleBookingRepository = (
         clientId: input.clientId,
         scheduledAt: input.scheduledAt,
         note: input.note,
+        discountKind: input.discount?.kind ?? null,
+        discountValue: input.discount?.value ?? null,
         creationReference: input.operationReference ?? null,
         creationFingerprint: input.operationReference ? fingerprint : null,
         actingAccountId: input.actingAccountId,
@@ -688,7 +695,9 @@ export const createDrizzleBookingRepository = (
         if (!employee) throw new BookingError('BOOKING_EMPLOYEE_NOT_FOUND');
       }
       const held = toCents(before.money.held);
-      const value = sumServicePrices(catalog.map((line) => line.price));
+      const value = discountedBookingValue({
+        prices: catalog.map((line) => line.price), discount: before.discount, anySold: sold.length > 0,
+      });
       const owed = row.clientId !== input.clientId ? held : held > value ? held - value : 0n;
       if (owed > 0n) {
         if (!input.refund) throw new BookingError('BOOKING_REFUND_REQUIRED', undefined, { amount: signedMoney(owed) });
@@ -1070,7 +1079,7 @@ export const createDrizzleBookingRepository = (
       const totals = (await bookingPaymentsTotals(transaction, input.branchId, [input.bookingId]))
         .get(input.bookingId) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n };
       const held = totals.paymentsTotal - totals.refundsTotal - totals.appliedTotal;
-      const pendingValue = await pendingValueOf(transaction, input.bookingId);
+      const pendingValue = await readPendingBookingValue(transaction, input.bookingId);
       const excess = held > pendingValue ? held - pendingValue : 0n;
       if (excess > 0n) {
         if (!input.refund) {
@@ -1171,7 +1180,7 @@ export const createDrizzleBookingRepository = (
       const totals = (await bookingPaymentsTotals(transaction, input.branchId, [input.bookingId]))
         .get(input.bookingId) ?? { paymentsTotal: 0n, refundsTotal: 0n, appliedTotal: 0n };
       const held = totals.paymentsTotal - totals.refundsTotal - totals.appliedTotal;
-      const pendingValue = await pendingValueOf(transaction, input.bookingId);
+      const pendingValue = await readPendingBookingValue(transaction, input.bookingId);
       const excess = held > pendingValue ? held - pendingValue : 0n;
       if (excess > 0n) {
         if (!input.refund) {

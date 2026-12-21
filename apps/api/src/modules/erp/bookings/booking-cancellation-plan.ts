@@ -1,3 +1,4 @@
+import { discountedBookingValue } from '@capella/contracts';
 import type { createDatabase } from '@capella/database';
 import { allocateReversalAmounts, hydrateInvoice, signedMoney, toCents } from '../sales/index.js';
 import { BookingError, type BookingRecord } from './booking-service.js';
@@ -12,8 +13,12 @@ export async function planBookingCancellation(executor: Executor, booking: Booki
   const selected = booking.services.filter((service) => bookingServiceCanCancel(service)
     && (requestedIds === undefined || requestedIds.includes(service.serviceId)));
   if (selected.length === 0 || (requestedIds && selected.length !== requestedIds.length)) throw new BookingError('BOOKING_ALREADY_HANDLED');
-  const remaining = booking.services.filter((service) => service.status === 'pending' && !selected.includes(service))
-    .reduce((sum, service) => sum + toCents(service.servicePrice ?? '0.00'), 0n);
+  const remaining = discountedBookingValue({
+    prices: booking.services.filter((service) => service.status === 'pending' && !selected.includes(service))
+      .map((service) => service.servicePrice),
+    discount: booking.discount,
+    anySold: booking.services.some((service) => service.status === 'sold'),
+  });
   const held = toCents(booking.money.held);
   const heldRefund = held > remaining ? held - remaining : 0n;
   const invoicePlans = [];

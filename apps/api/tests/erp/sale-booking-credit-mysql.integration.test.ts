@@ -170,6 +170,47 @@ describe('ERP sale with booking credit MySQL integration', () => {
     expect(hydrated!.money).toMatchObject({ paid: '100.00', applied: '100.00', held: '0.00' });
   });
 
+  it.each([
+    { discount: { kind: 'percentage' as const, value: '10.00' }, held: '315.00', credit: '180.00', left: '135.00' },
+    { discount: { kind: 'fixed' as const, value: '50.00' }, held: '300.00', credit: '150.00', left: '150.00' },
+  ])('sells a prepaid $discount.kind discount booking in two invoices without owing anything back', async ({ discount, held, credit, left }) => {
+    const data = await fixture();
+    const { service, bookingRepository } = buildSaleService(data);
+    const secondServiceId = Number((await database.insert(erpServices).values({
+      branchId: data.branchId,
+      categoryId: (await database.select().from(erpCategories).where(eq(erpCategories.branchId, data.branchId)))[0]!.id,
+      name: `Discount ${data.marker}`, nameNormalized: `discount-${data.marker}`, price: '150.00',
+      commissionPercent: '10.00', createdAt: data.at, updatedAt: data.at,
+    }))[0].insertId);
+    const booking = await bookingRepository.create({
+      branchId: data.branchId, clientId: data.clientId, actingAccountId: data.accountId, actorRole: 'cashier',
+      scheduledAt: data.at, note: null, discount, createdAt: data.at,
+      services: [{ serviceId: data.serviceId }, { serviceId: secondServiceId }],
+      operationReference: crypto.randomUUID(),
+      initialPayment: { cashierSessionId: data.cashierSessionId, method: 'cash', amount: held },
+    });
+    // Prepaid in full: the discounted value is all the booking may hold.
+    expect(booking.money).toMatchObject({ held, pendingValue: held, maxPayable: '0.00' });
+    await bookingRepository.transition(data.branchId, booking.id, ['booked'], 'arrived', data.at);
+    const actor = { role: 'cashier' as const, accountId: data.accountId, branchId: data.branchId };
+    await service.complete(actor, {
+      clientId: data.clientId, cashierSessionId: data.cashierSessionId, bookingId: booking.id,
+      bookingCredit: credit, discount, idempotencyKey: crypto.randomUUID(), payments: [],
+      lines: [{ itemType: 'service', serviceId: data.serviceId, quantity: 1, unitPrice: '200.00', employeeId: data.employeeId }],
+    });
+    expect((await bookingRepository.findById(data.branchId, booking.id))!.money)
+      .toMatchObject({ held: left, pendingValue: left, maxPayable: '0.00', excess: '0.00' });
+    await service.complete(actor, {
+      clientId: data.clientId, cashierSessionId: data.cashierSessionId, bookingId: booking.id,
+      bookingCredit: left, ...(discount.kind === 'percentage' ? { discount } : {}),
+      idempotencyKey: crypto.randomUUID(), payments: [],
+      lines: [{ itemType: 'service', serviceId: secondServiceId, quantity: 1, unitPrice: '150.00', employeeId: data.employeeId }],
+    });
+    const done = (await bookingRepository.findById(data.branchId, booking.id))!;
+    expect(done.status).toBe('converted');
+    expect(done.money.held).toBe('0.00');
+  });
+
   it('rejects a credit that does not equal min(held, invoice total)', async () => {
     const data = await fixture();
     const { service, bookingRepository } = buildSaleService(data);

@@ -2,7 +2,7 @@ import { type createDatabase } from '@capella/database';
 import { clients, erpBookings, erpBookingPayments, erpBookingServices, erpServices, invoicePayments } from '@capella/database/schema';
 import { and, asc, eq, like, or, sql } from 'drizzle-orm';
 
-import type { PaymentMethod } from '@capella/contracts';
+import { discountedBookingValue, type BookingDiscount, type PaymentMethod } from '@capella/contracts';
 
 import { signedMoney, toCents } from '../sales/index.js';
 
@@ -29,7 +29,8 @@ export const emptyBookingMoney = (pendingValue = '0.00'): BookingMoneySummary =>
 /**
  * Single source of truth for booking money, derived — never stored:
  * held = paid − refunded − applied; the cap is the pending services' current
- * value minus what we already hold. Open-price services count as zero.
+ * value after the booking's discount, minus what we already hold. Open-price
+ * services count as zero.
  */
 export const buildBookingMoney = (input: {
   paymentsTotal: bigint;
@@ -49,13 +50,43 @@ export const buildBookingMoney = (input: {
   };
 };
 
-export const sumServicePrices = (prices: Array<string | null>) => prices.reduce(
-  (total, price) => (price === null ? total : total + toCents(price)),
-  0n,
+export const bookingDiscountOf = (row: {
+  discountKind: BookingDiscount['kind'] | null;
+  discountValue: string | null;
+}): BookingDiscount | null => (
+  row.discountKind === null || row.discountValue === null
+    ? null
+    : { kind: row.discountKind, value: row.discountValue }
 );
 
 type Database = ReturnType<typeof createDatabase>;
 type CreditExecutor = Database | Parameters<Parameters<Database['transaction']>[0]>[0];
+
+/** The booking's waiting services, its discount, and whether anything was sold yet. */
+const readPendingServices = async (executor: CreditExecutor, bookingId: number) => {
+  const [booking] = await executor.select({
+    discountKind: erpBookings.discountKind,
+    discountValue: erpBookings.discountValue,
+  }).from(erpBookings).where(eq(erpBookings.id, bookingId)).limit(1);
+  const services = await executor.select({
+    serviceId: erpBookingServices.serviceId,
+    status: erpBookingServices.status,
+    price: erpServices.price,
+  })
+    .from(erpBookingServices)
+    .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
+    .where(eq(erpBookingServices.bookingId, bookingId));
+  return {
+    discount: booking ? bookingDiscountOf(booking) : null,
+    anySold: services.some((service) => service.status === 'sold'),
+    pending: services.filter((service) => service.status === 'pending'),
+  };
+};
+
+export const readPendingBookingValue = async (executor: CreditExecutor, bookingId: number) => {
+  const { discount, anySold, pending } = await readPendingServices(executor, bookingId);
+  return discountedBookingValue({ prices: pending.map(({ price }) => price), discount, anySold });
+};
 
 export const snapshotBookingClient = async (executor: CreditExecutor, bookingId: number) => {
   const [client] = await executor.select({ clientIdSnapshot: clients.id, clientNameSnapshot: clients.fullName, clientPhoneSnapshot: clients.phone })
@@ -148,24 +179,22 @@ export const readBookingCreditContext = async (
   const [applied] = await executor.select({
     total: sql<string>`coalesce(sum(${invoicePayments.amount}), 0)`,
   }).from(invoicePayments).where(eq(invoicePayments.bookingId, bookingId));
-  const pending = await executor.select({
-    serviceId: erpBookingServices.serviceId,
-    price: erpServices.price,
-  })
-    .from(erpBookingServices)
-    .innerJoin(erpServices, eq(erpServices.id, erpBookingServices.serviceId))
-    .where(and(
-      eq(erpBookingServices.bookingId, bookingId),
-      eq(erpBookingServices.status, 'pending'),
-    ));
+  const { discount, anySold, pending } = await readPendingServices(executor, bookingId);
   const heldCents = toCents(ledger?.payments ?? '0.00')
     - toCents(ledger?.refunds ?? '0.00')
     - toCents(applied?.total ?? '0.00');
   return {
     heldCents: heldCents < 0n ? 0n : heldCents,
-    pendingValueCents: sumServicePrices(pending.map((service) => service.price)),
-    leftoverValueCents: sumServicePrices(pending
-      .filter((service) => !sellingServiceIds.includes(service.serviceId))
-      .map((service) => service.price)),
+    pendingValueCents: discountedBookingValue({
+      prices: pending.map((service) => service.price), discount, anySold,
+    }),
+    // This sale spends a fixed discount, so what it leaves waiting is full price.
+    leftoverValueCents: discountedBookingValue({
+      prices: pending
+        .filter((service) => !sellingServiceIds.includes(service.serviceId))
+        .map((service) => service.price),
+      discount,
+      anySold: anySold || sellingServiceIds.length > 0,
+    }),
   };
 };

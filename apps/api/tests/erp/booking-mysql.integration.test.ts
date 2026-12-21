@@ -212,6 +212,34 @@ describe('MySQL-backed ERP booking payments', () => {
     expect(await database.select({ id: erpBookings.id }).from(erpBookings)).toEqual(before);
   });
 
+  it('stores the discount and caps the initial payment at the discounted value', async () => {
+    const input = {
+      branchId, clientId, actingAccountId: accountId, actorRole: 'admin' as const,
+      scheduledAt: new Date('2026-11-25T07:30:00Z'), note: null,
+      services: [{ serviceId }], createdAt: at,
+      discount: { kind: 'percentage' as const, value: '10.00' },
+      operationReference: '018f47a6-7b2f-7c41-91e9-a5dd1d8e1710',
+      initialPayment: { cashierSessionId: openSessionId, method: 'cash' as const, amount: '180.00' },
+    };
+    await expect(repository.create({ ...input, initialPayment: { ...input.initialPayment, amount: '180.01' } }))
+      .rejects.toMatchObject({ code: 'BOOKING_PAYMENT_EXCEEDS_CAP' });
+    const created = await repository.create(input);
+    expect(created.discount).toEqual({ kind: 'percentage', value: '10.00' });
+    expect(created.money).toMatchObject({ held: '180.00', pendingValue: '180.00', maxPayable: '0.00', excess: '0.00' });
+    await expect(repository.create({ ...input, discount: { kind: 'percentage', value: '20.00' } }))
+      .rejects.toMatchObject({ code: 'BOOKING_OPERATION_CONFLICT' });
+  });
+
+  it('refuses a fixed discount above the services value', async () => {
+    const input = {
+      branchId, clientId, actingAccountId: accountId, scheduledAt: new Date('2026-11-25T07:30:00Z'),
+      note: null, services: [{ serviceId }], createdAt: at,
+    };
+    await expect(repository.create({ ...input, discount: { kind: 'fixed', value: '200.01' } }))
+      .rejects.toMatchObject({ code: 'BOOKING_DISCOUNT_EXCEEDS_VALUE' });
+    expect((await repository.create({ ...input, discount: { kind: 'fixed', value: '50.00' } })).money.maxPayable).toBe('150.00');
+  });
+
   it('computes the money summary from the ledger and current prices, ignoring open-price services', async () => {
     const booking = await repository.create({
       branchId, clientId, actingAccountId: accountId,

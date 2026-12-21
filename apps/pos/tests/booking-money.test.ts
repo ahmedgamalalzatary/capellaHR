@@ -9,6 +9,7 @@ import {
 const booking = (held: string, pendingValue: string, services: Array<{
   serviceId: number; servicePrice: string | null; status: 'pending' | 'sold' | 'cancelled';
 }>) => ({
+  discount: null,
   money: {
     paid: held, refunded: '0.00', applied: '0.00', held, pendingValue,
     maxPayable: '0.00', excess: '0.00',

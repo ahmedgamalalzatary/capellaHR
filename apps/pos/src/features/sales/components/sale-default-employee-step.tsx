@@ -6,6 +6,9 @@ import { PresentEmployeePicker, type AssignableEmployee } from '@/features/emplo
 
 import { type Line } from './sale-primitives';
 
+/** The branches' shared cashier employees: كاشير بيوتى سنتر (67) and كاشير كابيلا ستور (68). */
+const PINNED_EMPLOYEE_CODES = [67, 68] as const;
+
 /** The employee assigned to any line left unassigned. */
 export function SaleDefaultEmployeeStep({
   branchId,
@@ -27,6 +30,7 @@ export function SaleDefaultEmployeeStep({
         </p>
         <PresentEmployeePicker
           selected={employee}
+          pinnedEmployeeCodes={PINNED_EMPLOYEE_CODES}
           onSelect={(next) => {
             setEmployee(next);
             // Fills the lines nobody has been assigned to yet; a line

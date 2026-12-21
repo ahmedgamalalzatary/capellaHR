@@ -57,6 +57,16 @@ describe('PresentEmployeePicker', () => {
     expect(onSelect).toHaveBeenCalledWith(heba);
   });
 
+  test('lists pinned employees before everyone else', async () => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PresentEmployeePicker onSelect={vi.fn()} branchId={1} pinnedEmployeeCodes={[43]} />
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('button', { name: /هبة علي/ });
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['هبة علي43', 'ندى سمير42']);
+  });
+
   test('announces employee loading', () => {
     mocks.listAssignableEmployees.mockReturnValue(new Promise(() => undefined));
     renderPicker();

@@ -32,6 +32,8 @@ export const erpBookingRefundCauses = [
   'service_cancelled', 'booking_cancelled', 'no_show', 'checkout_excess',
 ] as const;
 
+export const erpBookingDiscountKinds = ['percentage', 'fixed'] as const;
+
 export const erpBookings = mysqlTable('erp_bookings', {
   id: int('id').autoincrement().primaryKey(),
   branchId: int('branch_id').notNull().references(() => branches.id),
@@ -39,6 +41,8 @@ export const erpBookings = mysqlTable('erp_bookings', {
   scheduledAt: timestamp('scheduled_at', { mode: 'date', fsp: 3 }).notNull(),
   status: mysqlEnum('status', erpBookingStatuses).notNull().default('booked'),
   note: varchar('note', { length: 1000 }),
+  discountKind: mysqlEnum('discount_kind', erpBookingDiscountKinds),
+  discountValue: decimal('discount_value', { precision: 14, scale: 2 }),
   creationReference: varchar('creation_reference', { length: 36 }),
   creationFingerprint: varchar('creation_fingerprint', { length: 64 }),
   actingAccountId: int('acting_account_id').notNull(),
@@ -55,6 +59,7 @@ export const erpBookings = mysqlTable('erp_bookings', {
     columns: [table.actingAccountId],
     foreignColumns: [accounts.id],
   }),
+  check('erp_bookings_discount_pair', sql`(${table.discountKind} is null) = (${table.discountValue} is null)`),
   uniqueIndex('erp_bookings_id_branch_unique').on(table.id, table.branchId),
   uniqueIndex('erp_bookings_creation_reference_unique').on(table.creationReference),
   index('erp_bookings_branch_scheduled_idx').on(table.branchId, table.scheduledAt),

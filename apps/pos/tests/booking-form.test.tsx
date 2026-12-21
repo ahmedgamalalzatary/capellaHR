@@ -34,7 +34,7 @@ describe('booking creation payment', () => {
   afterEach(cleanup);
 
   it('edits a future booking and requires returning the original advance before changing client', async () => {
-    const booking = { id: 9, branchId: 2, client, scheduledAt: '2026-11-25T08:30:00.000Z', status: 'booked' as const, note: 'Original',
+    const booking = { id: 9, branchId: 2, client, scheduledAt: '2026-11-25T08:30:00.000Z', status: 'booked' as const, note: 'Original', discount: null,
       money: { paid: '100.00', held: '100.00', refunded: '0.00', applied: '0.00', pendingValue: '200.00', maxPayable: '100.00', excess: '0.00' },
       services: [{ serviceId: service.id, serviceName: service.name, servicePrice: service.price, preferredEmployee: null, status: 'pending' as const, invoiceId: null, invoiceNumber: null, queueStatus: null }],
       createdAt: '2026-10-20T08:00:00.000Z', updatedAt: '2026-10-20T08:00:00.000Z' };
@@ -70,6 +70,28 @@ describe('booking creation payment', () => {
     fireEvent.click(screen.getByRole('button', { name: 'حفظ الحجز' }));
     await waitFor(() => expect(mocks.create).toHaveBeenCalledTimes(2));
     expect(mocks.create.mock.calls[1]![0].operationReference).toBe(reference);
+  });
+
+  it('sends the discount and limits the advance to the discounted total', async () => {
+    await prepare();
+    fireEvent.change(screen.getByLabelText('قيمة الخصم'), { target: { value: '10' } });
+    expect(screen.getByText('الإجمالي بعد الخصم: 180.00 ج.م')).toBeDefined();
+    fireEvent.change(screen.getByLabelText('مبلغ الدفع المقدم'), { target: { value: '181' } });
+    expect(screen.getByRole('button', { name: 'حفظ الحجز' })).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'دفع كامل المبلغ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'حفظ الحجز' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledOnce());
+    expect(mocks.create.mock.calls[0]![0]).toMatchObject({
+      discount: { kind: 'percentage', value: '10.00' }, initialPayment: { amount: '180.00' },
+    });
+  });
+
+  it('refuses a fixed discount above the services total', async () => {
+    await prepare();
+    fireEvent.change(screen.getByLabelText('نوع الخصم'), { target: { value: 'fixed' } });
+    fireEvent.change(screen.getByLabelText('قيمة الخصم'), { target: { value: '201' } });
+    expect(screen.getByText('الخصم أكبر من إجمالي الخدمات.')).toBeDefined();
+    expect(screen.getByRole('button', { name: 'حفظ الحجز' })).toHaveProperty('disabled', true);
   });
 
   it('blocks overpayment and payment without an open shift but allows an unpaid booking', async () => {

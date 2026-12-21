@@ -167,6 +167,8 @@ export function SaleWorkspace({
     setClient,
     setLines,
     setActiveBookingId,
+    setDiscountKind,
+    setDiscountValue,
   });
   const matchesActiveDraft = useCallback((pending: PendingSale) => (
     pending.owner.accountId === workspaceOwner.accountId

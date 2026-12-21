@@ -14,7 +14,7 @@ const booking: BookingRecord = {
   client: { id: 11, fullName: 'Mona', phone: '01000000000' },
   scheduledAt: new Date('2026-08-25T07:30:00.000Z'),
   status: 'booked',
-  note: null,
+  note: null, discount: null,
   money: {
     paid: '0.00', refunded: '0.00', applied: '0.00', held: '0.00',
     pendingValue: '200.00', maxPayable: '200.00', excess: '0.00',

@@ -7,9 +7,12 @@ import {
   positiveMysqlIntSchema,
 } from '../../../common/index.ts';
 import {
+  adjustmentSchema,
   exactMoneySchema,
   paymentMethodSchema,
+  percentageAmount,
   positiveMoneySchema,
+  toCents,
 } from '../sales/index.ts';
 
 export const bookingStatusSchema = z.enum([
@@ -25,12 +28,38 @@ const bookingServiceInputSchema = z.object({
   preferredEmployeeId: coercedMysqlIntSchema.optional(),
 }).strict();
 
+export const bookingDiscountSchema = adjustmentSchema.refine(
+  ({ value }) => value !== '0.00',
+  { path: ['value'], message: 'يجب أن يكون الخصم أكبر من صفر' },
+);
+export type BookingDiscount = z.infer<typeof bookingDiscountSchema>;
+
+/**
+ * What waiting services are worth after the booking's discount, in cents. Open
+ * prices count as zero. A percentage follows every invoice of the booking; a
+ * fixed amount is given once, so it is spent as soon as any service was sold.
+ */
+export const discountedBookingValue = (input: {
+  prices: Array<string | null>;
+  discount: BookingDiscount | null;
+  anySold: boolean;
+}) => {
+  const zero = BigInt(0);
+  const value = input.prices.reduce((sum, price) => sum + toCents(price ?? '0.00'), zero);
+  if (!input.discount || (input.discount.kind === 'fixed' && input.anySold)) return value;
+  const off = input.discount.kind === 'fixed'
+    ? toCents(input.discount.value)
+    : percentageAmount(`${value / BigInt(100)}.${String(value % BigInt(100)).padStart(2, '0')}`, input.discount.value);
+  return value > off ? value - off : zero;
+};
+
 export const createBookingSchema = z.object({
   branchId: coercedMysqlIntSchema.optional(),
   clientId: coercedMysqlIntSchema,
   scheduledAt: z.string().datetime({ offset: true }),
   note: z.string().trim().max(1000).nullable().optional(),
   services: z.array(bookingServiceInputSchema).min(1),
+  discount: bookingDiscountSchema.optional(),
   operationReference: z.string().uuid().optional(),
   initialPayment: z.object({
     cashierSessionId: positiveMysqlIntSchema,
@@ -188,6 +217,7 @@ export const bookingDtoSchema = z.object({
   scheduledAt: z.string().datetime(),
   status: bookingStatusSchema,
   note: z.string().nullable(),
+  discount: bookingDiscountSchema.nullable(),
   money: bookingMoneySchema,
   services: z.array(z.object({
     serviceId: coercedMysqlIntSchema,

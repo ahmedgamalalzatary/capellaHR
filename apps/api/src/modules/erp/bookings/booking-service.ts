@@ -1,4 +1,5 @@
 import type {
+  BookingDiscount,
   BookingRefundInput,
   BookingStatus,
   CancelBookingServicesInput,
@@ -24,6 +25,7 @@ export type BookingRecord = {
   scheduledAt: Date;
   status: BookingStatus;
   note: string | null;
+  discount: BookingDiscount | null;
   money: BookingMoneySummary;
   services: Array<{
     serviceId: number;
@@ -47,6 +49,7 @@ export type CreateBookingWrite = {
   clientId: number;
   scheduledAt: Date;
   note: string | null;
+  discount?: BookingDiscount | undefined;
   actingAccountId: number;
   services: Array<{ serviceId: number; preferredEmployeeId?: number | undefined }>;
   createdAt: Date;
@@ -139,6 +142,7 @@ export type BookingErrorCode =
   | 'BOOKING_EMPLOYEE_NOT_FOUND'
   | 'BOOKING_CASHIER_SESSION_NOT_OPEN'
   | 'BOOKING_PAYMENT_EXCEEDS_CAP'
+  | 'BOOKING_DISCOUNT_EXCEEDS_VALUE'
   | 'BOOKING_OPERATION_CONFLICT'
   | 'BOOKING_REFUND_REQUIRED'
   | 'BOOKING_REFUND_AMOUNT_MISMATCH'
@@ -157,6 +161,7 @@ const messages: Record<BookingErrorCode, string> = {
   BOOKING_EMPLOYEE_NOT_FOUND: 'الموظف المفضل غير متاح في هذا الفرع',
   BOOKING_CASHIER_SESSION_NOT_OPEN: 'لا توجد وردية مفتوحة صالحة لهذا الفرع',
   BOOKING_PAYMENT_EXCEEDS_CAP: 'المبلغ يتجاوز الحد المتبقي من قيمة خدمات الحجز',
+  BOOKING_DISCOUNT_EXCEEDS_VALUE: 'الخصم أكبر من قيمة خدمات الحجز',
   BOOKING_OPERATION_CONFLICT: 'تم استخدام مرجع العملية مسبقاً بتفاصيل مختلفة',
   BOOKING_REFUND_REQUIRED: 'يجب رد المبلغ الزائد للعميل من الدرج',
   BOOKING_REFUND_AMOUNT_MISMATCH: 'مبلغ الرد لا يطابق المبلغ المستحق للعميل',
@@ -206,6 +211,7 @@ export const createBookingService = (dependencies: {
         note: input.note ?? null,
         actingAccountId: accountId,
         services: input.services,
+        ...(input.discount ? { discount: input.discount } : {}),
         ...(input.operationReference ? { operationReference: input.operationReference } : {}),
         ...(input.initialPayment ? { initialPayment: input.initialPayment, actorRole: actor.role } : {}),
         createdAt: now,

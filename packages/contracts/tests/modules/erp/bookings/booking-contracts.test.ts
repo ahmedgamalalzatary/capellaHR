@@ -91,7 +91,7 @@ describe('booking contracts', () => {
       client: { id: 11, fullName: 'Mona', phone: '01000000000' },
       scheduledAt: '2026-08-25T07:30:00.000Z',
       status: 'arrived',
-      note: null,
+      note: null, discount: null,
       money: {
         paid: '300.00',
         refunded: '0.00',

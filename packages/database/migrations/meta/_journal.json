@@ -911,6 +911,13 @@
       "when": 1795879123417,
       "tag": "0129_payroll_absence_minutes",
       "breakpoints": true
+    },
+    {
+      "idx": 130,
+      "version": "5",
+      "when": 1797872634567,
+      "tag": "0130_booking_discount",
+      "breakpoints": true
     }
   ]
 }

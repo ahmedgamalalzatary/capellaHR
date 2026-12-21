@@ -32,11 +32,14 @@ export function PresentEmployeePicker({
   onSelect,
   branchId,
   forAdminReassignment = false,
+  pinnedEmployeeCodes = [],
 }: {
   selected?: AssignableEmployee | null;
   onSelect: (employee: AssignableEmployee | null) => void;
   branchId?: number;
   forAdminReassignment?: boolean;
+  /** Shown before everyone else, whenever they are in the list. */
+  pinnedEmployeeCodes?: readonly number[];
 }) {
   const presentQuery = useQuery({
     queryKey: forAdminReassignment
@@ -48,7 +51,11 @@ export function PresentEmployeePicker({
     enabled: !forAdminReassignment || branchId !== undefined,
   });
 
-  const items = presentQuery.data;
+  const isPinned = (employee: AssignableEmployee) => pinnedEmployeeCodes.includes(employee.employeeCode);
+  const items = presentQuery.data && [
+    ...presentQuery.data.filter(isPinned),
+    ...presentQuery.data.filter((employee) => !isPinned(employee)),
+  ];
   const [staleNotice, setStaleNotice] = useState(false);
   const staleSelection = Boolean(
     selected && items && !items.some(({ id }) => id === selected.id),

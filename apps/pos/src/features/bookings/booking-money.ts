@@ -1,4 +1,4 @@
-import type { BookingDto, PaymentMethod } from '@capella/contracts';
+import { discountedBookingValue, type BookingDiscount, type BookingDto, type PaymentMethod } from '@capella/contracts';
 
 export const canCancelBookingService = (service: Pick<BookingDto['services'][number], 'status' | 'queueStatus'>) => service.status === 'pending'
   || (service.status === 'sold' && service.queueStatus !== null && !['completed', 'canceled'].includes(service.queueStatus));
@@ -9,6 +9,10 @@ export const bookingPaymentMethods: Array<{ method: PaymentMethod; label: string
   { method: 'instapay', label: 'إنستا باي' },
   { method: 'vodafone_cash', label: 'فودافون كاش' },
 ];
+
+export const bookingDiscountLabel = (discount: BookingDiscount) => (
+  discount.kind === 'percentage' ? `${Number(discount.value)}%` : `${discount.value} ج.م`
+);
 
 export type RefundSplit = Record<PaymentMethod, string>;
 
@@ -28,15 +32,19 @@ const text = (value: bigint) => (
 
 const atLeastZero = (value: bigint) => (value > BigInt(0) ? value : BigInt(0));
 
-type BookingMoneyView = Pick<BookingDto, 'money'> & {
+type BookingMoneyView = Pick<BookingDto, 'money' | 'discount'> & {
   services: Array<Pick<BookingDto['services'][number], 'serviceId' | 'servicePrice' | 'status'>>;
 };
 
-/** What the still-pending services are worth, skipping the given ones; open prices count as 0. */
-const pendingValueWithout = (booking: BookingMoneyView, serviceIds: number[]) => (
-  booking.services
-    .filter((service) => service.status === 'pending' && !serviceIds.includes(service.serviceId))
-    .reduce((sum, service) => sum + (cents(service.servicePrice ?? '0') ?? BigInt(0)), BigInt(0))
+/** What the still-pending services are worth after the discount, skipping the given ones; open prices count as 0. */
+const pendingValueWithout = (booking: BookingMoneyView, serviceIds: number[], selling = false) => (
+  discountedBookingValue({
+    prices: booking.services
+      .filter((service) => service.status === 'pending' && !serviceIds.includes(service.serviceId))
+      .map((service) => service.servicePrice),
+    discount: booking.discount,
+    anySold: selling || booking.services.some((service) => service.status === 'sold'),
+  })
 );
 
 /**
@@ -63,7 +71,7 @@ export const bookingCheckout = (
   const credit = held < total ? held : total;
   return {
     credit: text(credit),
-    excess: text(atLeastZero(held - credit - pendingValueWithout(booking, soldServiceIds))),
+    excess: text(atLeastZero(held - credit - pendingValueWithout(booking, soldServiceIds, soldServiceIds.length > 0))),
   };
 };
 

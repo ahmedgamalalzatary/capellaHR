@@ -11,7 +11,7 @@ import {
   type AssignableEmployee,
 } from '@/features/employee-assignment';
 
-import { errorMessage, type Line } from './sale-primitives';
+import { errorMessage, type AdjustmentKind, type Line } from './sale-primitives';
 import { createUuid } from '@/lib/uuid';
 
 /**
@@ -29,6 +29,8 @@ export function useBookingPrefill({
   setClient,
   setLines,
   setActiveBookingId,
+  setDiscountKind,
+  setDiscountValue,
 }: {
   bookingId?: number;
   branchId?: number;
@@ -40,6 +42,8 @@ export function useBookingPrefill({
   setClient: (next: Client | null) => void;
   setLines: (next: Line[]) => void;
   setActiveBookingId: (next: number) => void;
+  setDiscountKind: (next: AdjustmentKind) => void;
+  setDiscountValue: (next: string) => void;
 }) {
   const booking = useQuery({
     queryKey: bookingQueryKeys.detail(bookingId ?? 0, branchId),
@@ -96,6 +100,13 @@ export function useBookingPrefill({
           updatedAt: '',
         },
       })));
+      // A fixed discount is given once: the booking's first invoice already had it.
+      const { discount } = booking.data;
+      if (discount && (discount.kind === 'percentage'
+        || !booking.data.services.some((bookedService) => bookedService.status === 'sold'))) {
+        setDiscountKind(discount.kind);
+        setDiscountValue(discount.value);
+      }
       setActiveBookingId(booking.data.id);
     }).catch((cause) => {
       if (!cancelled) setBookingPrefillError(errorMessage(cause));
@@ -104,7 +115,7 @@ export function useBookingPrefill({
   }, [
     activeBookingId, booking.data, bookingEmployees.data, bookingEmployees.error, bookingEmployees.isError, branchId,
     draftHydrated, hasDraftProgress, offeredDraft,
-    setActiveBookingId, setBookingPrefillError, setClient, setLines,
+    setActiveBookingId, setBookingPrefillError, setClient, setDiscountKind, setDiscountValue, setLines,
   ]);
 
   return { booking, bookingEmployees };

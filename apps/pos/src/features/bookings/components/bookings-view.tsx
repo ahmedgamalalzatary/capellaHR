@@ -47,7 +47,7 @@ import {
   updateBookingStatus,
   type BookingDto,
 } from '../api/bookings-api';
-import { canCancelBookingService, excessAfterCancelling } from '../booking-money';
+import { bookingDiscountLabel, canCancelBookingService, excessAfterCancelling } from '../booking-money';
 import { isOverdueBooked, orderBookingsForDiary } from '../order-bookings';
 import { BOOKINGS_PAGE_DEFAULTS, bookingDay, bookingStatusLabel, bookingStatusTone } from '../booking-labels';
 import { bookingQueryKeys } from '../query-keys';
@@ -374,6 +374,7 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
                 {booking.services.some(({ servicePrice }) => servicePrice !== null)
                   ? ` • الإجمالي ${booking.services.reduce((sum, { servicePrice }) => sum + Number(servicePrice ?? 0), 0).toFixed(2)} ج`
                   : null}
+                {booking.discount ? ` • خصم ${bookingDiscountLabel(booking.discount)}` : null}
               </p>
               {booking.note ? <p className="rounded-control bg-surface px-3 py-2 text-sm">{booking.note}</p> : null}
               <ul aria-label="أموال الحجز" className="grid grid-cols-2 gap-3 sm:grid-cols-4">

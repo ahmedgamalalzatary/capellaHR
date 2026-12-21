@@ -150,11 +150,12 @@ const buildDraft = async () => {
 
 const arrivedBooking = (overrides: {
   status?: string;
+  discount?: { kind: 'percentage' | 'fixed'; value: string };
   money?: Partial<Record<'paid' | 'held' | 'pendingValue' | 'maxPayable', string>>;
 } = {}) => ({
   id: 22, branchId: 2,
   client: { id: 5, fullName: 'منى أحمد', phone: '01012345678' },
-  scheduledAt: '2026-08-25T07:30:00.000Z', status: overrides.status ?? 'arrived', note: null,
+  scheduledAt: '2026-08-25T07:30:00.000Z', status: overrides.status ?? 'arrived', note: null, discount: overrides.discount ?? null,
   money: {
     paid: '0.00', refunded: '0.00', applied: '0.00', held: '0.00',
     pendingValue: '350.00', maxPayable: '350.00', excess: '0.00',
@@ -260,6 +261,35 @@ describe('ERP service-sale view', () => {
       expect.objectContaining({ selected: expect.objectContaining({ id: 5 }) }),
     ));
     expect(await screen.findByText('صبغة شعر')).toBeDefined();
+  });
+
+  it('fills in the booking discount, still editable by the cashier', async () => {
+    mocks.getBooking.mockResolvedValue(arrivedBooking({ discount: { kind: 'percentage', value: '10.00' } }));
+    renderView(22);
+    expect(await screen.findByText('صبغة شعر')).toBeDefined();
+    const value = screen.getByLabelText('قيمة الخصم') as HTMLInputElement;
+    await waitFor(() => expect(value.value).toBe('10.00'));
+    fireEvent.change(value, { target: { value: '5' } });
+    expect(value.value).toBe('5');
+  });
+
+  it('fills in a fixed discount on the first invoice only', async () => {
+    // The fixture booking already has one sold service.
+    const partlySold = arrivedBooking({ discount: { kind: 'fixed', value: '50.00' } });
+    mocks.getBooking.mockResolvedValue({
+      ...partlySold, services: partlySold.services.filter((service) => service.status === 'pending'),
+    });
+    renderView(22);
+    await waitFor(() => expect((screen.getByLabelText('قيمة الخصم') as HTMLInputElement).value).toBe('50.00'));
+    expect((screen.getByLabelText('نوع الخصم') as HTMLSelectElement).value).toBe('fixed');
+    cleanup();
+    localStorage.clear();
+    sessionStorage.clear();
+
+    mocks.getBooking.mockResolvedValue(partlySold);
+    renderView(22);
+    expect(await screen.findByText('صبغة شعر')).toBeDefined();
+    expect((screen.getByLabelText('قيمة الخصم') as HTMLInputElement).value).toBe('');
   });
 
   it('sells only the waiting services the cashier keeps and uses the up-front money first', async () => {
