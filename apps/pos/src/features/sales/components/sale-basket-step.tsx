@@ -28,10 +28,10 @@ import {
 } from './sale-primitives';
 import { createUuid } from '@/lib/uuid';
 
-export function SaleBasketStep({
+/** The services and products to tap into the sale. On a wide till it fills its column. */
+export function SaleCatalogStep({
   branchId,
   employee,
-  lines,
   setLines,
   hasServices,
   hasProducts,
@@ -40,7 +40,6 @@ export function SaleBasketStep({
 }: {
   branchId?: number;
   employee: AssignableEmployee | null;
-  lines: Line[];
   setLines: Dispatch<SetStateAction<Line[]>>;
   hasServices: boolean;
   hasProducts: boolean;
@@ -48,27 +47,47 @@ export function SaleBasketStep({
   onProductsAvailability: (available: boolean) => void;
 }) {
   return (
-    <Card className="shadow-card">
-      <CardHeader><CardTitle>{hasServices === hasProducts ? 'الخدمات والمنتجات' : hasServices ? 'الخدمات' : 'المنتجات'}</CardTitle></CardHeader>
-      <CardContent className="space-y-5 p-5">
-        <div className={hasServices && hasProducts ? 'grid gap-4 md:grid-cols-2' : 'grid gap-4'}>
+    <Card className="shadow-card lg:flex lg:h-full lg:min-h-0 lg:flex-col">
+      <CardHeader className="lg:px-4 lg:py-2.5"><CardTitle>{hasServices === hasProducts ? 'الخدمات والمنتجات' : hasServices ? 'الخدمات' : 'المنتجات'}</CardTitle></CardHeader>
+      <CardContent className="p-5 lg:min-h-0 lg:flex-1 lg:p-3">
+        <div className={hasServices && hasProducts
+          ? 'grid gap-4 md:grid-cols-2 lg:h-full lg:grid-cols-1 lg:grid-rows-2 lg:gap-3 2xl:grid-cols-2 2xl:grid-rows-1'
+          : 'grid gap-4 lg:h-full'}>
           {!hasServices && !hasProducts ? <EmptyState title="لا توجد خدمات أو منتجات متاحة" /> : null}
           {hasServices ? (
           // Every tap adds one more unit as its own line, so each unit of the same
           // service can be performed — and commissioned — by a different employee.
-          <ServicePicker browseByCategory {...(branchId === undefined ? {} : { branchId })} onSelect={(service) => setLines((current) => appendServiceLine(current, service, employee, createUuid))} onAvailabilityChange={onServicesAvailability} />
+          <ServicePicker fill browseByCategory {...(branchId === undefined ? {} : { branchId })} onSelect={(service) => setLines((current) => appendServiceLine(current, service, employee, createUuid))} onAvailabilityChange={onServicesAvailability} />
           ) : null}
-          {hasProducts ? <ProductPicker {...(branchId === undefined ? {} : { branchId })}
+          {hasProducts ? <ProductPicker fill {...(branchId === undefined ? {} : { branchId })}
             onSelect={(product) => setLines((current) => appendProductLine(current, product, employee, createUuid))}
             onAvailabilityChange={onProductsAvailability} /> : null}
         </div>
+      </CardContent>
+    </Card>
+  );
+}
 
+/** What the sale holds so far: one line per unit, each with its own employee. */
+export function SaleLinesStep({
+  branchId,
+  lines,
+  setLines,
+}: {
+  branchId?: number;
+  lines: Line[];
+  setLines: Dispatch<SetStateAction<Line[]>>;
+}) {
+  return (
+    <Card className="shadow-card lg:flex lg:min-h-48 lg:flex-1 lg:flex-col">
+      <CardHeader className="lg:px-4 lg:py-2.5"><CardTitle>البنود{lines.length ? ` (${lines.length})` : ''}</CardTitle></CardHeader>
+      <CardContent className="scroll-thin p-5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:p-3">
         {lines.length > 0 ? (
-          <ul className="space-y-2 border-t border-line/70 pt-4">
+          <ul className="space-y-2">
             {lines.map((line) => (
               <li
                 key={line.lineId}
-                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-control border border-line bg-surface/50 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,12rem)_auto]"
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-control border border-line bg-surface/50 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(8rem,12rem)_auto] lg:grid-cols-[minmax(0,1fr)_auto] lg:gap-x-2 lg:p-2 lg:[&>*:last-child]:col-start-2 lg:[&>*:last-child]:row-start-1 lg:[&>*:not(:first-child):not(:last-child)]:col-span-2"
               >
                 <span className="min-w-0">
                   <span className="block truncate font-medium">{line.service.name}</span>
@@ -118,7 +137,7 @@ export function SaleBasketStep({
               </li>
             ))}
           </ul>
-        ) : null}
+        ) : <p className="text-sm text-muted">لم يُضف أي بند بعد. اختر خدمة أو منتجًا.</p>}
       </CardContent>
     </Card>
   );

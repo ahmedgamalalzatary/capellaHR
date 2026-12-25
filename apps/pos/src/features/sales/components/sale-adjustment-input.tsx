@@ -13,9 +13,9 @@ export function AdjustmentInput(props: {
   onValue: (value: string) => void;
 }) {
   return (
-    <div className="space-y-1.5">
-      <Label>{props.label}</Label>
-      <div className="flex gap-2">
+    <div className="space-y-1.5 lg:flex lg:items-center lg:gap-2 lg:space-y-0">
+      <Label className="lg:w-14 lg:shrink-0">{props.label}</Label>
+      <div className="flex gap-2 lg:min-w-0 lg:flex-1">
         <Select
           aria-label={`نوع ${props.label}`}
           className="w-auto shrink-0 px-2"

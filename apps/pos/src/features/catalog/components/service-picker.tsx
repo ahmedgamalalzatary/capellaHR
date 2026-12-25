@@ -25,13 +25,19 @@ export function ServicePicker({
   branchId,
   onAvailabilityChange,
   browseByCategory = false,
+  fill = false,
 }: {
   onSelect?: (service: ServiceListItem) => void;
   branchId?: number;
   onAvailabilityChange?: (available: boolean) => void;
   /** Two levels: pick a category card first, then its services. A search skips straight to services. */
   browseByCategory?: boolean;
+  /** On a wide till the results grow to fill the picker's height instead of a fixed box. */
+  fill?: boolean;
 }) {
+  const resultsBox = fill
+    ? 'scroll-thin max-h-96 overflow-y-auto p-3 shadow-card lg:max-h-none lg:min-h-0 lg:flex-1 lg:p-2 lg:[&_ul]:gap-2 lg:[&_li>button]:min-h-0 lg:[&_li>button]:gap-1.5 lg:[&_li>button]:p-2.5'
+    : 'scroll-thin max-h-96 overflow-y-auto p-3 shadow-card';
   const [search, setSearch] = useState('');
   const trimmed = search.trim();
   // Kept with the branch it was picked in, so switching branch returns to the category level.
@@ -86,7 +92,7 @@ export function ServicePicker({
   }, [availabilityQuery.data?.items.length, availabilityQuery.isSuccess, onAvailabilityChange, trimmed]);
 
   return (
-    <div className="space-y-3">
+    <div className={fill ? 'space-y-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2 lg:space-y-0' : 'space-y-3'}>
       <div className="relative">
         <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted" aria-hidden />
         <Input
@@ -124,7 +130,7 @@ export function ServicePicker({
         ) : categoriesQuery.data.items.length === 0 ? (
           <EmptyState title="لا توجد أقسام متاحة" description="أضف الأقسام والخدمات من إدارة الكتالوج." />
         ) : (
-          <Card className="scroll-thin max-h-96 overflow-y-auto p-3 shadow-card">
+          <Card className={resultsBox}>
             <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
               {categoriesQuery.data.items.map((item) => (
                 <li key={item.id}>
@@ -159,7 +165,7 @@ export function ServicePicker({
           description={trimmed ? 'جرب اسمًا آخر.' : 'أضف الخدمات من إدارة الكتالوج.'}
         />
       ) : (
-        <Card className="scroll-thin max-h-96 overflow-y-auto p-3 shadow-card">
+        <Card className={resultsBox}>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
             {items.map((service) => {
               const body = (

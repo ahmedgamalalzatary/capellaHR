@@ -40,8 +40,8 @@ import { FieldError, LoadError } from '@/components/feedback/notice';
 
 import { type listPurchases, type Purchase, type Supplier } from '../api/suppliers-api';
 import { errorText } from './supplier-purchase-money';
-import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
-import { PurchaseHistoryPrint, purchaseInvoiceSheet } from './purchase-history-print';
+import { PurchaseHistoryPrint } from './purchase-history-print';
+import { PurchaseReceiptPrint } from './purchase-receipt';
 import { PURCHASE_STATUS_LABELS, type SuppliersListKey } from './suppliers-list-state';
 
 const PURCHASE_ORDER = ['id', 'purchaseDate', 'total', 'supplierName'] as const;
@@ -141,8 +141,8 @@ export function PurchaseHistorySection({
 }) {
   const { values, page } = list;
   const [viewing, setViewing] = useState<Purchase | null>(null);
-  const [printing, setPrinting] = useState<PrintableReport>();
-  const finishPrinting = useCallback(() => setPrinting(undefined), []);
+  const [printing, setPrinting] = useState<Purchase | null>(null);
+  const finishPrinting = useCallback(() => setPrinting(null), []);
   const status = values.status in PURCHASE_STATUS_LABELS ? values.status : '';
   const supplierId = /^\d+$/.test(values.supplier) ? values.supplier : '';
   const dir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
@@ -177,7 +177,7 @@ export function PurchaseHistorySection({
       ? [{ label: 'إنشاء تصحيح', icon: FilePenLine, separated: true, disabled: commandPending, onSelect: () => beginCorrection(purchase) }]
       : [];
   const actions = (purchase: Purchase): RowMenuItem[] => [
-    { label: 'طباعة الفاتورة', icon: Printer, disabled: printing !== undefined, onSelect: () => setPrinting(purchaseInvoiceSheet(purchase)) },
+    { label: 'طباعة الفاتورة', icon: Printer, disabled: printing !== null, onSelect: () => setPrinting(purchase) },
     ...editActions(purchase),
   ];
   const linesSummary = (purchase: Purchase) => purchase.lines.map((line) => `${line.productNameSnapshot} × ${line.quantity}`).join('، ');
@@ -284,7 +284,7 @@ export function PurchaseHistorySection({
       </Card>
 
       {viewing ? <PurchaseDetails purchase={viewing} actions={actions(viewing)} onClose={() => setViewing(null)} /> : null}
-      {printing ? <PrintSheet report={printing} onPrinted={finishPrinting} /> : null}
+      {printing ? <PurchaseReceiptPrint purchase={printing} onPrinted={finishPrinting} /> : null}
 
       {cancelling ? <Modal
         title={`إلغاء المشتريات #${cancelling.id}`}

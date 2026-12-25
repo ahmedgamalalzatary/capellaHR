@@ -22,15 +22,16 @@ export function SaleDefaultEmployeeStep({
   setLines: (update: (current: Line[]) => Line[]) => void;
 }) {
   return (
-    <Card className="shadow-card">
-      <CardHeader><CardTitle>الموظف الافتراضي</CardTitle></CardHeader>
-      <CardContent className="p-5">
-        <p className="mb-3 text-sm text-muted">
+    <Card className="shadow-card lg:shrink-0">
+      <CardHeader className="lg:px-4 lg:py-2.5"><CardTitle>الموظف الافتراضي</CardTitle></CardHeader>
+      <CardContent className="p-5 lg:p-3">
+        <p className="mb-3 text-sm text-muted lg:mb-2 lg:text-xs">
           يُسند تلقائيًا للبنود التي لم يُحدد لها موظف، ويمكن تغيير موظف كل بند من قائمته.
         </p>
         <PresentEmployeePicker
           selected={employee}
           pinnedEmployeeCodes={PINNED_EMPLOYEE_CODES}
+          compact
           onSelect={(next) => {
             setEmployee(next);
             // Fills the lines nobody has been assigned to yet; a line

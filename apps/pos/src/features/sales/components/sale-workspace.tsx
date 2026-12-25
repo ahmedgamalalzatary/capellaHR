@@ -33,7 +33,7 @@ import { removeOfflineSale, type OfflineSaleQueueItem } from '../offline-sale-qu
 import { removeSaleDraft } from '../sale-draft-storage';
 import { DiscardPendingSaleModal } from './discard-pending-sale-modal';
 import { SaleAdjustmentsStep } from './sale-adjustments-step';
-import { SaleBasketStep } from './sale-basket-step';
+import { SaleCatalogStep, SaleLinesStep } from './sale-basket-step';
 import { SaleClientStep } from './sale-client-step';
 import { SaleCompletedCard } from './sale-completed-card';
 import { SaleDefaultEmployeeStep } from './sale-default-employee-step';
@@ -367,13 +367,18 @@ export function SaleWorkspace({
   }
 
   return (
-    <section className="space-y-5">
-      <PageHeader
-        title="بيع جديد"
-        description="ابحث عن العميل، أضف البنود، ثم ادفع."
-      />
-
-      {tabs}
+    // On a wide till the whole sale fits the screen: the page never scrolls, and
+    // each panel scrolls inside itself when its list is long. Header 3.5rem plus
+    // the page's 1.5rem top and bottom padding leave 100dvh - 6.5rem.
+    <section className="space-y-5 lg:flex lg:h-[calc(100dvh-6.5rem)] lg:flex-col lg:gap-3 lg:space-y-0">
+      <div className="lg:flex lg:shrink-0 lg:items-center lg:gap-6">
+        <PageHeader
+          title="بيع جديد"
+          description="ابحث عن العميل، أضف البنود، ثم ادفع."
+          className="lg:shrink-0 lg:[&_h1]:text-xl lg:[&_p]:text-xs"
+        />
+        <div className="mt-5 min-w-0 lg:mt-0 lg:flex-1">{tabs}</div>
+      </div>
 
       <SaleDraftNotices
         offeredDraft={offeredDraft}
@@ -414,11 +419,11 @@ export function SaleWorkspace({
 
       <fieldset
         disabled={Boolean(pendingInput)}
-        className="m-0 min-w-0 border-0 p-0"
+        className="m-0 min-w-0 border-0 p-0 lg:min-h-0 lg:flex-1"
       >
         <legend className="sr-only">تفاصيل البيع</legend>
-        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)]">
-          <div className="min-w-0 space-y-4">
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_minmax(20rem,24rem)] lg:h-full lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)_minmax(17rem,20rem)] lg:items-stretch lg:gap-3">
+          <div className="scroll-thin min-w-0 space-y-4 lg:flex lg:min-h-0 lg:flex-col lg:gap-3 lg:space-y-0 lg:overflow-y-auto">
             <SaleClientStep
               {...(branchId === undefined ? {} : { branchId })}
               client={client}
@@ -434,10 +439,17 @@ export function SaleWorkspace({
               />
             ) : null}
 
-            <SaleBasketStep
+            <SaleLinesStep
+              {...(branchId === undefined ? {} : { branchId })}
+              lines={lines}
+              setLines={setLines}
+            />
+          </div>
+
+          <div className="min-w-0 md:col-start-1 lg:col-start-auto lg:min-h-0">
+            <SaleCatalogStep
               {...(branchId === undefined ? {} : { branchId })}
               employee={employee}
-              lines={lines}
               setLines={setLines}
               hasServices={hasServices}
               hasProducts={hasProducts}
@@ -446,7 +458,7 @@ export function SaleWorkspace({
             />
           </div>
 
-          <div className="scroll-thin min-w-0 space-y-4 md:sticky md:top-20 md:max-h-[calc(100dvh-6rem)] md:overflow-y-auto">
+          <div className="scroll-thin min-w-0 space-y-4 md:sticky md:top-20 md:col-start-2 md:row-span-2 md:row-start-1 md:max-h-[calc(100dvh-6rem)] md:overflow-y-auto lg:static lg:col-start-auto lg:row-span-1 lg:row-start-auto lg:max-h-none lg:min-h-0 lg:space-y-3">
             <SaleAdjustmentsStep
               discountKind={discountKind}
               discountValue={discountValue}

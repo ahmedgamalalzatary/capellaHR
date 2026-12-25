@@ -165,3 +165,37 @@ describe('PresentEmployeePicker', () => {
     expect(await screen.findByRole('button', { name: /ندى سمير/ })).toBeDefined();
   });
 });
+
+describe('PresentEmployeePicker in compact mode', () => {
+  const renderCompact = (selected: AssignableEmployee | null = null, onSelect = vi.fn()) => {
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <PresentEmployeePicker compact selected={selected} onSelect={onSelect} branchId={1} pinnedEmployeeCodes={[43]} />
+      </QueryClientProvider>,
+    );
+    return onSelect;
+  };
+
+  test('picks the employee from one dropdown, pinned employees first', async () => {
+    const onSelect = renderCompact();
+    const select = await screen.findByRole('combobox', { name: 'الموظف المسجل حضوره' }) as HTMLSelectElement;
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      'اختر الموظف', 'هبة علي (43)', 'ندى سمير (42)',
+    ]);
+    fireEvent.change(select, { target: { value: '7' } });
+    expect(onSelect).toHaveBeenCalledWith(nada);
+  });
+
+  test('shows the chosen employee as the dropdown value', async () => {
+    renderCompact(heba);
+    const select = await screen.findByRole('combobox', { name: 'الموظف المسجل حضوره' }) as HTMLSelectElement;
+    await waitFor(() => expect(select.value).toBe('8'));
+  });
+
+  test('says in one line that nobody is checked in', async () => {
+    mocks.listAssignableEmployees.mockResolvedValue([]);
+    renderCompact();
+    expect(await screen.findByText('لا يوجد موظف مسجل حضورًا في الفرع الآن')).toBeDefined();
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+});

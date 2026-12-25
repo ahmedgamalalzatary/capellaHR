@@ -99,14 +99,23 @@ describe('SuppliersPurchasesView', () => {
     await purchaseAction('طباعة الفاتورة');
     await waitFor(() => expect(print).toHaveBeenCalledOnce());
     expect(mocks.listPurchases).toHaveBeenCalledTimes(1);
-    const sheet = document.querySelector('#print-root')!;
-    expect(sheet.textContent).toContain('فاتورة مشتريات #9');
-    expect(sheet.textContent).toContain('مورد النيل');
-    expect(sheet.textContent).toContain('شامبو');
-    expect(sheet.textContent).toContain('12.50');
-    expect(sheet.textContent).toContain('25.00');
-    fireEvent(window, new Event('afterprint'));
+    // The sales receipt's paper and shape, not an A4 report sheet.
     expect(document.querySelector('#print-root')).toBeNull();
+    const slip = document.querySelector('[data-sale-print-root] [data-purchase-receipt]')!;
+    expect(slip).not.toBeNull();
+    expect(document.querySelector('[data-sale-print-root] style')!.textContent).toContain('@page');
+    const text = slip.textContent!;
+    expect(text).toContain('فاتورة مشتريات');
+    expect(text).toContain('#9');
+    expect(text).toContain('مورد النيل');
+    expect(text).toContain('شامبو');
+    expect(text).toContain('12.50');
+    expect(text).toContain('25.00');
+    expect(text).toContain('إجمالي الفاتورة');
+    // A supplier slip carries no customer footer.
+    expect(text).not.toContain('شكرًا لزيارتكم');
+    fireEvent(window, new Event('afterprint'));
+    await waitFor(() => expect(document.querySelector('[data-sale-print-root]')).toBeNull());
   });
   it('requires purchase batch expiry and warns without blocking an expired batch', async () => {
     renderView();

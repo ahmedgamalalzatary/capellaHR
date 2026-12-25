@@ -79,7 +79,8 @@ export function ClientPicker({
 
   return (
     <div className="space-y-3">
-      <div className="relative">
+      <div className="flex items-center gap-2">
+      <div className="relative min-w-0 flex-1">
         <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted" aria-hidden />
         <Input
           aria-label="ابحث عن العميل برقم الهاتف أو الاسم"
@@ -91,11 +92,12 @@ export function ClientPicker({
       </div>
 
       {!creating ? (
-        <Button variant="secondary" size="sm" onClick={() => setCreating(true)}>
+        <Button variant="secondary" size="sm" className="shrink-0" onClick={() => setCreating(true)}>
           <UserPlus className="size-4" aria-hidden />
           إضافة عميل جديد
         </Button>
       ) : null}
+      </div>
 
       {creating ? (
         <ClientForm
@@ -107,7 +109,7 @@ export function ClientPicker({
       ) : null}
 
       {!enabled ? (
-        <p className="px-1 text-sm text-muted">
+        <p className="px-1 text-xs text-muted">
           اكتب حرفًا أو رقمًا للبحث.
         </p>
       ) : clientsQuery.isPending ? (

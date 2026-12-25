@@ -15,9 +15,9 @@ export function SaleClientStep({
   selectClient: (next: Client | null) => void;
 }) {
   return (
-    <Card className="shadow-card">
-      <CardHeader><CardTitle>العميل</CardTitle></CardHeader>
-      <CardContent className="p-5">
+    <Card className="shadow-card lg:shrink-0">
+      <CardHeader className="lg:px-4 lg:py-2.5"><CardTitle>العميل</CardTitle></CardHeader>
+      <CardContent className="p-5 lg:p-3">
         <ClientPicker selected={client} onSelect={selectClient} {...(branchId === undefined ? {} : { branchId })} />
       </CardContent>
     </Card>

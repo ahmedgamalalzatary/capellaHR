@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Check, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { Button, Card, EmptyState, cn } from '@capella/ui';
+import { Button, Card, EmptyState, Select, cn } from '@capella/ui';
 
 import { LoadingState } from '@/components/feedback/loading-state';
 import { Notice } from '@/components/feedback/notice';
@@ -33,6 +33,7 @@ export function PresentEmployeePicker({
   branchId,
   forAdminReassignment = false,
   pinnedEmployeeCodes = [],
+  compact = false,
 }: {
   selected?: AssignableEmployee | null;
   onSelect: (employee: AssignableEmployee | null) => void;
@@ -40,6 +41,8 @@ export function PresentEmployeePicker({
   forAdminReassignment?: boolean;
   /** Shown before everyone else, whenever they are in the list. */
   pinnedEmployeeCodes?: readonly number[];
+  /** One dropdown instead of a list, and a one-line empty notice: for the one-screen sale. */
+  compact?: boolean;
 }) {
   const presentQuery = useQuery({
     queryKey: forAdminReassignment
@@ -67,19 +70,21 @@ export function PresentEmployeePicker({
   }, [staleSelection, onSelect]);
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-medium">{forAdminReassignment ? 'موظف الفرع' : 'الموظف المسجل حضوره'}</p>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void presentQuery.refetch()}
-          disabled={presentQuery.isFetching}
-        >
-          <RefreshCw className="size-4" aria-hidden />
-          تحديث
-        </Button>
-      </div>
+    <div className={cn('space-y-3', compact && 'space-y-2')}>
+      {compact && (items?.length ?? 0) > 0 ? null : (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-sm font-medium">{forAdminReassignment ? 'موظف الفرع' : 'الموظف المسجل حضوره'}</p>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void presentQuery.refetch()}
+            disabled={presentQuery.isFetching}
+          >
+            <RefreshCw className="size-4" aria-hidden />
+            تحديث
+          </Button>
+        </div>
+      )}
 
       {staleNotice ? (
         <Notice tone="warning">{forAdminReassignment ? 'الموظف المحدد لم يعد متاحًا في هذا الفرع، اختر موظفًا آخر.' : STALE_SELECTION_MESSAGE}</Notice>
@@ -97,6 +102,37 @@ export function PresentEmployeePicker({
             </Button>
           }
         />
+      ) : compact && items && items.length > 0 ? (
+        <div className="flex items-center gap-2">
+          <Select
+            aria-label={forAdminReassignment ? 'موظف الفرع' : 'الموظف المسجل حضوره'}
+            className="min-w-0 flex-1"
+            value={selected && !staleNotice ? String(selected.id) : ''}
+            onChange={(event) => {
+              setStaleNotice(false);
+              onSelect(items.find(({ id }) => String(id) === event.target.value) ?? null);
+            }}
+          >
+            <option value="">اختر الموظف</option>
+            {items.map((employee) => (
+              <option key={employee.id} value={employee.id}>{`${employee.fullName} (${employee.employeeCode})`}</option>
+            ))}
+          </Select>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label="تحديث قائمة الموظفين"
+            onClick={() => void presentQuery.refetch()}
+            disabled={presentQuery.isFetching}
+          >
+            <RefreshCw className="size-4" aria-hidden />
+          </Button>
+        </div>
+      ) : (items?.length ?? 0) === 0 && compact ? (
+        <Notice tone="warning" className="text-xs">
+          <p className="font-medium">{forAdminReassignment ? 'لا يوجد موظفون نشطون في هذا الفرع' : 'لا يوجد موظف مسجل حضورًا في الفرع الآن'}</p>
+          <p>{forAdminReassignment ? 'أضف موظفًا نشطًا إلى الفرع أولًا.' : 'لا يمكن إسناد الفاتورة إلا لموظف مسجل حضوره، سجّل حضوره أولًا.'}</p>
+        </Notice>
       ) : (items?.length ?? 0) === 0 ? (
         <EmptyState
           title={forAdminReassignment ? 'لا يوجد موظفون نشطون في هذا الفرع' : 'لا يوجد موظف مسجل حضورًا في الفرع الآن'}

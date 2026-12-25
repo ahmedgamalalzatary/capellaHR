@@ -10,7 +10,8 @@ import { useBarcodeScanner } from '@/lib/barcode/use-barcode-scanner';
 import { listSellableProducts, lookupProductByBarcode, type ProductSaleItem } from '../api/products-api';
 import { productQueryKeys } from '../query-keys';
 
-export function ProductPicker({ branchId, onSelect, onAvailabilityChange }: { branchId?: number; onSelect: (product: ProductSaleItem) => void; onAvailabilityChange?: (available: boolean) => void }) {
+/** `fill`: on a wide till the results grow to fill the picker's height instead of a fixed box. */
+export function ProductPicker({ branchId, onSelect, onAvailabilityChange, fill = false }: { branchId?: number; onSelect: (product: ProductSaleItem) => void; onAvailabilityChange?: (available: boolean) => void; fill?: boolean }) {
   const [search, setSearch] = useState('');
   const trimmed = search.trim();
   const result = useInfiniteQuery({
@@ -50,7 +51,7 @@ export function ProductPicker({ branchId, onSelect, onAvailabilityChange }: { br
   useBarcodeScanner({ onScan: (code) => void onScan(code) });
 
   return (
-    <div className="space-y-3">
+    <div className={fill ? 'space-y-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:gap-2 lg:space-y-0' : 'space-y-3'}>
       <div className="relative">
         <Search className="pointer-events-none absolute inset-y-0 start-3 my-auto size-4 text-muted" aria-hidden />
         <Input aria-label="بحث عن منتج" placeholder="اسم المنتج" className="ps-9" value={search} onChange={(event) => setSearch(event.target.value)} />
@@ -65,7 +66,7 @@ export function ProductPicker({ branchId, onSelect, onAvailabilityChange }: { br
       ) : !items.length ? (
         <EmptyState title="لا توجد منتجات متاحة" />
       ) : (
-        <Card className="scroll-thin max-h-96 overflow-y-auto p-3 shadow-card">
+        <Card className={fill ? 'scroll-thin max-h-96 overflow-y-auto p-3 shadow-card lg:max-h-none lg:min-h-0 lg:flex-1 lg:p-2 lg:[&_ul]:gap-2 lg:[&_li>button]:min-h-0 lg:[&_li>button]:gap-1.5 lg:[&_li>button]:p-2.5' : 'scroll-thin max-h-96 overflow-y-auto p-3 shadow-card'}>
           <ul className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2.5">
             {items.map((product) => (
               <li key={product.id}>

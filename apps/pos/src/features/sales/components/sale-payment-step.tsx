@@ -55,9 +55,9 @@ export function SalePaymentStep({
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('cash');
   const entered = paymentMethods.filter(({ method }) => payments[method]);
   return (
-    <Card className="shadow-card">
-      <CardHeader><CardTitle>الدفع</CardTitle></CardHeader>
-      <CardContent className="space-y-4 p-5">
+    <Card className="shadow-card lg:shrink-0">
+      <CardHeader className="lg:px-4 lg:py-2.5"><CardTitle>الدفع</CardTitle></CardHeader>
+      <CardContent className="space-y-4 p-5 lg:space-y-2.5 lg:p-3">
         {quotePending && hasLines ? (
           <LoadingState label="جارٍ حساب الإجمالي من الخادم…" className="justify-start p-0" />
         ) : null}
@@ -80,7 +80,7 @@ export function SalePaymentStep({
           </div>
         ) : null}
         {quoteData ? (
-          <dl className="space-y-1.5 rounded-control border border-line bg-surface/50 p-3 text-sm">
+          <dl className="space-y-1.5 rounded-control border border-line bg-surface/50 p-3 text-sm lg:space-y-1 lg:p-2.5">
             <div className="flex items-center justify-between gap-3">
               <dt className="text-muted">المجموع الفرعي</dt>
               <dd className="tabular">{quoteData.totals.subtotal} ج.م</dd>
@@ -106,8 +106,8 @@ export function SalePaymentStep({
           </dl>
         ) : null}
         {bookingRefund}
-        <div className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="space-y-3 lg:space-y-2">
+          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:gap-2">
             <div className="space-y-1.5">
               <Label htmlFor="sale-payment-method">طريقة الدفع</Label>
               <Select
@@ -168,7 +168,7 @@ export function SalePaymentStep({
           </p>
         ) : null}
         {!ready && blockers.length > 0 ? (
-          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1.5 rounded-control bg-surface px-3 py-2.5 text-sm text-muted">
+          <ul aria-label="ما ينقص لإتمام البيع" className="space-y-1.5 rounded-control bg-surface px-3 py-2.5 text-sm text-muted lg:space-y-1 lg:py-2 lg:text-xs">
             {blockers.map((item) => (
               <li key={item} className="flex items-center gap-2">
                 <CircleAlert className="size-4 shrink-0 text-warning" aria-hidden />
@@ -177,9 +177,12 @@ export function SalePaymentStep({
             ))}
           </ul>
         ) : null}
-        <Button size="lg" className="w-full" disabled={!ready} onClick={onSubmit}>
-          مراجعة وإتمام البيع + طباعة
-        </Button>
+        {/* Pinned to the bottom of the payment column, so it is always on screen. */}
+        <div className="lg:sticky lg:bottom-0 lg:-mx-3 lg:-mb-3 lg:rounded-b-card lg:border-t lg:border-line lg:bg-paper lg:p-3">
+          <Button size="lg" className="w-full" disabled={!ready} onClick={onSubmit}>
+            مراجعة وإتمام البيع + طباعة
+          </Button>
+        </div>
       </CardContent>
     </Card>
   );
