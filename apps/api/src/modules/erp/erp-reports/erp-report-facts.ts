@@ -9,6 +9,7 @@ import {
   bookingsFacts,
   expenseFacts,
   profitFacts,
+  profitLossFacts,
   purchaseFacts,
   serviceCompletionFacts,
   serviceExceptionFacts,
@@ -55,6 +56,7 @@ export const factsFor = (
     case 'erp-stock': return stockFacts(filters);
     case 'erp-expiry-data': return expiryFacts(filters);
     case 'erp-profit': return profitFacts(filters);
+    case 'erp-profit-loss': return profitLossFacts(filters);
     case 'erp-client-history': return clientFacts(filters);
     case 'erp-receivables': return receivableFacts(filters);
     case 'erp-service-queue': return serviceQueueFacts(filters);
@@ -109,6 +111,7 @@ export const summaryProjection = (reportType: ErpReportType): SQL => {
     case 'erp-expiry-data': return sql`COUNT(*) totalRecords, ${sum('availableQuantity', 'totalAvailableQuantity')},
       SUM(expiryStatus = 'expired') expiredBatches, SUM(expiryStatus = 'soon') expiringSoonBatches, SUM(expiryStatus = 'unknown') unknownExpiryBatches`;
     case 'erp-profit': return sql`COUNT(*) totalRecords, ${sum('revenue', 'totalRevenue')}, ${sum('cost', 'totalCost')}, ${sum('profit', 'totalProfit')}`;
+    case 'erp-profit-loss': return sql`COUNT(*) totalRecords, ${sum('sales', 'totalNetSales')}, ${sum('purchases', 'totalNetPurchases')}, ${sum('expenses', 'totalNetExpenses')}, ${sum('net', 'totalNetProfit')}`;
     case 'erp-client-history': return sql`COUNT(*) totalRecords, ${sum('amount', 'totalNetSales')}`;
     case 'erp-receivables': return sql`COUNT(*) totalRecords, ${sum('balanceDue', 'totalBalanceDue')}`;
     case 'erp-service-queue': return sql`COUNT(*) totalRecords`;

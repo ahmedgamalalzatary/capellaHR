@@ -1,9 +1,9 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Trash2, Wallet, X } from 'lucide-react';
+import { CalendarClock, CalendarPlus, ChevronLeft, ChevronRight, Printer, Trash2, Wallet, X } from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 import {
   Badge,
@@ -30,6 +30,7 @@ import { Notice } from '@/components/feedback/notice';
 import type { BookingRefundInput, PaymentMethod } from '@capella/contracts';
 
 import { useCanEdit, useSession } from '@/features/auth';
+import { PrintSheet, type PrintableReport } from '@/features/erp-reports';
 import { cashierSessionQueryKeys, getCurrentCashierSession } from '@/features/cashier-sessions';
 import { ApiError } from '@/lib/api/client';
 import { invalidateErpCaches } from '@/lib/erp-cache';
@@ -40,6 +41,7 @@ import {
   deleteBooking,
   listBookingEmployeeOptions,
   listBookings,
+  listBookingsPage,
   recordBookingPayment,
   quoteBookingCancellation,
   rescheduleBooking,
@@ -47,12 +49,13 @@ import {
   updateBookingStatus,
   type BookingDto,
 } from '../api/bookings-api';
+import { bookingsPrintSheet } from '../booking-print';
 import { bookingDiscountLabel, canCancelBookingService, excessAfterCancelling } from '../booking-money';
 import { isOverdueBooked, orderBookingsForDiary } from '../order-bookings';
 import { BOOKINGS_PAGE_DEFAULTS, bookingDay, bookingStatusLabel, bookingStatusTone } from '../booking-labels';
 import { bookingQueryKeys } from '../query-keys';
 import { BookingForm } from './booking-form';
-import { BookingsListPanel } from './bookings-list-panel';
+import { BookingsListPanel, bookingsListFilters } from './bookings-list-panel';
 import { BookingPaymentDialog, BookingRefundConfirm, RescheduleDialog } from './booking-money-dialogs';
 
 const moveDate = (date: string, days: number) => {
@@ -106,6 +109,8 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
   const [paying, setPaying] = useState<number | null>(null);
   const [moving, setMoving] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<BookingDto | null>(null);
+  const [sheet, setSheet] = useState<PrintableReport>();
+  const closeSheet = useCallback(() => setSheet(undefined), []);
 
   const diary = useQuery({
     queryKey: bookingQueryKeys.day(date, branchId),
@@ -212,6 +217,31 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
       notifyError(cause, message);
     },
   });
+  // The all-bookings print holds every matching booking, not only the page on screen.
+  const printAll = useMutation({
+    mutationFn: async () => {
+      const { params } = bookingsListFilters(list.values, branchId);
+      const first = await listBookingsPage({ ...params, page: 1, pageSize: 100 });
+      const items = [...first.items];
+      for (let page = 2; page <= first.meta.totalPages; page += 1) {
+        items.push(...(await listBookingsPage({ ...params, page, pageSize: 100 })).items);
+      }
+      return items;
+    },
+    onSuccess: (items) => {
+      const { from, to } = list.values;
+      const status = bookingsListFilters(list.values, branchId).status;
+      setSheet(bookingsPrintSheet('كل الحجوزات', [
+        from || to ? [from, to].filter(Boolean).join(' — ') : 'كل التواريخ',
+        status ? bookingStatusLabel[status] : '',
+        list.values.q.trim() ? `بحث: ${list.values.q.trim()}` : '',
+      ].filter(Boolean).join(' • '), items));
+    },
+    onError: (cause: unknown) => notifyError(cause, 'تعذر تجهيز الطباعة.'),
+  });
+  const printDay = () => setSheet(bookingsPrintSheet(
+    `دفتر المواعيد — ${dayHeading(date)}`, `${orderedBookings.length} حجز`, orderedBookings,
+  ));
   // A booking opened from the all-bookings list is brought into view once its day has loaded.
   useEffect(() => {
     if (highlightId === null || view !== 'day' || !diary.data) return;
@@ -240,6 +270,7 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
       description="مواعيد الفرع يومًا بيوم، وكل الحجوزات للبحث عن أي موعد."
       {...(canEdit ? { actions: <Button disabled={actor?.type === 'admin' && branchId === undefined} onClick={() => setCreating(true)}><CalendarPlus className="size-4" />حجز جديد</Button> } : {})}
     />
+    <div className="flex flex-wrap items-center justify-between gap-3">
     <div role="tablist" aria-label="عرض الحجوزات" className="inline-flex gap-1 rounded-control border border-line bg-paper p-1">
       {([['day', 'دفتر اليوم'], ['all', 'كل الحجوزات']] as const).map(([key, label]) => (
         <button
@@ -257,6 +288,18 @@ export function BookingsView({ initialDate }: { initialDate: string }) {
         </button>
       ))}
     </div>
+    {branchReady ? (
+      <Button
+        variant="secondary"
+        disabled={view === 'all' ? printAll.isPending : !orderedBookings.length}
+        onClick={() => { if (view === 'all') printAll.mutate(); else printDay(); }}
+      >
+        <Printer className="size-4" aria-hidden />
+        {printAll.isPending ? 'جارٍ تجهيز الطباعة…' : 'طباعة'}
+      </Button>
+    ) : null}
+    </div>
+    {sheet ? <PrintSheet report={sheet} onPrinted={closeSheet} /> : null}
     {error ? <Notice tone="danger">{error}</Notice> : null}
     {shift.isError ? (
       // Not the same as "no open shift": paying and refunding stay off until the

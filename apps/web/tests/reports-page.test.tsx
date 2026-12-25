@@ -168,6 +168,32 @@ describe('ReportsView', () => {
     expect(mocks.viewReport).toHaveBeenCalledWith('branches', expect.objectContaining({ page: 1 }));
   });
 
+  test('explains each report in one line under the picker', async () => {
+    renderView();
+    await screen.findByText('فرع المعادى');
+    expect(screen.getByText(/كل فرع وموقعه/)).toBeDefined();
+
+    chooseReport('advances');
+    expect(await screen.findByText(/كل سلفة: لمن، وقيمتها/)).toBeDefined();
+    expect(screen.queryByText(/كل فرع وموقعه/)).toBeNull();
+  });
+
+  test('names the recovered and remaining advance totals', async () => {
+    mocks.viewReport.mockResolvedValue({
+      snapshot: {
+        reportType: 'advances', title: 'تقرير السلف', generatedAt: '2026-07-19T10:00:00.000Z',
+        columns: [{ key: 'id', label: 'الرقم' }, { key: 'status', label: 'الحالة' }],
+        rows: [{ id: 4, employeeId: 7, status: 'جارية' }],
+        summary: { totalRecords: 1, totalAmount: '80.00', totalPaid: '40.00', totalRemaining: '40.00' },
+      },
+      meta: { ...meta, total: 1 },
+    });
+    renderView();
+    chooseReport('advances');
+    expect(await screen.findByText('إجمالي المسدد (ج.م)')).toBeDefined();
+    expect(screen.getByText('إجمالي المتبقي (ج.م)')).toBeDefined();
+  });
+
   test('choosing another report requests that type', async () => {
     renderView();
     await screen.findByText('فرع المعادى');

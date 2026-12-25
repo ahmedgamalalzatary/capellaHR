@@ -7,7 +7,9 @@ import {
   commissionLedgerEntries,
   employees,
   erpCategories,
+  erpExpenses,
   erpProducts,
+  erpPurchases,
   erpProductStocks,
   erpStockBatchBalances,
   erpStockBatches,
@@ -16,6 +18,7 @@ import {
   erpStockTransfers,
   erpServiceCommissionOverrides,
   erpServices,
+  erpSuppliers,
   invoiceLines,
   invoices,
   invoiceReversals,
@@ -191,6 +194,80 @@ beforeAll(async () => {
 afterAll(async () => { await closeMysqlIntegrationDatabase(database); }, 30_000);
 
 describe('ERP reports MySQL reader', () => {
+  // First, so it sees only the shared fixture: in August a 200 service and a 50
+  // product sold under a 10% discount (180 + 45), refunded product in September.
+  it('weighs each branch\'s sales against its supplier purchases and expenses', async () => {
+    const supplierId = Number((await database.insert(erpSuppliers).values({
+      branchId, name: 'مورد الأرباح', nameNormalized: 'profit-loss-supplier',
+      createdAt: soldAt, updatedAt: soldAt,
+    }))[0].insertId);
+    const purchase = (values: Partial<typeof erpPurchases.$inferInsert>) => ({
+      branchId, supplierId, supplierNameSnapshot: 'مورد الأرباح',
+      idempotencyKey: crypto.randomUUID(), idempotencyFingerprint: 'f'.repeat(64),
+      purchaseDate: '2026-08-20', total: '120.00', status: 'posted' as const,
+      actingAccountId: adminId, createdAt: soldAt, ...values,
+    });
+    await database.insert(erpPurchases).values([
+      purchase({}),
+      // Bought and cancelled in the same month: nets to nothing.
+      purchase({
+        purchaseDate: '2026-08-05', total: '40.00', status: 'cancelled',
+        cancelledAt: new Date('2026-08-25T09:00:00.000Z'), cancelledByAccountId: adminId,
+        cancellationReason: 'إلغاء تجربة الأرباح',
+      }),
+      // Still being posted: not bought yet.
+      purchase({ total: '999.00', status: 'posting' }),
+    ]);
+    await database.insert(erpExpenses).values([
+      { branchId, name: 'إيجار', amount: '60.00', expenseDate: '2026-08-15', actingAccountId: adminId, createdAt: soldAt },
+      { branchId, name: 'كهرباء', amount: '40.00', expenseDate: '2026-08-16', actingAccountId: adminId, createdAt: soldAt },
+    ]);
+    const reader = createErpReportsModule(database).reader;
+    const read = (filters: Parameters<typeof reader.read>[1]) => reader.read(
+      'erp-profit-loss', filters, { mode: 'all' }, { page: 1, pageSize: 20 }, reversedAt,
+    );
+    const august = { branchId, dateFrom: '2026-08-01', dateTo: '2026-08-31' };
+
+    await expect(read(august)).resolves.toMatchObject({
+      kind: 'success', total: 1,
+      snapshot: {
+        rows: [{
+          id: branchId, branchName: 'فرع تقارير ERP', sales: '225.00',
+          purchases: '120.00', expenses: '100.00', net: '5.00', result: 'ربح',
+        }],
+        summary: {
+          totalRecords: 1, totalNetSales: '225.00', totalNetPurchases: '120.00',
+          totalNetExpenses: '100.00', totalNetProfit: '5.00',
+        },
+      },
+    });
+    await expect(read({ ...august, salesScope: 'products' })).resolves.toMatchObject({
+      snapshot: { rows: [expect.objectContaining({ sales: '45.00', net: '-175.00', result: 'خسارة' })] },
+    });
+    await expect(read({ ...august, salesScope: 'services' })).resolves.toMatchObject({
+      snapshot: { rows: [expect.objectContaining({ sales: '180.00', net: '-40.00', result: 'خسارة' })] },
+    });
+    // The refund comes off the month it was handed back in.
+    await expect(read({ branchId, dateFrom: '2026-09-01', dateTo: '2026-09-30' })).resolves.toMatchObject({
+      snapshot: { rows: [expect.objectContaining({
+        sales: '-45.00', purchases: '0.00', expenses: '0.00', net: '-45.00', result: 'خسارة',
+      })] },
+    });
+    // Trade between branches is not a sale: July holds only the 50 product.
+    await expect(read({ branchId, dateFrom: '2026-07-01', dateTo: '2026-07-31' })).resolves.toMatchObject({
+      snapshot: { rows: [expect.objectContaining({ sales: '50.00', net: '50.00' })] },
+    });
+    // Every branch has a row, even one that did nothing in the period.
+    const all = await read({ dateFrom: '2026-08-01', dateTo: '2026-08-31' });
+    expect(all).toMatchObject({ kind: 'success', snapshot: { rows: expect.arrayContaining([
+      expect.objectContaining({ id: otherBranchId, sales: '0.00', net: '0.00', result: 'تعادل' }),
+      expect.objectContaining({ id: branchId, net: '5.00' }),
+    ]) } });
+    await expect(read({ dateFrom: '2026-08-01', dateTo: '2026-08-31', search: 'فرع آخر' })).resolves.toMatchObject({
+      total: 1, snapshot: { rows: [expect.objectContaining({ id: otherBranchId })] },
+    });
+  });
+
   it('reports individual transfer lines and filtered combined totals', async () => {
     const destinationProductId = Number((await database.insert(erpProducts).values({
       branchId: otherBranchId, name: originalProductName, nameNormalized: 'transfer-destination-product',

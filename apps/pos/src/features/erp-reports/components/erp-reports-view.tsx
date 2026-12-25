@@ -81,6 +81,7 @@ const tabLabels: Record<ErpTabReportType, string> = {
   'erp-expiry-data': 'بيانات الصلاحية',
   'erp-stock': 'تقرير المخزون',
   'erp-profit': 'تقرير الأرباح',
+  'erp-profit-loss': 'تقرير الأرباح والخسائر',
   'erp-client-history': 'تقرير سجل العملاء',
   'erp-receivables': 'الدفعات الجزئية',
   'erp-service-queue': 'تقرير أرقام أدوار الخدمات',
@@ -90,6 +91,45 @@ const tabLabels: Record<ErpTabReportType, string> = {
   'erp-service-exceptions': 'الخدمات المتأخرة',
   'erp-bookings': 'تقرير الحجوزات',
 };
+
+/** One line under the picker saying what the report counts. */
+const reportNotes: Record<ErpTabReportType, string> = {
+  'erp-sales': 'كل فاتورة بيع في الفترة بقيمتها قبل الخصم وبعده، مع العميل والموظف.',
+  'erp-payment-methods': 'كل مبلغ دُفع أو رُدّ في الفترة، مقسّماً حسب طريقة الدفع.',
+  'erp-services': 'الخدمات المباعة والمرتجعة وإيرادها بعد الخصم، مع صف مجمّع لكل خدمة.',
+  'erp-products': 'المنتجات المباعة والمرتجعة وإيرادها بعد الخصم، مع صف مجمّع لكل منتج.',
+  'erp-employees': 'لكل موظف: عدد الفواتير والخدمات والمنتجات وصافي ما باعه.',
+  'erp-commissions': 'عمولات كل موظف المكتسبة، وما عُكس منها بالمرتجعات، وصافي المستحق.',
+  'erp-discounts': 'الخصومات الممنوحة على الفواتير، بنسبة أو بقيمة ثابتة.',
+  'erp-refunds': 'الأصناف المرتجعة: من أي فاتورة وبأي مبلغ ولماذا ومن نفّذ.',
+  'erp-voids': 'الفواتير الملغاة بالكامل ومبالغها وسبب الإلغاء.',
+  'erp-expenses': 'مصروفات الفرع في الفترة، وتظهر التصحيحات بالسالب.',
+  'erp-purchases': 'فواتير الشراء من الموردين، ويظهر إلغاء الشراء بالسالب.',
+  'erp-transfers': 'المنتجات المحوّلة بين الفروع بكمياتها وتكلفتها.',
+  'erp-expiry-data': 'دفعات المنتجات وتواريخ صلاحيتها والكمية المتبقية في كل دفعة.',
+  'erp-stock': 'الكمية المتاحة الآن من كل منتج وقيمتها بآخر سعر شراء.',
+  'erp-profit': 'ربح كل منتج مباع: الإيراد بعد الخصم ناقص تكلفة الشراء.',
+  'erp-profit-loss': 'لكل فرع: ما باعه بسعر البيع بعد الخصم والمرتجعات، ناقص مشتريات الموردين والمصروفات، فيظهر الربح أو الخسارة.',
+  'erp-client-history': 'كل ما اشتراه أو استرده كل عميل في الفترة.',
+  'erp-receivables': 'فواتير لم تُدفع بالكامل والمبلغ الباقي على العميل.',
+  'erp-service-queue': 'أرقام الأدوار الصادرة لكل خدمة وحالة كل دور.',
+  'erp-service-completions': 'الخدمات المنتهية والمستهلكات المسجلة لكل منها وتكلفتها.',
+  'erp-consumable-usage': 'المستهلكات المستخدمة في الخدمات بكمياتها وتكلفتها.',
+  'erp-consumable-ledger': 'كل حركة على مخزون المستهلكات والرصيد بعدها.',
+  'erp-service-exceptions': 'الخدمات التي تأخر إنهاؤها عن موعدها.',
+  'erp-bookings': 'كل حجز وخدماته، وما دُفع مقدماً وما استُخدم منه أو رُدّ.',
+};
+
+type SalesScope = NonNullable<ReportFilters['salesScope']>;
+/** The profit and loss report's views: which sales it weighs against the costs. */
+const SALES_SCOPES: ReadonlyArray<{ value: SalesScope | ''; label: string }> = [
+  { value: '', label: 'المنتجات والخدمات' },
+  { value: 'products', label: 'المنتجات فقط' },
+  { value: 'services', label: 'الخدمات فقط' },
+];
+const salesScopeLabel = (scope: ReportFilters['salesScope']) => (
+  SALES_SCOPES.find(({ value }) => value === (scope ?? ''))?.label ?? ''
+);
 
 const summaryLabels: Record<string, string> = {
   expiredBatches: 'دفعات منتهية', expiringSoonBatches: 'تنتهي خلال 30 يوماً', unknownExpiryBatches: 'دفعات غير محددة الصلاحية',
@@ -117,6 +157,7 @@ const summaryLabels: Record<string, string> = {
   totalRefundedServices: 'إجمالي الخدمات المرتجعة',
   totalSoldProducts: 'إجمالي المنتجات المباعة',
   totalRefundedProducts: 'إجمالي المنتجات المرتجعة',
+  totalNetProfit: 'صافي الربح / الخسارة',
 };
 
 const cairoDate = (value: Date) => {
@@ -249,8 +290,9 @@ function ExportHistory({ reportType }: { reportType: ErpTabReportType }) {
       setSheet({
         title: tabLabels[record.reportType as ErpTabReportType] ?? report.snapshot.title,
         subtitle: [
-          record.filters.dateFrom, record.filters.dateTo,
-        ].filter(Boolean).join(' — ') || 'كل الفترات',
+          [record.filters.dateFrom, record.filters.dateTo].filter(Boolean).join(' — ') || 'كل الفترات',
+          record.reportType === 'erp-profit-loss' ? salesScopeLabel(record.filters.salesScope) : '',
+        ].filter(Boolean).join(' • '),
         columns: report.snapshot.columns,
         rows: report.rows,
         summary: Object.entries(report.snapshot.summary)
@@ -350,7 +392,7 @@ function ExportHistory({ reportType }: { reportType: ErpTabReportType }) {
 const REPORT_GROUPS = [
   ['مبيعات', ['erp-sales', 'erp-payment-methods', 'erp-services', 'erp-products', 'erp-employees', 'erp-commissions', 'erp-discounts']],
   ['عكس وقيود', ['erp-refunds', 'erp-voids', 'erp-expenses', 'erp-purchases', 'erp-transfers']],
-  ['مخزون وأرباح', ['erp-stock', 'erp-expiry-data', 'erp-profit', 'erp-client-history', 'erp-receivables']],
+  ['مخزون وأرباح', ['erp-stock', 'erp-expiry-data', 'erp-profit', 'erp-profit-loss', 'erp-client-history', 'erp-receivables']],
   ['أرضية الصالون', ['erp-service-queue', 'erp-service-completions', 'erp-consumable-usage', 'erp-consumable-ledger', 'erp-service-exceptions']],
   ['الحجوزات', ['erp-bookings']],
 ] as const satisfies ReadonlyArray<readonly [string, readonly ErpTabReportType[]]>;
@@ -365,7 +407,7 @@ const monthDates = initialDates();
  * Reports read across branches, so the branch is a filter here (all branches by
  * default) and never the top-bar pick. Dates open on this month.
  */
-const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | 'source' | 'dest' | 'expiry' | 'sort' | 'dir', string>> = {
+const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | 'source' | 'dest' | 'expiry' | 'scope' | 'sort' | 'dir', string>> = {
   type: 'erp-sales',
   q: '',
   from: monthDates.dateFrom,
@@ -374,6 +416,7 @@ const LIST_DEFAULTS: Readonly<Record<'type' | 'q' | 'from' | 'to' | 'branch' | '
   source: '',
   dest: '',
   expiry: '',
+  scope: '',
   sort: '',
   dir: '',
 };
@@ -385,6 +428,8 @@ export function ErpReportsView() {
   const reportType: ErpTabReportType = isErpTabReportType(values.type) ? values.type : 'erp-sales';
   const isTransfers = reportType === 'erp-transfers';
   const isExpiry = reportType === 'erp-expiry-data';
+  const isProfitLoss = reportType === 'erp-profit-loss';
+  const salesScope = values.scope === 'products' || values.scope === 'services' ? values.scope : undefined;
   const idOf = (value: string) => (/^\d+$/.test(value) ? Number(value) : undefined);
   const branchId = idOf(values.branch);
   const sourceBranchId = idOf(values.source);
@@ -392,6 +437,7 @@ export function ErpReportsView() {
   const expiryStatus = values.expiry in EXPIRY_LABELS ? values.expiry as NonNullable<ReportFilters['expiryStatus']> : undefined;
   const filters: ReportFilters = {
     ...(isExpiry && expiryStatus ? { expiryStatus } : {}),
+    ...(isProfitLoss && salesScope ? { salesScope } : {}),
     ...(isTransfers
       ? {
         ...(sourceBranchId === undefined ? {} : { sourceBranchId }),
@@ -461,6 +507,7 @@ export function ErpReportsView() {
     list.set({
       type: next,
       expiry: '',
+      scope: '',
       // Each report has its own columns, so another report starts in its own order.
       sort: '',
       dir: '',
@@ -549,6 +596,23 @@ export function ErpReportsView() {
           count={meta?.total}
           noun="سجل"
         />
+        <p className="text-sm text-muted">{reportNotes[reportType]}</p>
+        {isProfitLoss ? (
+          <div role="tablist" aria-label="المبيعات المحسوبة" className="inline-flex flex-wrap gap-1 rounded-control border border-line bg-paper p-1">
+            {SALES_SCOPES.map(({ value, label }) => (
+              <button
+                key={label}
+                type="button"
+                role="tab"
+                aria-selected={(salesScope ?? '') === value}
+                onClick={() => list.set({ scope: value })}
+                className={`min-h-11 rounded-control px-4 text-sm font-medium transition-colors ${(salesScope ?? '') === value ? 'bg-brand text-paper' : 'text-muted hover:bg-gold-soft hover:text-ink'}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        ) : null}
         <FilterTags tags={tags} onClearAll={clearAll} />
       </div>
       {createExport.isError ? <FieldError>{errorMessage(createExport.error)}</FieldError> : null}

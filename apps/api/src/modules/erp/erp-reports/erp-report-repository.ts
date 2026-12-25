@@ -32,7 +32,7 @@ const moneySummaryKeys = new Set([
   'totalNetSales', 'totalServiceSales', 'totalProductSales',
   'totalCommission', 'totalRefunds', 'totalVoids',
   'totalNetExpenses', 'totalNetPurchases', 'totalCost', 'totalProfit', 'lineSubtotal',
-  'totalBalanceDue', 'totalTransferCost',
+  'totalBalanceDue', 'totalTransferCost', 'totalNetProfit',
   'totalNetCashPayments', 'totalNetVisaPayments', 'totalNetInstapayPayments',
   'totalNetVodafoneCashPayments',
   'totalInventoryValue',
@@ -108,6 +108,8 @@ const reportRows = async (
     ? sql` ORDER BY lineNumber ASC, id ASC`
     : reportType === 'erp-commissions'
       ? sql` ORDER BY employeeName ASC, id ASC`
+      : reportType === 'erp-profit-loss'
+        ? sql` ORDER BY branchName ASC, id ASC`
       : reportType === 'erp-services'
         ? sql` ORDER BY serviceName ASC, rowType = 'combined' ASC, eventDate DESC, id ASC`
         : reportType === 'erp-products'

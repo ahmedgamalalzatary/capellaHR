@@ -295,6 +295,7 @@ export function ReportsView() {
           count={meta?.total}
           noun="سجل"
         />
+        <p className="text-sm text-muted">{REPORT_TABS.find((tab) => tab.type === reportType)?.note}</p>
         <FilterTags tags={tags} onClearAll={clearAll} />
       </div>
 

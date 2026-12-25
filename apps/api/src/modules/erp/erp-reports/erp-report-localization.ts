@@ -87,6 +87,9 @@ export const localizeErpReportRow = (
     if (reportType === 'erp-bookings' && key === 'status' && typeof value === 'string') {
       return [key, bookingStatusLabels[value] ?? value];
     }
+    if (reportType === 'erp-profit-loss' && key === 'result' && typeof value === 'string') {
+      return [key, ({ profit: 'ربح', loss: 'خسارة', even: 'تعادل' } as Record<string, string>)[value] ?? value];
+    }
     if (reportType === 'erp-service-completions' && key === 'completionKind' && typeof value === 'string') {
       return [key, completionKindLabels[value] ?? value];
     }

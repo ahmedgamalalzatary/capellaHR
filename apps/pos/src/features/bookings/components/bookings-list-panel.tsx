@@ -47,6 +47,28 @@ const formatTime = new Intl.DateTimeFormat('ar-EG-u-nu-latn', { timeZone: 'Afric
 const SEARCH_AND_FILTER_KEYS: readonly BookingsPageKey[] = ['q', 'status', 'from', 'to', 'employee'];
 const FILTER_KEYS: readonly BookingsPageKey[] = ['status', 'from', 'to', 'employee'];
 
+/** The search and filters of the all-bookings list, shared with its print. */
+export const bookingsListFilters = (values: ListState<BookingsPageKey>['values'], branchId: number | undefined) => {
+  const status: BookingStatus | '' = (BOOKING_STATUSES as string[]).includes(values.status) ? (values.status as BookingStatus) : '';
+  const employeeId = /^\d+$/.test(values.employee) ? Number(values.employee) : undefined;
+  const chosenDir: 'asc' | 'desc' | undefined = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
+  const search = values.q.trim();
+  return {
+    status,
+    employeeId,
+    chosenDir,
+    params: {
+      ...(branchId === undefined ? {} : { branchId }),
+      ...(search ? { search } : {}),
+      ...(status ? { status } : {}),
+      ...(values.from ? { from: values.from } : {}),
+      ...(values.to ? { to: values.to } : {}),
+      ...(employeeId === undefined ? {} : { employeeId }),
+      dir: chosenDir ?? 'desc',
+    } as const,
+  };
+};
+
 const clientLabel = (booking: BookingDto) => booking.client.fullName ?? booking.client.phone ?? 'عميل';
 const unique = (values: Array<string | null | undefined>) => [...new Set(values.filter((value): value is string => Boolean(value)))];
 
@@ -69,22 +91,9 @@ export function BookingsListPanel({
   onOpenInDiary: (booking: BookingDto) => void;
 }) {
   const { values, page } = list;
-  const status = (BOOKING_STATUSES as string[]).includes(values.status) ? (values.status as BookingStatus) : '';
-  const employeeId = /^\d+$/.test(values.employee) ? Number(values.employee) : undefined;
-  const chosenDir = values.dir === 'asc' || values.dir === 'desc' ? values.dir : undefined;
-  const dir = chosenDir ?? 'desc';
-  const search = values.q.trim();
-  const params = {
-    ...(branchId === undefined ? {} : { branchId }),
-    ...(search ? { search } : {}),
-    ...(status ? { status } : {}),
-    ...(values.from ? { from: values.from } : {}),
-    ...(values.to ? { to: values.to } : {}),
-    ...(employeeId === undefined ? {} : { employeeId }),
-    dir,
-    page,
-    pageSize: LIST_PAGE_SIZE,
-  } as const;
+  const { status, employeeId, chosenDir, params: filterParams } = bookingsListFilters(values, branchId);
+  const { dir } = filterParams;
+  const params = { ...filterParams, page, pageSize: LIST_PAGE_SIZE } as const;
   const bookings = useQuery({
     queryKey: bookingQueryKeys.list(params),
     queryFn: () => listBookingsPage(params),

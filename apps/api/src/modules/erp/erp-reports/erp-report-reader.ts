@@ -181,6 +181,14 @@ const metadata: Record<ErpReportType, { title: string; columns: ReportColumn[] }
       ['quantity', 'الكمية'], ['revenue', 'الإيراد'], ['cost', 'التكلفة'], ['profit', 'الربح'],
     ].map(([key, label]) => ({ key: key!, label: label! })),
   },
+  'erp-profit-loss': {
+    title: 'تقرير الأرباح والخسائر',
+    columns: [
+      ['id', 'المعرف'], ['branchName', 'الفرع'], ['sales', 'صافي المبيعات'],
+      ['purchases', 'مشتريات الموردين'], ['expenses', 'المصروفات'],
+      ['net', 'صافي الربح / الخسارة'], ['result', 'النتيجة'],
+    ].map(([key, label]) => ({ key: key!, label: label! })),
+  },
   'erp-client-history': {
     title: 'تقرير سجل العملاء',
     columns: [

@@ -60,6 +60,7 @@ describe('report contracts', () => {
       'erp-stock',
       'erp-expiry-data',
       'erp-profit',
+      'erp-profit-loss',
       'erp-client-history',
       'erp-receivables',
       'erp-service-queue',
@@ -173,5 +174,27 @@ describe('bookings report contract', () => {
   it('publishes the bookings report as a tab report type', () => {
     expect(erpTabReportTypes).toContain('erp-bookings');
     expect(reportTypeSchema.parse('erp-bookings')).toBe('erp-bookings');
+  });
+});
+
+describe('profit and loss report contract', () => {
+  it('reads products only, services only or both, and nowhere else', () => {
+    for (const salesScope of ['products', 'services'] as const) {
+      expect(createReportExportSchema.safeParse({
+        reportType: 'erp-profit-loss',
+        filters: { branchId: 2, dateFrom: '2026-08-01', dateTo: '2026-08-31', salesScope },
+        selection: { mode: 'all' },
+      }).success).toBe(true);
+    }
+    expect(createReportExportSchema.safeParse({
+      reportType: 'erp-profit-loss', filters: {}, selection: { mode: 'all' },
+    }).success).toBe(true);
+    expect(createReportExportSchema.safeParse({
+      reportType: 'erp-profit-loss', filters: { salesScope: 'all' }, selection: { mode: 'all' },
+    }).success).toBe(false);
+    expect(createReportExportSchema.safeParse({
+      reportType: 'erp-sales', filters: { salesScope: 'products' }, selection: { mode: 'all' },
+    }).success).toBe(false);
+    expect(reportQuerySchema.parse({ salesScope: 'services' })).toMatchObject({ salesScope: 'services' });
   });
 });

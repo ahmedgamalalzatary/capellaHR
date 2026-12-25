@@ -44,7 +44,7 @@ describe('MySQL-backed reports reading', () => {
       ['attendance', { requiredMinutes: 1080, workedMinutes: 0, overtimeMinutes: 0, shortageMinutes: 0 }],
       ['bonuses', { amount: '100.00' }],
       ['deductions', { amount: '25.00' }],
-      ['advances', { amount: '80.00', installmentCount: 2 }],
+      ['advances', { amount: '80.00', installmentCount: 2, paidAmount: '0.00', remainingAmount: '80.00' }],
     ] as const) {
       const result = await reader.read(reportType, { branchId }, { mode: 'all' }, { page: 1, pageSize: 1 }, now);
       expect(result.kind).toBe('success');
@@ -504,6 +504,50 @@ describe('MySQL-backed reports reading', () => {
       kind: 'success',
       total: 1,
       snapshot: { rows: [expect.objectContaining({ id: dstDayId })] },
+    });
+  });
+
+  it('shows each advance\'s last month and what finalized payrolls have recovered so far', async () => {
+    const { employeeId } = await seed();
+    const reader = createDrizzleReportReader(database);
+    // The fixture advance: 80.00 in two installments, July and August 2026.
+    await expect(reader.read('advances', {}, { mode: 'all' }, null, now)).resolves.toMatchObject({
+      snapshot: {
+        rows: [expect.objectContaining({
+          startMonth: '2026-07', endMonth: '2026-08', paidInstallments: 0,
+          paidAmount: '0.00', remainingAmount: '80.00', status: 'جارية',
+        })],
+        summary: { totalAmount: '80.00', totalPaid: '0.00', totalRemaining: '80.00' },
+        totals: { amount: '80.00', paidAmount: '0.00', remainingAmount: '80.00' },
+      },
+    });
+
+    const finalize = (payrollMonth: string) => database.insert(payrollMonths).values({
+      employeeId, payrollMonth, baseSalary: '6000.00', proratedBase: '6000.00',
+      overtimeAmount: '0.00', bonusAmount: '0.00', commissionAmount: '0.00',
+      attendanceDeductionAmount: '0.00', manualDeductionAmount: '0.00',
+      commissionDeductionAmount: '0.00', advanceAmount: '40.00', priorNegativeCarry: '0.00',
+      netSalary: '5960.00', eligibleWorkdays: 30, fullMonthWorkdays: 30, requiredMinutes: 0,
+      overtimeMinutes: 0, shortageMinutes: 0, finalizedAt: now, createdAt: now, updatedAt: now,
+    });
+    await finalize('2026-07-01');
+    await expect(reader.read('advances', {}, { mode: 'all' }, null, now)).resolves.toMatchObject({
+      snapshot: {
+        rows: [expect.objectContaining({
+          paidInstallments: 1, paidAmount: '40.00', remainingAmount: '40.00', status: 'جارية',
+        })],
+        summary: { totalPaid: '40.00', totalRemaining: '40.00' },
+      },
+    });
+
+    await finalize('2026-08-01');
+    await expect(reader.read('advances', {}, { mode: 'all' }, null, now)).resolves.toMatchObject({
+      snapshot: {
+        rows: [expect.objectContaining({
+          paidInstallments: 2, paidAmount: '80.00', remainingAmount: '0.00', status: 'مسددة',
+        })],
+        summary: { totalPaid: '80.00', totalRemaining: '0.00' },
+      },
     });
   });
 

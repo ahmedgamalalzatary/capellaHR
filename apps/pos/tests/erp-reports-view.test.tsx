@@ -208,8 +208,9 @@ describe('ErpReportsView', () => {
     mount();
     const picker = await screen.findByLabelText('نوع التقرير');
     const options = within(picker).getAllByRole('option').map((option) => option.textContent);
-    expect(options).toHaveLength(23);
+    expect(options).toHaveLength(24);
     expect(options).toContain('تقرير الحجوزات');
+    expect(options).toContain('تقرير الأرباح والخسائر');
     expect(options).toContain('تقرير التحويلات بين الفروع');
     expect(options).not.toContain('تقرير الضرائب');
     expect(options).toContain('الدفعات الجزئية');
@@ -249,6 +250,50 @@ describe('ErpReportsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'التالي' }));
     await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
       'erp-sales', expect.objectContaining({ page: 2 }),
+    ));
+  });
+
+  it('explains each report in one line under the picker', async () => {
+    mount();
+    await screen.findByText('عميل التقرير');
+    expect(screen.getByText(/كل فاتورة بيع في الفترة/)).toBeDefined();
+
+    chooseReport('erp-profit-loss');
+    expect(await screen.findByText(/لكل فرع: ما باعه بسعر البيع/)).toBeDefined();
+    expect(screen.queryByText(/كل فاتورة بيع في الفترة/)).toBeNull();
+  });
+
+  it('weighs products, services or both in the profit and loss report, on screen and in exports', async () => {
+    mount();
+    await screen.findByText('عميل التقرير');
+    // Other reports have no sales views.
+    expect(screen.queryByRole('tablist', { name: 'المبيعات المحسوبة' })).toBeNull();
+
+    chooseReport('erp-profit-loss');
+    const views = await screen.findByRole('tablist', { name: 'المبيعات المحسوبة' });
+    expect(within(views).getByRole('tab', { name: 'المنتجات والخدمات' }).getAttribute('aria-selected')).toBe('true');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-profit-loss', expect.not.objectContaining({ salesScope: expect.anything() }),
+    ));
+
+    fireEvent.click(within(views).getByRole('tab', { name: 'المنتجات فقط' }));
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-profit-loss', expect.objectContaining({ salesScope: 'products' }),
+    ));
+    fireEvent.click(within(views).getByRole('tab', { name: 'الخدمات فقط' }));
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-profit-loss', expect.objectContaining({ salesScope: 'services' }),
+    ));
+
+    fireEvent.click(screen.getByRole('button', { name: 'تصدير PDF' }));
+    await waitFor(() => expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({
+      reportType: 'erp-profit-loss', filters: expect.objectContaining({ salesScope: 'services' }),
+    })));
+
+    // Another report has no such filter, so it does not carry it along.
+    chooseReport('erp-sales');
+    await waitFor(() => expect(mocks.view).toHaveBeenLastCalledWith(
+      'erp-sales', expect.not.objectContaining({ salesScope: expect.anything() }),
     ));
   });
 

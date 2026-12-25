@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  listPage: vi.fn(),
   updateStatus: vi.fn(),
   push: vi.fn(),
   listBranches: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock('../src/features/cashier-sessions', () => ({
 }));
 vi.mock('../src/features/bookings/api/bookings-api', () => ({
   listBookings: mocks.list,
+  listBookingsPage: mocks.listPage,
   updateBookingStatus: mocks.updateStatus,
   createBooking: vi.fn(),
   listBookingEmployeeOptions: vi.fn().mockResolvedValue([]),
@@ -97,6 +99,7 @@ describe('appointment book', () => {
     window.history.replaceState({}, '', '/bookings');
     sessionStorage.clear();
     mocks.list.mockReset().mockResolvedValue([booking]);
+    mocks.listPage.mockReset().mockResolvedValue({ items: [booking], meta: { page: 1, pageSize: 20, total: 1, totalPages: 1 } });
     mocks.updateStatus.mockReset().mockResolvedValue({ ...booking, status: 'arrived' });
     mocks.listBranches.mockReset().mockResolvedValue({
       items: [{ id: 2, name: 'الفرع الرئيسي' }],
@@ -132,6 +135,53 @@ describe('appointment book', () => {
     expect(screen.queryByRole('combobox', { name: /الموظف المفضل/ })).toBeNull();
     // Day navigation is reading, so it stays.
     expect(screen.getByRole('button', { name: 'اليوم التالي' })).toBeDefined();
+  });
+
+  it('prints the day on screen, every booking with its services', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    mocks.list.mockResolvedValue([
+      booking,
+      { ...booking, id: 10, client: { id: 12, fullName: 'هدى سمير', phone: '01100000000' }, scheduledAt: '2026-08-25T09:30:00.000Z' },
+    ]);
+    renderView();
+    await screen.findByText('هدى سمير');
+
+    fireEvent.click(screen.getByRole('button', { name: 'طباعة' }));
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    const sheet = document.getElementById('print-root')!;
+    expect(within(sheet).getByRole('heading', { name: /دفتر المواعيد/ })).toBeDefined();
+    expect(within(sheet).getByText('منى أحمد')).toBeDefined();
+    expect(within(sheet).getByText('هدى سمير')).toBeDefined();
+    expect(within(sheet).getAllByText('صبغة شعر').length).toBe(2);
+
+    // The screen comes back once the print dialog closes.
+    fireEvent(window, new Event('afterprint'));
+    await waitFor(() => expect(document.getElementById('print-root')).toBeNull());
+    print.mockRestore();
+  });
+
+  it('prints every booking the all-bookings filters match, not only the page on screen', async () => {
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    mocks.listPage.mockImplementation(async ({ page }: { page: number }) => ({
+      items: [page === 1 ? booking : { ...booking, id: 12, client: { id: 13, fullName: 'ريم علي', phone: null } }],
+      meta: { page, pageSize: 20, total: 2, totalPages: 2 },
+    }));
+    renderView();
+    fireEvent.click(await screen.findByRole('tab', { name: 'كل الحجوزات' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'لم يحضر' }));
+    await waitFor(() => expect(mocks.listPage).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'no_show' })));
+
+    mocks.listPage.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: 'طباعة' }));
+    await waitFor(() => expect(print).toHaveBeenCalled());
+    expect(mocks.listPage).toHaveBeenCalledWith(expect.objectContaining({ status: 'no_show', page: 1, pageSize: 100 }));
+    expect(mocks.listPage).toHaveBeenCalledWith(expect.objectContaining({ status: 'no_show', page: 2, pageSize: 100 }));
+    const sheet = document.getElementById('print-root')!;
+    expect(within(sheet).getByRole('heading', { name: /كل الحجوزات/ })).toBeDefined();
+    expect(within(sheet).getByText('منى أحمد')).toBeDefined();
+    expect(within(sheet).getByText('ريم علي')).toBeDefined();
+    fireEvent(window, new Event('afterprint'));
+    print.mockRestore();
   });
 
   it('shows one day in time order with services and preferred employee', async () => {

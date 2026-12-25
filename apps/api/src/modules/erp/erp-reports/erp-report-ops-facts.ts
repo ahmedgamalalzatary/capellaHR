@@ -101,6 +101,59 @@ export const profitFacts = (filters: ReportFilters) => saleLineEvents(filters, '
     ${args.quantity} * ${sql.raw(args.line)}.product_cost_basis_snapshot cost,
     ${args.amount} - (${args.quantity} * ${sql.raw(args.line)}.product_cost_basis_snapshot) profit
 `);
+/**
+ * One row per branch for the period: what it sold (each line at its sold price,
+ * less its share of the invoice discount, less refunds and voids), minus what it
+ * bought from suppliers, minus its expenses. Trade between branches is no sale.
+ */
+export const profitLossFacts = (filters: ReportFilters) => {
+  const period: ReportFilters = {
+    ...(filters.branchId === undefined ? {} : { branchId: filters.branchId }),
+    ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
+    ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
+  };
+  const itemTypes = filters.salesScope === 'products' ? ['product'] as const
+    : filters.salesScope === 'services' ? ['service'] as const
+      : ['product', 'service'] as const;
+  const saleAmounts = sql.join(itemTypes.map((itemType) => saleLineEvents(period, itemType, (args) => sql`
+    SELECT ${sql.raw(args.branch)}.id branchId, ${args.amount} amount
+  `)), sql` UNION ALL `);
+  const money = (expression: string) => sql.raw(`CAST(COALESCE(${expression}, 0) AS DECIMAL(14,2))`);
+  return sql`
+    SELECT totals.*, totals.sales - totals.purchases - totals.expenses net,
+      CASE WHEN totals.sales - totals.purchases - totals.expenses > 0 THEN 'profit'
+        WHEN totals.sales - totals.purchases - totals.expenses < 0 THEN 'loss' ELSE 'even' END result
+    FROM (
+      SELECT branch.id id, branch.name branchName, ${money('sold.amount')} sales,
+        ${money('bought.amount')} purchases, ${money('spent.amount')} expenses
+      FROM branches branch
+      LEFT JOIN (
+        SELECT sale_amounts.branchId, SUM(sale_amounts.amount) amount
+        FROM (${saleAmounts}) sale_amounts GROUP BY sale_amounts.branchId
+      ) sold ON sold.branchId = branch.id
+      LEFT JOIN (
+        SELECT purchase_amounts.branchId, SUM(purchase_amounts.amount) amount FROM (
+          SELECT purchase.branch_id branchId, purchase.total amount
+          FROM erp_purchases purchase
+          ${condition([sql`purchase.status IN ('posted', 'cancelled')`, ...dateFilter(period, 'purchase.purchase_date')])}
+          UNION ALL
+          SELECT purchase.branch_id branchId, -purchase.total amount
+          FROM erp_purchases purchase
+          ${condition([sql`purchase.status = 'cancelled'`, ...timestampFilter(period, 'purchase.cancelled_at')])}
+        ) purchase_amounts GROUP BY purchase_amounts.branchId
+      ) bought ON bought.branchId = branch.id
+      LEFT JOIN (
+        SELECT expense.branch_id branchId,
+          SUM(CASE WHEN expense.kind = 'reversal' THEN -expense.amount ELSE expense.amount END) amount
+        FROM erp_expenses expense
+        ${condition(dateFilter(period, 'expense.expense_date'))}
+        GROUP BY expense.branch_id
+      ) spent ON spent.branchId = branch.id
+      ${condition([...branchFilter(filters, 'branch.id'), ...searchFilter(filters, ['branch.name'])])}
+    ) totals
+  `;
+};
+
 export const serviceQueueFacts = (filters: ReportFilters) => sql`
   SELECT queue.id id, queue.created_at eventDate, branch.name branchName,
     queue.cashier_session_id shiftId, line.item_name_snapshot serviceName,

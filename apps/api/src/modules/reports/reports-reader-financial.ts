@@ -128,6 +128,16 @@ export const readAdvancesReport = async (
     ...(filters.dateTo === undefined ? [] : [lte(advances.createdAt, endOfDate(filters.dateTo, timeZone))]),
   ];
   const where = whereFrom(conditions);
+  // An installment is recovered once its payroll month is finalized: only
+  // finalized months are stored.
+  const recovered = (projection: string) => sql.raw(`(
+    SELECT ${projection} FROM advance_installments recovered
+    INNER JOIN payroll_months recovered_month ON recovered_month.employee_id = recovered.employee_id
+      AND recovered_month.payroll_month = recovered.payroll_month
+    WHERE recovered.advance_id = \`advances\`.\`id\`
+  )`);
+  const paidAmount = sql<string>`CAST(${recovered('COALESCE(SUM(recovered.amount), 0)')} AS DECIMAL(12,2))`;
+  const remainingAmount = sql<string>`CAST(${advances.amount} - ${paidAmount} AS DECIMAL(12,2))`;
   const query = executor.select({
     id: advances.id,
     employeeId: employees.id,
@@ -139,6 +149,10 @@ export const readAdvancesReport = async (
     reason: advances.reason,
     installmentCount: advances.installmentCount,
     startMonth: advances.startMonth,
+    endMonth: sql<string>`(SELECT MAX(schedule.payroll_month) FROM advance_installments schedule WHERE schedule.advance_id = ${advances.id})`,
+    paidInstallments: sql<number>`${recovered('COUNT(*)')}`,
+    paidAmount,
+    remainingAmount,
     employeeDeletedAt: employees.deletedAt,
     createdAt: advances.createdAt,
     updatedAt: advances.updatedAt,
@@ -148,7 +162,11 @@ export const readAdvancesReport = async (
     .where(where).orderBy(asc(advances.startMonth), asc(advances.id));
   const [records, aggregate] = await Promise.all([
     paginate(query, pagination),
-    executor.select({ value: count(), amount: sum(advances.amount), installmentCount: sum(advances.installmentCount) }).from(advances)
+    executor.select({
+      value: count(), amount: sum(advances.amount), installmentCount: sum(advances.installmentCount),
+      paidAmount: sql<string>`CAST(COALESCE(SUM(${paidAmount}), 0) AS DECIMAL(14,2))`,
+      remainingAmount: sql<string>`CAST(COALESCE(SUM(${remainingAmount}), 0) AS DECIMAL(14,2))`,
+    }).from(advances)
       .innerJoin(employees, eq(employees.id, advances.employeeId))
       .leftJoin(employeeBranchAssignments, assignmentAtCreation).where(where),
   ]);
@@ -171,6 +189,9 @@ export const readAdvancesReport = async (
     ...row,
     amount: row.amount,
     startMonth: row.startMonth.slice(0, 7),
+    endMonth: row.endMonth ? String(row.endMonth).slice(0, 7) : null,
+    paidInstallments: Number(row.paidInstallments),
+    status: Number(row.remainingAmount) > 0 ? 'جارية' : 'مسددة',
     installmentSchedule: (schedules.get(row.id) ?? []).join(' | '),
     isEmployeeDeleted: Boolean(row.employeeDeletedAt),
     employeeDeletedAt: dateTime(row.employeeDeletedAt),
@@ -181,9 +202,20 @@ export const readAdvancesReport = async (
     ['id', 'الرقم'], ['employeeId', 'رقم الموظف'], ['employeeCode', 'كود الموظف'],
     ['employeeName', 'اسم الموظف'], ['branchId', 'رقم الفرع'], ['branchName', 'اسم الفرع'],
     ['amount', 'المبلغ'], ['reason', 'سبب السلفة'],
-    ['installmentCount', 'عدد الأقساط'], ['startMonth', 'شهر البداية'],
+    ['installmentCount', 'عدد الأقساط'], ['startMonth', 'شهر البداية'], ['endMonth', 'شهر النهاية'],
+    ['paidInstallments', 'الأقساط المسددة'], ['paidAmount', 'المسدد'], ['remainingAmount', 'المتبقي'],
+    ['status', 'الحالة'],
     ['installmentSchedule', 'جدول الأقساط'], ['isEmployeeDeleted', 'موظف محذوف'],
     ['createdAt', 'تاريخ الإنشاء'], ['updatedAt', 'آخر تحديث'],
-  ), rows, { totalRecords: total, totalAmount: aggregate[0]?.amount ?? '0.00' }, generatedAt,
-  { amount: aggregate[0]?.amount ?? '0.00', installmentCount: Number(aggregate[0]?.installmentCount ?? 0) }) };
+  ), rows, {
+    totalRecords: total,
+    totalAmount: aggregate[0]?.amount ?? '0.00',
+    totalPaid: aggregate[0]?.paidAmount ?? '0.00',
+    totalRemaining: aggregate[0]?.remainingAmount ?? '0.00',
+  }, generatedAt, {
+    amount: aggregate[0]?.amount ?? '0.00',
+    installmentCount: Number(aggregate[0]?.installmentCount ?? 0),
+    paidAmount: aggregate[0]?.paidAmount ?? '0.00',
+    remainingAmount: aggregate[0]?.remainingAmount ?? '0.00',
+  }) };
 };

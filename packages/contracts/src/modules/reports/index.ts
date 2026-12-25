@@ -24,6 +24,7 @@ export const erpTabReportTypes = [
   'erp-stock',
   'erp-expiry-data',
   'erp-profit',
+  'erp-profit-loss',
   'erp-client-history',
   'erp-receivables',
   'erp-service-queue',
@@ -75,6 +76,8 @@ const idListSchema = z.preprocess(
 
 const reportFilterShape = {
   expiryStatus: z.enum(['expired', 'soon', 'unknown', 'valid']).optional(),
+  /** Profit and loss: count only product or only service sales; absent counts both. */
+  salesScope: z.enum(['products', 'services']).optional(),
   search: z.string().trim().min(1).max(255).optional(),
   branchId: coercedMysqlIntSchema.optional(),
   sourceBranchId: coercedMysqlIntSchema.optional(),
@@ -128,6 +131,7 @@ const allowedFilters: Record<ReportType, ReadonlySet<keyof z.infer<typeof report
   >),
   'erp-transfers': new Set(['search', 'sourceBranchId', 'destinationBranchId', 'dateFrom', 'dateTo']),
   'erp-expiry-data': new Set(['search', 'branchId', 'dateFrom', 'dateTo', 'expiryStatus']),
+  'erp-profit-loss': new Set(['search', 'branchId', 'dateFrom', 'dateTo', 'salesScope']),
   'erp-invoice': new Set(['branchId']),
 };
 
